@@ -1,0 +1,18 @@
+{
+  "name": "SOP-Fast Operational Checklists",
+  "short_name": "SOP-Fast",
+  "description": "Executable SOP checklists and photo proof for restaurant operations.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#eef0ec",
+  "theme_color": "#111111",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
