@@ -43,8 +43,15 @@ export const isFullyComplete = (sop, completion) => {
 // Uses an isolated Supabase client without session persistence so the
 // manager's active auth session is preserved.
 const createWorkerClientSide = async ({ name, phone, password, workerRole }) => {
-  const url = import.meta.env.VITE_SUPABASE_URL;
-  const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+  const url =
+    import.meta.env.VITE_SUPABASE_URL ||
+    import.meta.env.NEXT_PUBLIC_SUPABASE_URL ||
+    import.meta.env.SUPABASE_URL;
+
+  const anonKey =
+    import.meta.env.VITE_SUPABASE_ANON_KEY ||
+    import.meta.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    import.meta.env.SUPABASE_ANON_KEY;
 
   if (!url || !anonKey) {
     return { error: new Error('Missing Supabase environment variables') };
