@@ -1,9 +1,10 @@
 import { useState, useMemo } from 'react';
-import { Check, Eye, X } from 'lucide-react';
+import { Check, Eye, X, ZoomIn, ZoomOut, Download, RotateCcw } from 'lucide-react';
 import { todayKey, dayKeyFor, computeProgress } from '../lib/api.js';
 
 export default function TodayProgress({ sops, workers, completions }) {
   const [viewing, setViewing] = useState(null);
+  const [activePhoto, setActivePhoto] = useState(null);
   const today = todayKey();
 
   // Build the per-row status grid (sop x assigned worker)
@@ -176,12 +177,25 @@ export default function TodayProgress({ sops, workers, completions }) {
         </div>
       </div>
 
-      {viewing && <CompletionViewer viewing={viewing} onClose={() => setViewing(null)} />}
+      {viewing && (
+        <CompletionViewer
+          viewing={viewing}
+          onClose={() => setViewing(null)}
+          onOpenPhoto={(photoUrl) => setActivePhoto(photoUrl)}
+        />
+      )}
+
+      {activePhoto && (
+        <PhotoLightboxModal
+          url={activePhoto}
+          onClose={() => setActivePhoto(null)}
+        />
+      )}
     </div>
   );
 }
 
-function CompletionViewer({ viewing, onClose }) {
+function CompletionViewer({ viewing, onClose, onOpenPhoto }) {
   const { sop, worker, completion } = viewing;
   const stepCs = completion.step_completions || {};
   return (
@@ -204,11 +218,143 @@ function CompletionViewer({ viewing, onClose }) {
               <div style={{ flex: 1 }}>
                 <div>{step.text}</div>
                 {s?.ts && <div className="mono" style={{ marginTop: 3 }}>Completed {new Date(s.ts).toLocaleTimeString()}</div>}
-                {s?.photo_url && <img src={s.photo_url} alt="" className="photo-thumb" style={{ marginTop: 8, width: 120, height: 120 }} />}
+                {s?.photo_url && (
+                  <div style={{ marginTop: 8 }}>
+                    <img
+                      src={s.photo_url}
+                      alt="Proof"
+                      className="photo-thumb"
+                      style={{ width: 120, height: 120, borderRadius: 8, cursor: 'zoom-in' }}
+                      onClick={() => onOpenPhoto(s.photo_url)}
+                    />
+                    <div style={{ fontSize: 11, color: 'var(--ink-mute)', marginTop: 4 }}>
+                      Click to zoom & download
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           );
         })}
+      </div>
+    </div>
+  );
+}
+
+function PhotoLightboxModal({ url, onClose }) {
+  const [zoom, setZoom] = useState(1);
+
+  const zoomIn = () => setZoom(prev => Math.min(prev + 0.35, 3.5));
+  const zoomOut = () => setZoom(prev => Math.max(prev - 0.35, 0.7));
+  const resetZoom = () => setZoom(1);
+
+  const handleDownload = async () => {
+    try {
+      const res = await fetch(url);
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = `sop-photo-proof-${Date.now()}.jpg`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(blobUrl);
+    } catch {
+      window.open(url, '_blank');
+    }
+  };
+
+  return (
+    <div
+      className="modal-backdrop"
+      style={{ zIndex: 10000, background: 'rgba(0,0,0,0.92)' }}
+      onClick={onClose}
+    >
+      <div
+        style={{
+          position: 'relative',
+          maxWidth: '90vw',
+          maxHeight: '90vh',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center'
+        }}
+        onClick={e => e.stopPropagation()}
+      >
+        {/* Controls Toolbar */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            background: 'rgba(255,255,255,0.12)',
+            padding: '8px 16px',
+            borderRadius: 999,
+            marginBottom: 16,
+            backdropFilter: 'blur(8px)',
+            color: '#fff'
+          }}
+        >
+          <button
+            onClick={zoomOut}
+            style={{ background: 'transparent', border: 'none', color: '#fff', cursor: 'pointer', padding: 4 }}
+            title="Zoom Out"
+          >
+            <ZoomOut size={18} />
+          </button>
+          <span style={{ fontSize: 13, minWidth: 44, textAlign: 'center', fontWeight: 600 }}>
+            {Math.round(zoom * 100)}%
+          </span>
+          <button
+            onClick={zoomIn}
+            style={{ background: 'transparent', border: 'none', color: '#fff', cursor: 'pointer', padding: 4 }}
+            title="Zoom In"
+          >
+            <ZoomIn size={18} />
+          </button>
+          <button
+            onClick={resetZoom}
+            style={{ background: 'transparent', border: 'none', color: '#fff', cursor: 'pointer', padding: 4, marginLeft: 4 }}
+            title="Reset Zoom"
+          >
+            <RotateCcw size={16} />
+          </button>
+          <div style={{ width: 1, height: 16, background: 'rgba(255,255,255,0.3)', margin: '0 4px' }} />
+          <button
+            onClick={handleDownload}
+            className="btn btn-accent"
+            style={{ padding: '6px 14px', fontSize: 12, borderRadius: 999, height: 32 }}
+          >
+            <Download size={14} style={{ marginRight: 4 }} /> Download
+          </button>
+          <button
+            onClick={onClose}
+            style={{ background: 'transparent', border: 'none', color: '#fff', cursor: 'pointer', padding: 4, marginLeft: 4 }}
+          >
+            <X size={20} />
+          </button>
+        </div>
+
+        {/* Zoomable Image Viewport */}
+        <div style={{ overflow: 'auto', maxWidth: '100%', maxHeight: '75vh', borderRadius: 12 }}>
+          <img
+            src={url}
+            alt="Photo proof"
+            style={{
+              transform: `scale(${zoom})`,
+              transformOrigin: 'center center',
+              transition: 'transform 0.15s ease',
+              maxWidth: '100%',
+              maxHeight: '75vh',
+              objectFit: 'contain',
+              borderRadius: 8,
+              cursor: zoom > 1 ? 'grab' : 'zoom-in'
+            }}
+            onClick={() => setZoom(prev => (prev === 1 ? 1.8 : 1))}
+          />
+        </div>
       </div>
     </div>
   );

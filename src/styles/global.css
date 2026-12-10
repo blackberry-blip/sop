@@ -161,13 +161,50 @@ body {
 /* PWA Safe Area & Mobile Responsive Layout Rules */
 @media (max-width: 700px) {
   .grid-2, .grid-3 { grid-template-columns: 1fr; }
-  .container { padding: 20px 16px; }
+  .container { padding: 20px 16px calc(85px + env(safe-area-inset-bottom)); }
   .topbar { padding: 14px 16px; flex-wrap: wrap; gap: 8px; position: sticky; top: 0; z-index: 50; }
   .btn { min-height: 44px; }
   .input, .textarea, .select { min-height: 44px; font-size: 16px; }
   .modal-backdrop { padding: 0; align-items: flex-end; }
   .modal { border-radius: 24px 24px 0 0; max-height: 85vh; padding: 24px 20px; border-bottom: none; }
   .worker-shell { padding: 0 12px calc(80px + env(safe-area-inset-bottom)); }
+
+  /* Mobile Icon-Only Bottom Navigation Bar */
+  .tabs {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    margin-bottom: 0;
+    border-top: 1.5px solid var(--line);
+    border-bottom: none;
+    background: var(--bg-card);
+    padding: 8px 16px calc(8px + env(safe-area-inset-bottom));
+    display: flex;
+    justify-content: space-around;
+    align-items: center;
+    z-index: 90;
+    box-shadow: 0 -4px 20px rgba(0,0,0,0.08);
+    gap: 0;
+  }
+
+  .tabs .tab {
+    flex: 1;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    padding: 12px 0;
+    margin-bottom: 0;
+    border-radius: 12px;
+  }
+
+  .tabs .tab-label {
+    display: none; /* Hide words on mobile layout — icon only! */
+  }
+
+  .tabs .tab-icon {
+    margin-right: 0 !important;
+  }
 }
 
 .worker-header {

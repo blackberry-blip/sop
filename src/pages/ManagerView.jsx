@@ -87,16 +87,21 @@ export default function ManagerView() {
         </div>
         <button className="btn btn-ghost" onClick={signOut}><LogOut size={14} /> Sign out</button>
       </div>
+
       <div className="container">
+        {/* Desktop top tabs / Mobile bottom nav bar */}
         <div className="tabs">
           <div className={`tab ${tab === 'today' ? 'active' : ''}`} onClick={() => setTab('today')}>
-            <BarChart3 size={14} style={{ verticalAlign: -2, marginRight: 6 }} />Today's progress
+            <BarChart3 size={18} className="tab-icon" />
+            <span className="tab-label">Today's progress</span>
           </div>
           <div className={`tab ${tab === 'sops' ? 'active' : ''}`} onClick={() => setTab('sops')}>
-            <ClipboardList size={14} style={{ verticalAlign: -2, marginRight: 6 }} />SOPs
+            <ClipboardList size={18} className="tab-icon" />
+            <span className="tab-label">SOPs</span>
           </div>
           <div className={`tab ${tab === 'workers' ? 'active' : ''}`} onClick={() => setTab('workers')}>
-            <Users size={14} style={{ verticalAlign: -2, marginRight: 6 }} />Workers
+            <Users size={18} className="tab-icon" />
+            <span className="tab-label">Workers</span>
           </div>
         </div>
 
