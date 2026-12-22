@@ -59,8 +59,10 @@ export default function WorkerView() {
   const [holidays, setHolidays] = useState([]);
   const [outlets, setOutlets] = useState([]);
   const [todayCheckIn, setTodayCheckIn] = useState(null);
+  const [attendanceLoaded, setAttendanceLoaded] = useState(false);
   const [showCheckIn, setShowCheckIn] = useState(false);
   const [checkInOrigin, setCheckInOrigin] = useState(null);
+  const pendingSopRef = useRef(null);
   const [taskFilter, setTaskFilter] = useState('active');
   const [ackingNoticeId, setAckingNoticeId] = useState(null);
   const [activeSop, setActiveSop] = useState(null);
@@ -217,6 +219,7 @@ export default function WorkerView() {
       dayKey: todayKey(),
     });
     setTodayCheckIn((data || [])[0] || null);
+    setAttendanceLoaded(true);
   }, [profile.restaurant_id, profile.id]);
 
   useEffect(() => {
@@ -331,17 +334,47 @@ export default function WorkerView() {
     return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
   }, []);
 
-  const openTask = useCallback(
-    (sop, e) => {
+  const launchTask = useCallback(
+    (sop, origin) => {
       if (closeSopTimerRef.current) {
         window.clearTimeout(closeSopTimerRef.current);
         closeSopTimerRef.current = null;
       }
-      setSopOrigin(getOriginFromEvent(e));
+      setSopOrigin(origin || null);
       setSopClosing(false);
       setActiveSop(sop);
     },
-    [getOriginFromEvent]
+    []
+  );
+
+  const openTask = useCallback(
+    (sop, e, allowWithoutCheckIn = false) => {
+      const origin = getOriginFromEvent(e);
+      if (!allowWithoutCheckIn && attendanceLoaded && !todayCheckIn) {
+        pendingSopRef.current = { sop, origin };
+        setCheckInOrigin(origin);
+        setShowCheckIn(true);
+        return;
+      }
+      launchTask(sop, origin);
+    },
+    [getOriginFromEvent, attendanceLoaded, todayCheckIn, launchTask]
+  );
+
+  const handleCloseCheckIn = useCallback(
+    (didCheckIn = false) => {
+      setShowCheckIn(false);
+      if (didCheckIn && pendingSopRef.current) {
+        const pending = pendingSopRef.current;
+        pendingSopRef.current = null;
+        window.setTimeout(() => {
+          launchTask(pending.sop, pending.origin);
+        }, 120);
+      } else if (!didCheckIn) {
+        pendingSopRef.current = null;
+      }
+    },
+    [launchTask]
   );
 
   const closeTask = useCallback(() => {
@@ -531,39 +564,77 @@ export default function WorkerView() {
                 <div>
                   {/* Manager Notice replaces greeting box until acknowledged */}
                   {unreadNotices.length > 0 ? (
-                    <section className="w-notice-box" role="alert" aria-live="polite">
-                      <div className="w-notice-top">
-                        <span className="w-notice-badge">
-                          <Megaphone size={15} />
-                          <span>Notice from manager</span>
-                        </span>
-                        {unreadNotices.length > 1 && (
-                          <span className="w-notice-count w-num">1 of {unreadNotices.length}</span>
+                    <>
+                      <section className="w-notice-box" role="alert" aria-live="polite">
+                        <div className="w-notice-top">
+                          <span className="w-notice-badge">
+                            <Megaphone size={15} />
+                            <span>Notice from manager</span>
+                          </span>
+                          {unreadNotices.length > 1 && (
+                            <span className="w-notice-count w-num">1 of {unreadNotices.length}</span>
+                          )}
+                        </div>
+                        {unreadNotices[0].title && (
+                          <h1 className="w-notice-title">{unreadNotices[0].title}</h1>
                         )}
-                      </div>
-                      {unreadNotices[0].title && (
-                        <h1 className="w-notice-title">{unreadNotices[0].title}</h1>
+                        <p className="w-notice-msg">{unreadNotices[0].message}</p>
+                        <button
+                          type="button"
+                          className="w-notice-ack-btn"
+                          disabled={ackingNoticeId === unreadNotices[0].id}
+                          onClick={() => handleAcknowledgeNotice(unreadNotices[0].id)}
+                        >
+                          <Check size={17} strokeWidth={3} />
+                          <span>
+                            {ackingNoticeId === unreadNotices[0].id ? 'Saving...' : 'Acknowledge'}
+                          </span>
+                        </button>
+                      </section>
+
+                      {attendanceLoaded && !todayCheckIn && (
+                        <div className="w-checkin-banner">
+                          <span className="w-checkin-banner-text">Check in to start today&apos;s tasks</span>
+                          <button
+                            type="button"
+                            className="w-checkin-banner-btn"
+                            onClick={(e) => {
+                              pendingSopRef.current = null;
+                              setCheckInOrigin(getOriginFromEvent(e));
+                              setShowCheckIn(true);
+                            }}
+                          >
+                            <QrCode size={16} />
+                            <span>Check in</span>
+                          </button>
+                        </div>
                       )}
-                      <p className="w-notice-msg">{unreadNotices[0].message}</p>
-                      <button
-                        type="button"
-                        className="w-notice-ack-btn"
-                        disabled={ackingNoticeId === unreadNotices[0].id}
-                        onClick={() => handleAcknowledgeNotice(unreadNotices[0].id)}
-                      >
-                        <Check size={17} strokeWidth={3} />
-                        <span>
-                          {ackingNoticeId === unreadNotices[0].id ? 'Saving...' : 'Acknowledge'}
-                        </span>
-                      </button>
-                    </section>
+                    </>
                   ) : (
                     /* Personalized Time-of-Day Greeting Box */
                     <section className="w-greeting-box">
                       <h1 className="w-greeting-title">
                         {greeting}, {firstName}
                       </h1>
-                      <p className="w-greeting-sub">{greetingNote}</p>
+                      <p className="w-greeting-sub">
+                        {attendanceLoaded && !todayCheckIn
+                          ? 'Check in first to start your tasks today.'
+                          : greetingNote}
+                      </p>
+                      {attendanceLoaded && !todayCheckIn && (
+                        <button
+                          type="button"
+                          className="w-greeting-checkin-btn"
+                          onClick={(e) => {
+                            pendingSopRef.current = null;
+                            setCheckInOrigin(getOriginFromEvent(e));
+                            setShowCheckIn(true);
+                          }}
+                        >
+                          <QrCode size={17} />
+                          <span>Check in</span>
+                        </button>
+                      )}
                     </section>
                   )}
 
@@ -753,11 +824,11 @@ export default function WorkerView() {
                                 className="w-task-card is-done"
                                 role="button"
                                 tabIndex={0}
-                                onClick={(e) => openTask(sop, e)}
+                                onClick={(e) => openTask(sop, e, true)}
                                 onKeyDown={(e) => {
                                   if (e.key === 'Enter' || e.key === ' ') {
                                     e.preventDefault();
-                                    openTask(sop, e);
+                                    openTask(sop, e, true);
                                   }
                                 }}
                               >
@@ -783,7 +854,7 @@ export default function WorkerView() {
                                   style={isApproved ? { color: 'var(--w-green-ink)' } : undefined}
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    openTask(sop, e);
+                                    openTask(sop, e, true);
                                   }}
                                 >
                                   {isApproved ? <ShieldCheck size={15} strokeWidth={2.6} /> : <Check size={15} strokeWidth={3} />}
@@ -1025,7 +1096,7 @@ export default function WorkerView() {
 
       <WorkerCheckInModal
         open={showCheckIn}
-        onClose={() => setShowCheckIn(false)}
+        onClose={handleCloseCheckIn}
         outlets={outlets}
         restaurantId={profile.restaurant_id}
         workerId={profile.id}

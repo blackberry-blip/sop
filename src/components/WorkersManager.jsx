@@ -11,6 +11,7 @@ import {
   getKnownDepartments,
 } from '../lib/departments.js';
 import { getEntityOutletId, saveEntityOutletFallback } from '../lib/outlets.js';
+import InAppSelect from './InAppSelect.jsx';
 
 function getOriginFromEvent(e) {
   const rect = e?.currentTarget?.getBoundingClientRect?.();
@@ -449,18 +450,13 @@ function AddStaffModal({ form, setForm, departments, outlets = [], origin, closi
         <div className="m-grid-2">
           <div>
             <label className="w-label" htmlFor="add-dept">Department</label>
-            <select
+            <InAppSelect
               id="add-dept"
-              className="m-select"
+              ariaLabel="Department"
               value={form.department}
-              onChange={(e) => setForm({ ...form, department: e.target.value })}
-            >
-              {departments.map((d) => (
-                <option key={d} value={d}>
-                  {d}
-                </option>
-              ))}
-            </select>
+              options={departments}
+              onChange={(dept) => setForm({ ...form, department: dept })}
+            />
           </div>
           <div>
             <label className="w-label" htmlFor="add-role">Role (optional)</label>
@@ -585,18 +581,13 @@ function EditStaffModal({
         <div className="m-grid-2">
           <div>
             <label className="w-label" htmlFor="edit-dept">Department</label>
-            <select
+            <InAppSelect
               id="edit-dept"
-              className="m-select"
+              ariaLabel="Department"
               value={worker.department}
-              onChange={(e) => setWorker({ ...worker, department: e.target.value })}
-            >
-              {deptOptions.map((d) => (
-                <option key={d} value={d}>
-                  {d}
-                </option>
-              ))}
-            </select>
+              options={deptOptions}
+              onChange={(dept) => setWorker({ ...worker, department: dept })}
+            />
           </div>
           <div>
             <label className="w-label" htmlFor="edit-role">Role (optional)</label>

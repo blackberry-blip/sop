@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
-import { X, QrCode, MapPin, Check, Camera } from 'lucide-react';
+import { X, Check, CameraOff } from 'lucide-react';
 import { todayKey } from '../lib/api.js';
 import {
   verifyDailyQrInput,
@@ -22,17 +22,26 @@ export default function WorkerCheckInModal({
   const [rendered, setRendered] = useState(open);
   const [closing, setClosing] = useState(false);
   const [codeInput, setCodeInput] = useState('');
-  const [scanning, setScanning] = useState(false);
+  const [cameraReady, setCameraReady] = useState(false);
+  const [cameraFailed, setCameraFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
-  const [successMsg, setSuccessMsg] = useState('');
+  const [verified, setVerified] = useState(false);
 
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const streamRef = useRef(null);
   const rafRef = useRef(null);
+  const verifyingRef = useRef(false);
+  const scanPausedUntilRef = useRef(0);
+  const autoCloseTimerRef = useRef(null);
+  const openRef = useRef(open);
+  openRef.current = open;
+  const alreadyCheckedInRef = useRef(alreadyCheckedIn);
+  alreadyCheckedInRef.current = alreadyCheckedIn;
+  const wasOpenRef = useRef(false);
 
-  const stopCamera = () => {
+  const stopCamera = useCallback(() => {
     if (rafRef.current) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
@@ -41,129 +50,128 @@ export default function WorkerCheckInModal({
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     }
-    setScanning(false);
-  };
-
-  useEffect(() => {
-    if (open) {
-      setRendered(true);
-      setClosing(false);
-      setErrorMsg('');
-      setSuccessMsg('');
-      setCodeInput('');
-      return;
-    }
-    stopCamera();
-    if (!rendered) return;
-    setClosing(true);
-    const t = window.setTimeout(() => {
-      setRendered(false);
-      setClosing(false);
-    }, 220);
-    return () => window.clearTimeout(t);
-  }, [open, rendered]);
-
-  useEffect(() => {
-    return () => stopCamera();
+    setCameraReady(false);
   }, []);
 
-  if (!rendered) return null;
+  const verifyAndCheckIn = useCallback(
+    async (rawValue, { fromCamera = false } = {}) => {
+      if (verifyingRef.current) return;
+      verifyingRef.current = true;
+      setBusy(true);
+      setErrorMsg('');
 
-  const verifyAndCheckIn = async (rawValue) => {
-    setBusy(true);
-    setErrorMsg('');
-    setSuccessMsg('');
-
-    const dayKey = todayKey();
-    const check = verifyDailyQrInput(rawValue, outlets, dayKey);
-    if (!check.ok) {
-      setBusy(false);
-      setErrorMsg(check.error);
-      return;
-    }
-
-    const matchedOutlet = check.outlet;
-    const hasGeofence =
-      matchedOutlet?.lat !== null &&
-      matchedOutlet?.lat !== undefined &&
-      matchedOutlet?.lng !== null &&
-      matchedOutlet?.lng !== undefined;
-
-    let lat = null;
-    let lng = null;
-    let distanceMeters = null;
-
-    if (hasGeofence) {
-      try {
-        const pos = await getCurrentPositionPromise();
-        lat = pos.lat;
-        lng = pos.lng;
-        distanceMeters = calculateDistanceMeters(pos.lat, pos.lng, matchedOutlet.lat, matchedOutlet.lng);
-        const allowed = Number(matchedOutlet.radius_meters) || 150;
-        if (distanceMeters > allowed) {
-          setBusy(false);
-          setErrorMsg(
-            `You appear to be ${distanceMeters}m away from ${matchedOutlet.name}. Move within ${allowed}m to check in.`
-          );
-          return;
-        }
-      } catch (err) {
+      const dayKey = todayKey();
+      const check = verifyDailyQrInput(rawValue, outlets, dayKey);
+      if (!check.ok) {
+        verifyingRef.current = false;
         setBusy(false);
-        setErrorMsg(err.message || 'GPS verification failed.');
+        setErrorMsg(check.error || 'Invalid code');
+        if (fromCamera) {
+          scanPausedUntilRef.current = Date.now() + 1200;
+        }
         return;
       }
-    }
 
-    const { error } = await recordAttendanceCheckIn({
-      restaurantId,
-      outletId: matchedOutlet?.id || null,
-      workerId,
-      dayKey,
-      lat,
-      lng,
-      distanceMeters,
-      method: check.method,
-    });
-    setBusy(false);
-    if (error) {
-      setErrorMsg(error.message || 'Could not record attendance.');
-      return;
-    }
+      const matchedOutlet = check.outlet;
+      const hasGeofence =
+        matchedOutlet?.lat !== null &&
+        matchedOutlet?.lat !== undefined &&
+        matchedOutlet?.lng !== null &&
+        matchedOutlet?.lng !== undefined;
 
-    stopCamera();
-    setSuccessMsg(
-      distanceMeters !== null
-        ? `Checked in at ${matchedOutlet?.name || 'outlet'} (${distanceMeters}m away).`
-        : `Checked in at ${matchedOutlet?.name || 'outlet'}.`
-    );
-    if (onCheckedIn) onCheckedIn();
-  };
+      let lat = null;
+      let lng = null;
+      let distanceMeters = null;
 
-  const scanFrame = () => {
+      if (hasGeofence) {
+        try {
+          const pos = await getCurrentPositionPromise();
+          lat = pos.lat;
+          lng = pos.lng;
+          distanceMeters = calculateDistanceMeters(pos.lat, pos.lng, matchedOutlet.lat, matchedOutlet.lng);
+          const allowed = Number(matchedOutlet.radius_meters) || 150;
+          if (distanceMeters > allowed) {
+            verifyingRef.current = false;
+            setBusy(false);
+            setErrorMsg(`${distanceMeters}m away`);
+            if (fromCamera) {
+              scanPausedUntilRef.current = Date.now() + 1500;
+            }
+            return;
+          }
+        } catch (err) {
+          verifyingRef.current = false;
+          setBusy(false);
+          setErrorMsg(err.message || 'Location required');
+          if (fromCamera) {
+            scanPausedUntilRef.current = Date.now() + 1500;
+          }
+          return;
+        }
+      }
+
+      const { error } = await recordAttendanceCheckIn({
+        restaurantId,
+        outletId: matchedOutlet?.id || null,
+        workerId,
+        dayKey,
+        lat,
+        lng,
+        distanceMeters,
+        method: check.method,
+      });
+
+      if (error) {
+        verifyingRef.current = false;
+        setBusy(false);
+        setErrorMsg(error.message || 'Check-in failed');
+        if (fromCamera) {
+          scanPausedUntilRef.current = Date.now() + 1200;
+        }
+        return;
+      }
+
+      stopCamera();
+      setBusy(false);
+      setVerified(true);
+      verifyingRef.current = false;
+      if (onCheckedIn) onCheckedIn(true);
+
+      if (autoCloseTimerRef.current) window.clearTimeout(autoCloseTimerRef.current);
+      autoCloseTimerRef.current = window.setTimeout(() => {
+        autoCloseTimerRef.current = null;
+        if (onClose) onClose(true);
+      }, 650);
+    },
+    [outlets, restaurantId, workerId, onCheckedIn, onClose, stopCamera]
+  );
+
+  const scanFrame = useCallback(() => {
+    if (!openRef.current || !streamRef.current) return;
     const video = videoRef.current;
     const canvas = canvasRef.current;
-    if (!video || !canvas || video.readyState !== 4) {
+    if (!video || !canvas || video.readyState < 2 || !video.videoWidth) {
       rafRef.current = requestAnimationFrame(scanFrame);
       return;
     }
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const result = jsQR(imageData.data, imageData.width, imageData.height);
-    if (result?.data) {
-      stopCamera();
-      verifyAndCheckIn(result.data);
-      return;
+    if (!verifyingRef.current && Date.now() >= scanPausedUntilRef.current) {
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const result = jsQR(imageData.data, imageData.width, imageData.height);
+      if (result?.data) {
+        verifyAndCheckIn(result.data, { fromCamera: true });
+      }
     }
     rafRef.current = requestAnimationFrame(scanFrame);
-  };
+  }, [verifyAndCheckIn]);
 
-  const startScanner = async () => {
-    setErrorMsg('');
+  const startScanner = useCallback(async () => {
+    setCameraFailed(false);
     if (!navigator.mediaDevices?.getUserMedia) {
-      setErrorMsg('Camera scanning is not available here. Enter today’s 6-digit code below.');
+      setCameraFailed(true);
       return;
     }
     try {
@@ -171,206 +179,164 @@ export default function WorkerCheckInModal({
         video: { facingMode: { ideal: 'environment' } },
         audio: false,
       });
+      if (!openRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       streamRef.current = stream;
-      setScanning(true);
-      window.setTimeout(() => {
+      setCameraReady(true);
+      const attach = () => {
+        if (!openRef.current || !streamRef.current) return;
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
           rafRef.current = requestAnimationFrame(scanFrame);
+        } else {
+          window.setTimeout(attach, 40);
         }
-      }, 60);
+      };
+      attach();
     } catch {
-      setErrorMsg('Could not open camera. You can enter today’s 6-digit code below.');
+      if (openRef.current) {
+        setCameraFailed(true);
+      }
+    }
+  }, [scanFrame]);
+
+  useEffect(() => {
+    if (open) {
+      if (!wasOpenRef.current) {
+        wasOpenRef.current = true;
+        if (autoCloseTimerRef.current) {
+          window.clearTimeout(autoCloseTimerRef.current);
+          autoCloseTimerRef.current = null;
+        }
+        verifyingRef.current = false;
+        scanPausedUntilRef.current = 0;
+        setRendered(true);
+        setClosing(false);
+        setErrorMsg('');
+        setVerified(false);
+        setCodeInput('');
+        setBusy(false);
+        if (!alreadyCheckedInRef.current) {
+          startScanner();
+        }
+      }
+      return;
+    }
+    wasOpenRef.current = false;
+    stopCamera();
+    if (autoCloseTimerRef.current) {
+      window.clearTimeout(autoCloseTimerRef.current);
+      autoCloseTimerRef.current = null;
+    }
+    if (!rendered) return;
+    setClosing(true);
+    const t = window.setTimeout(() => {
+      setRendered(false);
+      setClosing(false);
+    }, 220);
+    return () => window.clearTimeout(t);
+  }, [open, rendered, startScanner, stopCamera]);
+
+  useEffect(() => {
+    return () => {
+      stopCamera();
+      if (autoCloseTimerRef.current) window.clearTimeout(autoCloseTimerRef.current);
+    };
+  }, [stopCamera]);
+
+  if (!rendered) return null;
+
+  const handleCodeChange = (e) => {
+    const next = e.target.value.replace(/\D/g, '').slice(0, 6);
+    setCodeInput(next);
+    if (errorMsg) setErrorMsg('');
+    if (next.length === 6) {
+      verifyAndCheckIn(next, { fromCamera: false });
     }
   };
 
   const vw = typeof window !== 'undefined' ? window.innerWidth : 400;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
   const sheetStyle = {
-    maxWidth: 440,
+    maxWidth: 340,
     '--pop-dx': `${origin ? Math.round(origin.x - vw / 2) : 0}px`,
     '--pop-dy': `${origin ? Math.round(origin.y - vh / 2) : 40}px`,
   };
 
+  const showDone = verified || alreadyCheckedIn;
+
   return (
     <div
       className={`w-modal-backdrop ${closing ? 'closing' : ''}`}
-      onClick={onClose}
+      onClick={() => onClose && onClose(false)}
       role="dialog"
       aria-modal="true"
-      aria-label="Daily QR check-in"
+      aria-label="QR check-in"
     >
       <div
-        className={`w-modal-sheet ${closing ? 'closing' : ''}`}
+        className={`w-modal-sheet w-checkin-modal-sheet ${closing ? 'closing' : ''}`}
         style={sheetStyle}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="w-modal-head">
-          <div>
-            <h2 className="w-modal-title">Check in</h2>
-            <div className="w-modal-sub">Scan the live counter QR (refreshes every 10s)</div>
-          </div>
-          <button type="button" className="w-icon-btn" onClick={onClose} aria-label="Close">
-            <X size={22} />
-          </button>
-        </div>
+        <button
+          type="button"
+          className="w-icon-btn w-checkin-close-btn"
+          onClick={() => onClose && onClose(false)}
+          aria-label="Close"
+        >
+          <X size={20} />
+        </button>
 
-        {alreadyCheckedIn && !successMsg ? (
-          <div
-            style={{
-              background: '#ecfdf5',
-              borderRadius: 18,
-              padding: 20,
-              textAlign: 'center',
-              color: '#0b5d40',
-            }}
-          >
-            <div
-              style={{
-                width: 48,
-                height: 48,
-                borderRadius: 999,
-                background: '#0f8a5f',
-                color: '#fff',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginBottom: 10,
-              }}
-            >
-              <Check size={26} strokeWidth={3} />
+        {showDone ? (
+          <div className="w-checkin-done-state">
+            <div className="w-checkin-done-circle">
+              <Check size={28} strokeWidth={3} />
             </div>
-            <div style={{ fontSize: 18, fontWeight: 900 }}>Already checked in today</div>
-            <div style={{ fontSize: 14, fontWeight: 700, marginTop: 4 }}>
-              Your attendance for today is verified.
-            </div>
-          </div>
-        ) : successMsg ? (
-          <div
-            style={{
-              background: '#ecfdf5',
-              borderRadius: 18,
-              padding: 20,
-              textAlign: 'center',
-              color: '#0b5d40',
-            }}
-          >
-            <div
-              style={{
-                width: 48,
-                height: 48,
-                borderRadius: 999,
-                background: '#0f8a5f',
-                color: '#fff',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginBottom: 10,
-              }}
-            >
-              <Check size={26} strokeWidth={3} />
-            </div>
-            <div style={{ fontSize: 18, fontWeight: 900 }}>Attendance verified</div>
-            <div style={{ fontSize: 14, fontWeight: 700, marginTop: 4 }}>{successMsg}</div>
+            <div className="w-checkin-done-label">Checked in</div>
           </div>
         ) : (
-          <>
-            {scanning ? (
-              <div style={{ marginBottom: 14 }}>
-                <div style={{ borderRadius: 18, overflow: 'hidden', background: '#000', position: 'relative', minHeight: 240 }}>
+          <div className="w-checkin-minimal">
+            <div className="w-qr-viewfinder">
+              {cameraFailed ? (
+                <div className="w-qr-camera-fallback">
+                  <CameraOff size={32} strokeWidth={1.8} />
+                </div>
+              ) : (
+                <>
                   <video
                     ref={videoRef}
                     autoPlay
                     playsInline
                     muted
-                    style={{ width: '100%', display: 'block', objectFit: 'cover' }}
+                    className={`w-qr-video ${cameraReady ? 'is-ready' : ''}`}
                   />
                   <canvas ref={canvasRef} style={{ display: 'none' }} />
-                </div>
-                <button
-                  type="button"
-                  className="w-btn w-btn-subtle w-btn-full"
-                  style={{ marginTop: 10 }}
-                  onClick={stopCamera}
-                >
-                  Stop camera
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                className="w-btn w-btn-green w-btn-full"
-                style={{ marginBottom: 14 }}
-                onClick={startScanner}
-                disabled={busy}
-              >
-                <Camera size={18} />
-                <span>Scan live QR code</span>
-              </button>
-            )}
-
-            <div style={{ textAlign: 'center', fontSize: 13, fontWeight: 800, color: 'var(--w-muted)', marginBottom: 10 }}>
-              or enter the live 6-digit backup code
+                  <div className="w-qr-frame" aria-hidden="true" />
+                </>
+              )}
             </div>
 
-            <div style={{ display: 'flex', gap: 8 }}>
-              <input
-                className="w-input w-num"
-                style={{
-                  textAlign: 'center',
-                  letterSpacing: '0.2em',
-                  fontSize: 20,
-                  background: '#f8fafc',
-                }}
-                inputMode="numeric"
-                maxLength={6}
-                value={codeInput}
-                onChange={(e) => setCodeInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                placeholder="000000"
-              />
-              <button
-                type="button"
-                className="w-btn w-btn-primary"
-                disabled={busy || codeInput.length !== 6}
-                onClick={() => verifyAndCheckIn(codeInput)}
-              >
-                <QrCode size={17} />
-                <span>{busy ? 'Checking...' : 'Verify'}</span>
-              </button>
-            </div>
-
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 6,
-                marginTop: 12,
-                fontSize: 12.5,
-                fontWeight: 700,
-                color: 'var(--w-muted)',
-              }}
-            >
-              <MapPin size={14} />
-              <span>GPS is checked automatically if this outlet has a geofence set.</span>
-            </div>
+            <input
+              type="text"
+              className={`w-qr-code-input w-num ${errorMsg ? 'has-error' : ''}`}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              value={codeInput}
+              onChange={handleCodeChange}
+              placeholder="000000"
+              aria-label="6-digit code"
+              disabled={busy}
+            />
 
             {errorMsg && (
-              <div
-                role="alert"
-                style={{
-                  marginTop: 12,
-                  padding: '10px 14px',
-                  borderRadius: 12,
-                  background: 'var(--w-red-soft)',
-                  color: 'var(--w-red)',
-                  fontSize: 13.5,
-                  fontWeight: 700,
-                }}
-              >
+              <div className="w-qr-error" role="alert">
                 {errorMsg}
               </div>
             )}
-          </>
+          </div>
         )}
       </div>
     </div>
