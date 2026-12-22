@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Send, MessageCircle } from 'lucide-react';
-import { supabase } from '../lib/supabase.js';
+import { createQuery } from '../lib/queries.js';
 
 const CATEGORIES = [
   { id: 'issue', label: 'Issue' },
@@ -36,15 +36,11 @@ export default function WorkerQueryTab({ queries, profile, onCreated }) {
     setError('');
     setSentNotice(false);
 
-    const { error: insertErr } = await supabase.from('queries').insert({
-      restaurant_id: profile.restaurant_id,
-      worker_id: profile.id,
+    const { error: insertErr } = await createQuery({
+      restaurantId: profile.restaurant_id,
+      workerId: profile.id,
       category,
       message: trimmed,
-      manager_reply: null,
-      replied_by: null,
-      replied_at: null,
-      status: 'open',
     });
 
     setBusy(false);

@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { LogOut, BarChart3, ClipboardList, Users, Inbox } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
 import { supabase } from '../lib/supabase.js';
+import { listRestaurantQueries, QUERIES_CHANGED_EVENT } from '../lib/queries.js';
 import TodayProgress from '../components/TodayProgress.jsx';
 import SopsManager from '../components/SopsManager.jsx';
 import WorkersManager from '../components/WorkersManager.jsx';
@@ -59,13 +60,9 @@ export default function ManagerView() {
     setCompletions(data || []);
   }, []);
 
-  // Load queries
+  // Load queries (falls back gracefully if public.queries is not yet migrated)
   const loadQueries = useCallback(async () => {
-    const { data } = await supabase
-      .from('queries')
-      .select('*')
-      .eq('restaurant_id', profile.restaurant_id)
-      .order('created_at', { ascending: false });
+    const { data } = await listRestaurantQueries(profile.restaurant_id);
     setQueries(data || []);
   }, [profile.restaurant_id]);
 
@@ -89,7 +86,14 @@ export default function ManagerView() {
         () => loadQueries()
       )
       .subscribe();
-    return () => { supabase.removeChannel(channel); };
+    const onLocalChange = () => loadQueries();
+    window.addEventListener(QUERIES_CHANGED_EVENT, onLocalChange);
+    window.addEventListener('storage', onLocalChange);
+    return () => {
+      supabase.removeChannel(channel);
+      window.removeEventListener(QUERIES_CHANGED_EVENT, onLocalChange);
+      window.removeEventListener('storage', onLocalChange);
+    };
   }, [loadCompletions, loadQueries]);
 
   const openQueryCount = queries.filter((q) => q.status === 'open').length;

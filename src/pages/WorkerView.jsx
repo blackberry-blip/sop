@@ -3,6 +3,7 @@ import {
   Check,
   CalendarCheck2,
   CalendarOff,
+  ChevronRight,
   ClipboardList,
   MessageSquare,
   User,
@@ -12,8 +13,10 @@ import { useAuth } from '../lib/auth.jsx';
 import { supabase } from '../lib/supabase.js';
 import { dayKeyFor, computeProgress } from '../lib/api.js';
 import { computeWorkerMetrics, getTimeGreeting } from '../lib/workerStats.js';
+import { listWorkerQueries, QUERIES_CHANGED_EVENT } from '../lib/queries.js';
 import WorkerSopRunner from '../components/WorkerSopRunner.jsx';
 import WorkerQueryTab from '../components/WorkerQueryTab.jsx';
+import AttendanceReportModal from '../components/AttendanceReportModal.jsx';
 
 const TAB_ORDER = ['tasks', 'query', 'profile'];
 
@@ -26,6 +29,7 @@ export default function WorkerView() {
   const [completions, setCompletions] = useState([]);
   const [queries, setQueries] = useState([]);
   const [activeSop, setActiveSop] = useState(null);
+  const [showAttendance, setShowAttendance] = useState(false);
   const [loadingData, setLoadingData] = useState(true);
 
   // Brief opening animation with the staff member's real name (plays once on mount)
@@ -37,12 +41,12 @@ export default function WorkerView() {
 
   const dismissWelcome = useCallback(() => {
     setWelcomeLeaving(true);
-    window.setTimeout(() => setShowWelcome(false), 340);
+    window.setTimeout(() => setShowWelcome(false), 550);
   }, []);
 
   useEffect(() => {
-    const t1 = window.setTimeout(() => setWelcomeLeaving(true), 1050);
-    const t2 = window.setTimeout(() => setShowWelcome(false), 1400);
+    const t1 = window.setTimeout(() => setWelcomeLeaving(true), 2000);
+    const t2 = window.setTimeout(() => setShowWelcome(false), 2550);
     return () => {
       window.clearTimeout(t1);
       window.clearTimeout(t2);
@@ -127,11 +131,7 @@ export default function WorkerView() {
   }, [profile.id]);
 
   const loadQueries = useCallback(async () => {
-    const { data } = await supabase
-      .from('queries')
-      .select('*')
-      .eq('worker_id', profile.id)
-      .order('created_at', { ascending: false });
+    const { data } = await listWorkerQueries(profile.id);
     setQueries(data || []);
   }, [profile.id]);
 
@@ -141,7 +141,7 @@ export default function WorkerView() {
     loadQueries();
   }, [loadSops, loadCompletions, loadQueries]);
 
-  // Realtime sync so manager replies appear automatically
+  // Realtime sync so manager replies appear automatically (works for Supabase and local fallback)
   useEffect(() => {
     const channel = supabase
       .channel(`worker-queries-${profile.id}`)
@@ -149,8 +149,13 @@ export default function WorkerView() {
         loadQueries();
       })
       .subscribe();
+    const onLocalChange = () => loadQueries();
+    window.addEventListener(QUERIES_CHANGED_EVENT, onLocalChange);
+    window.addEventListener('storage', onLocalChange);
     return () => {
       supabase.removeChannel(channel);
+      window.removeEventListener(QUERIES_CHANGED_EVENT, onLocalChange);
+      window.removeEventListener('storage', onLocalChange);
     };
   }, [profile.id, loadQueries]);
 
@@ -266,28 +271,26 @@ export default function WorkerView() {
           {/* Minimal Top Bar: restaurant name + attendance counts (leave only when > 0) */}
           <header className="w-topbar">
             <span className="w-brand">{restaurant?.name || 'SOP-Fast'}</span>
-            <div className="w-attendance-strip">
-              <span
-                className="w-att-item w-num"
-                style={{ color: 'var(--w-green-ink)' }}
-                title="Days present"
-                aria-label={`${metrics.presentDays} days present`}
-              >
+            <button
+              type="button"
+              className="w-attendance-strip"
+              onClick={() => setShowAttendance(true)}
+              aria-label={`View attendance report (${metrics.presentDays} days present${
+                metrics.leaveDays > 0 ? `, ${metrics.leaveDays} leave days` : ''
+              })`}
+              title="Open attendance report"
+            >
+              <span className="w-att-item w-num" style={{ color: 'var(--w-green-ink)' }}>
                 <CalendarCheck2 size={20} color="var(--w-green)" />
                 <span>{metrics.presentDays}</span>
               </span>
               {metrics.leaveDays > 0 && (
-                <span
-                  className="w-att-item w-num"
-                  style={{ color: 'var(--w-amber)' }}
-                  title="Leave days"
-                  aria-label={`${metrics.leaveDays} leave days`}
-                >
+                <span className="w-att-item w-num" style={{ color: 'var(--w-amber)' }}>
                   <CalendarOff size={20} color="var(--w-amber)" />
                   <span>{metrics.leaveDays}</span>
                 </span>
               )}
-            </div>
+            </button>
           </header>
 
           {/* Swipeable Animated Tab Content */}
@@ -470,9 +473,37 @@ export default function WorkerView() {
                     </div>
                   </div>
 
-                  {/* Week Attendance */}
-                  <div className="w-card" style={{ padding: 20 }}>
-                    <div style={{ fontSize: 17, fontWeight: 800 }}>This week</div>
+                  {/* Week Attendance (clickable for full visual calendar report) */}
+                  <button
+                    type="button"
+                    className="w-card w-week-card"
+                    style={{ padding: 20 }}
+                    onClick={() => setShowAttendance(true)}
+                    aria-label="Open full attendance report"
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                      }}
+                    >
+                      <span style={{ fontSize: 17, fontWeight: 800 }}>This week</span>
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 2,
+                          fontSize: 13.5,
+                          fontWeight: 800,
+                          color: 'var(--w-tab-accent)',
+                        }}
+                      >
+                        <span>Calendar</span>
+                        <ChevronRight size={16} />
+                      </span>
+                    </div>
                     <div className="w-week-grid">
                       {metrics.weekAttendance.map((d) => (
                         <div key={d.key} className="w-day-cell">
@@ -493,7 +524,7 @@ export default function WorkerView() {
                         </div>
                       ))}
                     </div>
-                  </div>
+                  </button>
 
                   {/* Strictly Two Boxes: Work rating & Attendance */}
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 14 }}>
@@ -575,6 +606,13 @@ export default function WorkerView() {
           })}
         </nav>
       </div>
+
+      <AttendanceReportModal
+        open={showAttendance}
+        onClose={() => setShowAttendance(false)}
+        metrics={metrics}
+        workerName={profile.full_name}
+      />
     </div>
   );
 }

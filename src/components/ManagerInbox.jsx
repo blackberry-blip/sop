@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
 import { Send, Check } from 'lucide-react';
-import { supabase } from '../lib/supabase.js';
+import { replyToQuery } from '../lib/queries.js';
 
 const CATEGORY_LABELS = {
   issue: 'Issue',
@@ -52,15 +52,11 @@ export default function ManagerInbox({ queries, workers, managerId, onChange }) 
     }
     setBusyId(queryId);
     setError('');
-    const { error: updateErr } = await supabase
-      .from('queries')
-      .update({
-        manager_reply: trimmed,
-        replied_by: managerId,
-        replied_at: new Date().toISOString(),
-        status: 'replied',
-      })
-      .eq('id', queryId);
+    const { error: updateErr } = await replyToQuery({
+      queryId,
+      reply: trimmed,
+      managerId,
+    });
     setBusyId(null);
 
     if (updateErr) {

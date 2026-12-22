@@ -12,12 +12,14 @@ const DAY_LABELS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 export function computeWorkerMetrics(sops = [], completions = [], profile = null) {
   const today = todayKey();
   const presentDates = new Set();
+  const dateDetails = {};
   const leaveDates = new Set(Array.isArray(profile?.leave_dates) ? profile.leave_dates : []);
 
   completions.forEach((comp) => {
     const stepCs = comp.step_completions || {};
-    const hasActivity =
-      Boolean(comp.completed_at) || Object.values(stepCs).some((s) => Boolean(s?.done));
+    const doneCount = Object.values(stepCs).filter((s) => Boolean(s?.done)).length;
+    const isCompleted = Boolean(comp.completed_at);
+    const hasActivity = isCompleted || doneCount > 0;
     if (!hasActivity) return;
 
     const dateKey =
@@ -26,7 +28,13 @@ export function computeWorkerMetrics(sops = [], completions = [], profile = null
         : comp.completed_at
         ? toLocalKey(new Date(comp.completed_at))
         : today;
+
     presentDates.add(dateKey);
+    if (!dateDetails[dateKey]) {
+      dateDetails[dateKey] = { completedCount: 0, stepsDone: 0 };
+    }
+    if (isCompleted) dateDetails[dateKey].completedCount += 1;
+    dateDetails[dateKey].stepsDone += doneCount;
   });
 
   // Fallback leave count if stored as a numeric column on profile
@@ -103,6 +111,9 @@ export function computeWorkerMetrics(sops = [], completions = [], profile = null
   return {
     presentDays,
     leaveDays,
+    presentDates: Array.from(presentDates),
+    leaveDates: Array.from(leaveDates),
+    dateDetails,
     weekAttendance,
     completedTodayCount,
     totalTasks: sops.length,
