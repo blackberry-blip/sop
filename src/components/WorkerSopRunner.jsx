@@ -13,7 +13,7 @@ import {
   evaluateExpiry,
   isStepDataReady,
 } from '../lib/stepLogs.js';
-import { getCompletionReview, clearReviewOnResubmit } from '../lib/reviews.js';
+import { getCompletionReview, clearReviewOnResubmit, stripReviewMeta } from '../lib/reviews.js';
 
 export default function WorkerSopRunner({
   sop,
@@ -217,8 +217,10 @@ export default function WorkerSopRunner({
 
     const completedAt = new Date().toISOString();
     clearReviewOnResubmit(current);
+    const cleanSteps = stripReviewMeta(current.step_completions);
     const optimisticDone = {
       ...current,
+      step_completions: cleanSteps,
       completed_at: completedAt,
       updated_at: completedAt,
       review_status: null,
@@ -231,15 +233,33 @@ export default function WorkerSopRunner({
     // Close smoothly right away while persisting in the background
     const pendingSave = saveChainRef.current.then(async () => {
       const remote = await ensureCompletionRemote();
-      const { data, error } = await supabase
+      const latestCleanSteps = stripReviewMeta(
+        completionRef.current?.step_completions || remote.step_completions || {}
+      );
+      let { data, error } = await supabase
         .from('completions')
         .update({
-          step_completions: completionRef.current?.step_completions || remote.step_completions || {},
+          step_completions: latestCleanSteps,
           completed_at: completedAt,
+          review_status: null,
+          review_reason: null,
         })
         .eq('id', remote.id)
         .select()
         .single();
+      if (error && /review_status|review_reason|schema cache|column/i.test(String(error.message || ''))) {
+        const retry = await supabase
+          .from('completions')
+          .update({
+            step_completions: latestCleanSteps,
+            completed_at: completedAt,
+          })
+          .eq('id', remote.id)
+          .select()
+          .single();
+        data = retry.data;
+        error = retry.error;
+      }
       if (error) throw new Error(error.message || 'Could not complete task.');
       if (onOptimisticChange) onOptimisticChange(data);
     });

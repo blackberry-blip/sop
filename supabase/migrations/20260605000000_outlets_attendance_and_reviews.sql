@@ -70,4 +70,25 @@ drop policy if exists "attendance_insert_self" on public.attendance_logs;
 create policy "attendance_insert_self" on public.attendance_logs
   for insert with check (worker_id = auth.uid());
 
+drop policy if exists "managers can update restaurant completions" on public.completions;
+create policy "managers can update restaurant completions" on public.completions
+  for update using (
+    exists (
+      select 1 from public.profiles manager
+      join public.profiles worker on worker.id = completions.worker_id
+      where manager.id = auth.uid()
+        and manager.role = 'manager'
+        and manager.restaurant_id = worker.restaurant_id
+    )
+  )
+  with check (
+    exists (
+      select 1 from public.profiles manager
+      join public.profiles worker on worker.id = completions.worker_id
+      where manager.id = auth.uid()
+        and manager.role = 'manager'
+        and manager.restaurant_id = worker.restaurant_id
+    )
+  );
+
 notify pgrst, 'reload schema';

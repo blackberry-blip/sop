@@ -739,7 +739,7 @@ export default function TodayProgress({
                         gap: 5,
                         fontSize: 13.5,
                         fontWeight: 800,
-                        color: '#1d4ed8',
+                        color: 'var(--w-tab-accent)',
                         marginTop: 4,
                       }}
                     >

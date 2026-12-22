@@ -14,7 +14,7 @@ import {
   matchesOutletFilter,
   OUTLETS_CHANGED_EVENT,
 } from '../lib/outlets.js';
-import { REVIEW_CHANGED_EVENT } from '../lib/reviews.js';
+import { REVIEW_CHANGED_EVENT, syncUnsyncedLocalReviews } from '../lib/reviews.js';
 import { ATTENDANCE_CHANGED_EVENT } from '../lib/attendance.js';
 import { applyThemeColor, TAB_THEME_COLORS } from '../lib/themeColor.js';
 import TodayProgress from '../components/TodayProgress.jsx';
@@ -146,8 +146,24 @@ export default function ManagerView() {
       .select('*')
       .order('updated_at', { ascending: false })
       .limit(500);
-    setCompletions(data || []);
-  }, []);
+    const list = data || [];
+    setCompletions(list);
+    // Backfill any approvals saved only in manager localStorage before RLS/columns were set
+    if (list.length > 0) {
+      syncUnsyncedLocalReviews(list, profile.id).then((didSync) => {
+        if (didSync) {
+          supabase
+            .from('completions')
+            .select('*')
+            .order('updated_at', { ascending: false })
+            .limit(500)
+            .then(({ data: refreshed }) => {
+              if (refreshed) setCompletions(refreshed);
+            });
+        }
+      });
+    }
+  }, [profile.id]);
 
   // Load queries
   const loadQueries = useCallback(async () => {

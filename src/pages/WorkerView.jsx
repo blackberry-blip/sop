@@ -259,6 +259,9 @@ export default function WorkerView() {
   useEffect(() => {
     const channel = supabase
       .channel(`worker-queries-${profile.id}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'completions' }, () => {
+        loadCompletions();
+      })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'queries' }, () => {
         loadQueries();
       })
@@ -278,6 +281,13 @@ export default function WorkerView() {
     const onLocalOutlets = () => loadOutlets();
     const onLocalAttendance = () => loadTodayAttendance();
     const onLocalReviews = () => loadCompletions();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        loadCompletions();
+        loadNotices();
+        loadQueries();
+      }
+    };
     window.addEventListener(QUERIES_CHANGED_EVENT, onLocalQueries);
     window.addEventListener(NOTICES_CHANGED_EVENT, onLocalNotices);
     window.addEventListener(HOLIDAYS_CHANGED_EVENT, onLocalHolidays);
@@ -289,6 +299,8 @@ export default function WorkerView() {
     window.addEventListener('storage', onLocalHolidays);
     window.addEventListener('storage', onLocalAttendance);
     window.addEventListener('storage', onLocalReviews);
+    window.addEventListener('focus', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       supabase.removeChannel(channel);
       window.removeEventListener(QUERIES_CHANGED_EVENT, onLocalQueries);
@@ -302,6 +314,8 @@ export default function WorkerView() {
       window.removeEventListener('storage', onLocalHolidays);
       window.removeEventListener('storage', onLocalAttendance);
       window.removeEventListener('storage', onLocalReviews);
+      window.removeEventListener('focus', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [profile.id, loadQueries, loadNotices, loadHolidays, loadOutlets, loadTodayAttendance, loadCompletions]);
 
@@ -756,7 +770,7 @@ export default function WorkerView() {
                                     style={{
                                       fontSize: 13.5,
                                       fontWeight: 800,
-                                      color: isApproved ? 'var(--w-green-ink)' : '#1d4ed8',
+                                      color: isApproved ? 'var(--w-green-ink)' : 'var(--w-tab-accent)',
                                       marginTop: 2,
                                     }}
                                   >

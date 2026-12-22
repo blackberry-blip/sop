@@ -40,23 +40,82 @@ function getReviewKey(completion) {
   return `${completion.sop_id}:${completion.worker_id}:${completion.day_key}`;
 }
 
+export function stripReviewMeta(stepCompletions = {}) {
+  if (!stepCompletions || typeof stepCompletions !== 'object') return {};
+  if (!('_review' in stepCompletions)) return stepCompletions;
+  const { _review, ...rest } = stepCompletions;
+  return rest;
+}
+
 export function getCompletionReview(completion) {
   if (!completion) {
-    return { status: 'none', reason: '', reviewedAt: null, reviewedBy: null };
+    return { status: 'none', reason: '', reviewedAt: null, reviewedBy: null, synced: true };
   }
+  const embedded = completion.step_completions?._review;
+  const dbStatus = completion.review_status || embedded?.review_status || null;
+  const dbReason = completion.review_reason || embedded?.review_reason || '';
+  const dbReviewedAt = completion.reviewed_at || embedded?.reviewed_at || null;
+  const dbReviewedBy = completion.reviewed_by || embedded?.reviewed_by || null;
+
+  if (dbStatus === 'approved') {
+    return { status: 'approved', reason: dbReason, reviewedAt: dbReviewedAt, reviewedBy: dbReviewedBy, synced: true };
+  }
+  if (dbStatus === 'rejected') {
+    return { status: 'rejected', reason: dbReason, reviewedAt: dbReviewedAt, reviewedBy: dbReviewedBy, synced: true };
+  }
+
+  // Fallback to local map ONLY if it hasn't been persisted to DB yet
   const map = readLocalMap();
   const key = getReviewKey(completion);
   const local = map[key];
+  if (local?.review_status === 'approved' && completion.completed_at) {
+    return {
+      status: 'approved',
+      reason: local.review_reason || '',
+      reviewedAt: local.reviewed_at || null,
+      reviewedBy: local.reviewed_by || null,
+      synced: false,
+    };
+  }
+  if (local?.review_status === 'rejected' && !completion.completed_at) {
+    return {
+      status: 'rejected',
+      reason: local.review_reason || '',
+      reviewedAt: local.reviewed_at || null,
+      reviewedBy: local.reviewed_by || null,
+      synced: false,
+    };
+  }
 
-  const status = completion.review_status || local?.review_status || null;
-  const reason = completion.review_reason || local?.review_reason || '';
-  const reviewedAt = completion.reviewed_at || local?.reviewed_at || null;
-  const reviewedBy = completion.reviewed_by || local?.reviewed_by || null;
+  if (completion.completed_at) {
+    return { status: 'pending_review', reason: '', reviewedAt: null, reviewedBy: null, synced: true };
+  }
+  return { status: 'none', reason: '', reviewedAt: null, reviewedBy: null, synced: true };
+}
 
-  if (status === 'approved') return { status: 'approved', reason, reviewedAt, reviewedBy };
-  if (status === 'rejected') return { status: 'rejected', reason, reviewedAt, reviewedBy };
-  if (completion.completed_at) return { status: 'pending_review', reason: '', reviewedAt: null, reviewedBy: null };
-  return { status: 'none', reason: '', reviewedAt: null, reviewedBy: null };
+/** Push any prior manager-browser-only approvals into Supabase so workers see Approved immediately. */
+export async function syncUnsyncedLocalReviews(completions = [], managerId) {
+  if (!Array.isArray(completions) || !completions.length || !managerId) return false;
+  const map = readLocalMap();
+  let changed = false;
+
+  for (const c of completions) {
+    if (!c?.id || !c.completed_at) continue;
+    const embedded = c.step_completions?._review;
+    const hasDbStatus = Boolean(c.review_status || embedded?.review_status);
+    if (hasDbStatus) continue;
+
+    const key = getReviewKey(c);
+    const local = map[key];
+    if (local?.review_status === 'approved') {
+      const { error } = await approveCompletion({
+        completion: c,
+        managerId: local.reviewed_by || managerId,
+      });
+      if (!error) changed = true;
+    }
+  }
+  return changed;
 }
 
 export function clearReviewOnResubmit(completion) {
@@ -79,18 +138,43 @@ export async function approveCompletion({ completion, managerId }) {
     reviewed_at: nowIso,
   };
 
+  const mergedSteps = {
+    ...(completion.step_completions || {}),
+    _review: patch,
+  };
+
+  let { data, error } = await supabase
+    .from('completions')
+    .update({ ...patch, step_completions: mergedSteps })
+    .eq('id', completion.id)
+    .select('id')
+    .maybeSingle();
+
+  if (error && isMissingReviewColumnError(error)) {
+    const retry = await supabase
+      .from('completions')
+      .update({ step_completions: mergedSteps })
+      .eq('id', completion.id)
+      .select('id')
+      .maybeSingle();
+    data = retry.data;
+    error = retry.error;
+  }
+
+  if (error) {
+    return { error };
+  }
+  if (!data) {
+    return {
+      error: new Error(
+        'Database blocked this approval (RLS policy missing on completions). Run the updated Supabase policy SQL to allow managers to review tasks.'
+      ),
+    };
+  }
+
   const map = readLocalMap();
   map[getReviewKey(completion)] = patch;
   writeLocalMap(map);
-
-  const { error } = await supabase
-    .from('completions')
-    .update(patch)
-    .eq('id', completion.id);
-
-  if (error && !isMissingReviewColumnError(error)) {
-    return { error };
-  }
   return { error: null };
 }
 
@@ -106,25 +190,42 @@ export async function rejectCompletion({ completion, sop, managerId, restaurantI
     reviewed_at: nowIso,
   };
 
-  const map = readLocalMap();
-  map[getReviewKey(completion)] = reviewPatch;
-  writeLocalMap(map);
+  const mergedSteps = {
+    ...(completion.step_completions || {}),
+    _review: reviewPatch,
+  };
 
   // Move task back into Active for the employee by clearing completed_at
-  let { error } = await supabase
+  let { data, error } = await supabase
     .from('completions')
-    .update({ ...reviewPatch, completed_at: null })
-    .eq('id', completion.id);
+    .update({ ...reviewPatch, step_completions: mergedSteps, completed_at: null })
+    .eq('id', completion.id)
+    .select('id')
+    .maybeSingle();
 
   if (error && isMissingReviewColumnError(error)) {
     const retry = await supabase
       .from('completions')
-      .update({ completed_at: null })
-      .eq('id', completion.id);
+      .update({ step_completions: mergedSteps, completed_at: null })
+      .eq('id', completion.id)
+      .select('id')
+      .maybeSingle();
+    data = retry.data;
     error = retry.error;
   }
 
   if (error) return { error };
+  if (!data) {
+    return {
+      error: new Error(
+        'Database blocked sending this task back (RLS policy missing on completions). Run the updated Supabase policy SQL to allow managers to review tasks.'
+      ),
+    };
+  }
+
+  const map = readLocalMap();
+  map[getReviewKey(completion)] = reviewPatch;
+  writeLocalMap(map);
 
   return { error: null };
 }
