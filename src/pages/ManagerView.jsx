@@ -1,10 +1,11 @@
 import { useEffect, useState, useCallback } from 'react';
-import { LogOut, BarChart3, ClipboardList, Users } from 'lucide-react';
+import { LogOut, BarChart3, ClipboardList, Users, Inbox } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
 import { supabase } from '../lib/supabase.js';
 import TodayProgress from '../components/TodayProgress.jsx';
 import SopsManager from '../components/SopsManager.jsx';
 import WorkersManager from '../components/WorkersManager.jsx';
+import ManagerInbox from '../components/ManagerInbox.jsx';
 
 export default function ManagerView() {
   const { profile, signOut } = useAuth();
@@ -13,6 +14,7 @@ export default function ManagerView() {
   const [workers, setWorkers] = useState([]);
   const [sops, setSops] = useState([]);
   const [completions, setCompletions] = useState([]);
+  const [queries, setQueries] = useState([]);
 
   // Load restaurant
   useEffect(() => {
@@ -57,13 +59,24 @@ export default function ManagerView() {
     setCompletions(data || []);
   }, []);
 
+  // Load queries
+  const loadQueries = useCallback(async () => {
+    const { data } = await supabase
+      .from('queries')
+      .select('*')
+      .eq('restaurant_id', profile.restaurant_id)
+      .order('created_at', { ascending: false });
+    setQueries(data || []);
+  }, [profile.restaurant_id]);
+
   useEffect(() => {
     loadWorkers();
     loadSops();
     loadCompletions();
-  }, [loadWorkers, loadSops, loadCompletions]);
+    loadQueries();
+  }, [loadWorkers, loadSops, loadCompletions, loadQueries]);
 
-  // Real-time subscription on completions for live activity feed
+  // Real-time subscription on completions and queries
   useEffect(() => {
     const channel = supabase
       .channel('manager-completions')
@@ -71,9 +84,15 @@ export default function ManagerView() {
         { event: '*', schema: 'public', table: 'completions' },
         () => loadCompletions()
       )
+      .on('postgres_changes',
+        { event: '*', schema: 'public', table: 'queries' },
+        () => loadQueries()
+      )
       .subscribe();
     return () => { supabase.removeChannel(channel); };
-  }, [loadCompletions]);
+  }, [loadCompletions, loadQueries]);
+
+  const openQueryCount = queries.filter((q) => q.status === 'open').length;
 
   return (
     <div>
@@ -103,6 +122,12 @@ export default function ManagerView() {
             <Users size={18} className="tab-icon" />
             <span className="tab-label">Workers</span>
           </div>
+          <div className={`tab ${tab === 'inbox' ? 'active' : ''}`} onClick={() => setTab('inbox')}>
+            <Inbox size={18} className="tab-icon" />
+            <span className="tab-label">
+              Inbox{openQueryCount > 0 ? ` (${openQueryCount})` : ''}
+            </span>
+          </div>
         </div>
 
         {tab === 'today' && (
@@ -121,6 +146,14 @@ export default function ManagerView() {
             workers={workers}
             restaurantId={profile.restaurant_id}
             onChange={loadWorkers}
+          />
+        )}
+        {tab === 'inbox' && (
+          <ManagerInbox
+            queries={queries}
+            workers={workers}
+            managerId={profile.id}
+            onChange={loadQueries}
           />
         )}
       </div>

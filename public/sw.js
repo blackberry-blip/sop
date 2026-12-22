@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sop-fast-pwa-v1';
+const CACHE_NAME = 'sop-fast-pwa-v2';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -26,24 +26,60 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Fetch event: Network-first for dynamic API, cache-first for static assets
+function shouldBypassCache(request, url) {
+  if (request.method !== 'GET') return true;
+  if (url.origin !== self.location.origin) return true;
+  if (url.origin.includes('supabase.co')) return true;
+
+  const p = url.pathname;
+  // Never cache Vite dev modules, HMR/client scripts, or source files
+  if (
+    p.startsWith('/src/') ||
+    p.startsWith('/node_modules/') ||
+    p.startsWith('/@') ||
+    p.startsWith('/api/') ||
+    url.search.includes('t=') ||
+    url.search.includes('v=')
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+// Fetch event: Network-first for HTML navigation, cache-first only for static build assets
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
-  // Skip non-GET requests and Supabase requests from service worker interception
-  if (event.request.method !== 'GET' || url.origin.includes('supabase.co')) {
+  if (shouldBypassCache(event.request, url)) {
+    return;
+  }
+
+  if (event.request.mode === 'navigate') {
+    event.respondWith(
+      fetch(event.request)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
+            const copy = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy));
+          }
+          return networkResponse;
+        })
+        .catch(() => caches.match('/index.html'))
+    );
     return;
   }
 
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
       if (cachedResponse) {
-        // Fetch background update for cache freshness
-        fetch(event.request).then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200) {
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, networkResponse));
-          }
-        }).catch(() => { /* offline mode */ });
+        fetch(event.request)
+          .then((networkResponse) => {
+            if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
+              caches.open(CACHE_NAME).then((cache) => cache.put(event.request, networkResponse));
+            }
+          })
+          .catch(() => { /* offline mode */ });
         return cachedResponse;
       }
 
@@ -56,10 +92,6 @@ self.addEventListener('fetch', (event) => {
           cache.put(event.request, responseToCache);
         });
         return networkResponse;
-      }).catch(() => {
-        if (event.request.mode === 'navigate') {
-          return caches.match('/index.html');
-        }
       });
     })
   );

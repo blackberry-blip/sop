@@ -1,7 +1,7 @@
 // In-memory (with best-effort localStorage persistence) Supabase client stub
 // used ONLY when VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY are not configured.
 
-const STORAGE_KEY = 'sop_fast_mock_db_v2';
+const STORAGE_KEY = 'sop_fast_mock_db_v3';
 const SESSION_KEY = 'sop_fast_mock_session_v1';
 
 const RESTAURANT_ID = '11111111-1111-1111-1111-111111111111';
@@ -197,6 +197,32 @@ function createSeedState() {
         updated_at: new Date(sampleTs).toISOString(),
       },
     ],
+    queries: [
+      {
+        id: '55555555-5555-5555-5555-555555555501',
+        restaurant_id: RESTAURANT_ID,
+        worker_id: WORKER_1_ID,
+        category: 'supply',
+        message: 'Running low on nitrile gloves (size M) at the grill station.',
+        manager_reply: 'Thanks Arjun — ordered a fresh box, arriving before dinner prep.',
+        replied_by: MANAGER_ID,
+        replied_at: new Date(Date.now() - 40 * 60 * 1000).toISOString(),
+        status: 'replied',
+        created_at: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
+      },
+      {
+        id: '55555555-5555-5555-5555-555555555502',
+        restaurant_id: RESTAURANT_ID,
+        worker_id: WORKER_1_ID,
+        category: 'issue',
+        message: 'Left burner pilot on range 2 takes a few tries to ignite.',
+        manager_reply: null,
+        replied_by: null,
+        replied_at: null,
+        status: 'open',
+        created_at: new Date(Date.now() - 25 * 60 * 1000).toISOString(),
+      },
+    ],
     photos: {},
   };
 }
@@ -204,7 +230,11 @@ function createSeedState() {
 function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return JSON.parse(raw);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed.queries)) parsed.queries = [];
+      return parsed;
+    }
   } catch {
     // ignore storage errors
   }
@@ -435,6 +465,9 @@ export function createMockSupabase() {
           const ids = new Set(removed.map((r) => r.id));
           db.sop_assignments = db.sop_assignments.filter((a) => !ids.has(a.worker_id));
           db.completions = db.completions.filter((c) => !ids.has(c.worker_id));
+          if (Array.isArray(db.queries)) {
+            db.queries = db.queries.filter((q) => !ids.has(q.worker_id));
+          }
           db.users = db.users.filter((u) => !ids.has(u.id));
         }
 

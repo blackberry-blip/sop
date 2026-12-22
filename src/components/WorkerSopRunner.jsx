@@ -187,18 +187,18 @@ export default function WorkerSopRunner({ sop, completion: initialCompletion, on
   };
 
   return (
-    <div className="w-app">
+    <div className="w-app w-theme-tasks">
       <header className="w-runner-header">
         <div className="w-runner-header-inner">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <button type="button" className="w-icon-btn" onClick={onBack} aria-label="Back">
-              <ArrowLeft size={20} />
+              <ArrowLeft size={22} />
             </button>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div
                 style={{
-                  fontSize: 16,
-                  fontWeight: 800,
+                  fontSize: 18,
+                  fontWeight: 900,
                   whiteSpace: 'nowrap',
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
@@ -206,7 +206,7 @@ export default function WorkerSopRunner({ sop, completion: initialCompletion, on
               >
                 {sop.title}
               </div>
-              <div className="w-num" style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--w-muted)' }}>
+              <div className="w-num" style={{ fontSize: 14, fontWeight: 700, color: 'var(--w-muted)' }}>
                 {prog.done} of {prog.total} done
               </div>
             </div>
@@ -259,9 +259,9 @@ export default function WorkerSopRunner({ sop, completion: initialCompletion, on
                   <div
                     onClick={() => toggleStep(step)}
                     style={{
-                      fontSize: 15,
+                      fontSize: 16.5,
                       fontWeight: 700,
-                      lineHeight: 1.35,
+                      lineHeight: 1.4,
                       cursor: alreadyDone ? 'default' : 'pointer',
                       color: cs.done ? 'var(--w-green-ink)' : 'var(--w-ink)',
                     }}
