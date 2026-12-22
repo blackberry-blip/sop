@@ -3,10 +3,14 @@ import QRCode from 'qrcode';
 import { X, MapPin, Check, RefreshCw, Crosshair } from 'lucide-react';
 import { todayKey } from '../lib/api.js';
 import {
+  QR_ROTATION_SECONDS,
+  getRotationSlot,
+  getSecondsUntilNextRotation,
   getDailyCode6,
   getDailyQrPayload,
   getCurrentPositionPromise,
   listAttendanceLogs,
+  ATTENDANCE_CHANGED_EVENT,
 } from '../lib/attendance.js';
 import { updateOutlet } from '../lib/outlets.js';
 
@@ -30,16 +34,20 @@ export default function AttendanceQrModal({
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [tick, setTick] = useState(() => Date.now());
 
-  const today = useMemo(() => todayKey(), []);
+  const today = useMemo(() => todayKey(), [tick]);
+  const slot = getRotationSlot(tick);
+  const secondsLeft = getSecondsUntilNextRotation(tick);
   const outletId = outlet?.id || 'main';
-  const code6 = useMemo(() => getDailyCode6(outletId, today), [outletId, today]);
-  const qrPayload = useMemo(() => getDailyQrPayload(outletId, today), [outletId, today]);
+  const code6 = useMemo(() => getDailyCode6(outletId, today, slot), [outletId, today, slot]);
+  const qrPayload = useMemo(() => getDailyQrPayload(outletId, today, slot), [outletId, today, slot]);
 
   useEffect(() => {
     if (open) {
       setRendered(true);
       setClosing(false);
+      setTick(Date.now());
       setLat(outlet?.lat !== null && outlet?.lat !== undefined ? String(outlet.lat) : '');
       setLng(outlet?.lng !== null && outlet?.lng !== undefined ? String(outlet.lng) : '');
       setRadius(String(outlet?.radius_meters || 150));
@@ -56,6 +64,14 @@ export default function AttendanceQrModal({
     return () => window.clearTimeout(t);
   }, [open, rendered, outlet]);
 
+  // Rotate QR & backup code automatically every 10 seconds while open
+  useEffect(() => {
+    if (!open) return;
+    const interval = window.setInterval(() => setTick(Date.now()), 500);
+    return () => window.clearInterval(interval);
+  }, [open]);
+
+  // Regenerate QR image whenever the 10-second rotation payload changes
   useEffect(() => {
     if (!open) return;
     QRCode.toDataURL(qrPayload, {
@@ -65,11 +81,28 @@ export default function AttendanceQrModal({
     })
       .then((url) => setQrUrl(url))
       .catch(() => setQrUrl(''));
+  }, [open, qrPayload]);
 
-    listAttendanceLogs({ restaurantId, dayKey: today }).then(({ data }) => {
-      setLogs((data || []).filter((l) => !outlet?.id || !l.outlet_id || l.outlet_id === outlet.id));
-    });
-  }, [open, qrPayload, restaurantId, today, outlet?.id]);
+  // Load and auto-refresh today's checked-in list
+  useEffect(() => {
+    if (!open) return;
+    const loadLogs = () => {
+      listAttendanceLogs({ restaurantId, dayKey: today }).then(({ data }) => {
+        setLogs((data || []).filter((l) => !outlet?.id || !l.outlet_id || l.outlet_id === outlet.id));
+      });
+    };
+    loadLogs();
+    const onChanged = () => {
+      loadLogs();
+      setTick(Date.now());
+    };
+    window.addEventListener(ATTENDANCE_CHANGED_EVENT, onChanged);
+    window.addEventListener('storage', onChanged);
+    return () => {
+      window.removeEventListener(ATTENDANCE_CHANGED_EVENT, onChanged);
+      window.removeEventListener('storage', onChanged);
+    };
+  }, [open, restaurantId, today, outlet?.id]);
 
   if (!rendered) return null;
 
@@ -132,7 +165,7 @@ export default function AttendanceQrModal({
           <div>
             <h2 className="w-modal-title">Attendance QR</h2>
             <div className="w-modal-sub">
-              {outlet?.name || 'Main outlet'} · rotates daily ({today})
+              {outlet?.name || 'Main outlet'} · auto-rotates every {QR_ROTATION_SECONDS}s
             </div>
           </div>
           <button type="button" className="w-icon-btn" onClick={onClose} aria-label="Close">
@@ -140,7 +173,7 @@ export default function AttendanceQrModal({
           </button>
         </div>
 
-        {/* Today's Rotating QR Code */}
+        {/* Live 10-Second Rotating QR Code */}
         <div
           style={{
             background: '#f8fafc',
@@ -153,7 +186,7 @@ export default function AttendanceQrModal({
           {qrUrl ? (
             <img
               src={qrUrl}
-              alt="Daily attendance QR code"
+              alt="Live rotating attendance QR code"
               style={{
                 width: 210,
                 height: 210,
@@ -168,8 +201,46 @@ export default function AttendanceQrModal({
               <RefreshCw size={22} />
             </div>
           )}
-          <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--w-muted)', marginTop: 10 }}>
-            Backup daily code
+
+          <div
+            style={{
+              width: 210,
+              height: 6,
+              borderRadius: 999,
+              background: '#e2e8f0',
+              margin: '12px auto 0',
+              overflow: 'hidden',
+            }}
+            aria-hidden="true"
+          >
+            <div
+              style={{
+                height: '100%',
+                width: `${(secondsLeft / QR_ROTATION_SECONDS) * 100}%`,
+                background: secondsLeft <= 3 ? '#d97706' : '#0f7655',
+                borderRadius: 999,
+                transition: 'width 0.45s linear, background-color 0.25s ease',
+              }}
+            />
+          </div>
+          <div
+            className="w-num"
+            style={{
+              fontSize: 12.5,
+              fontWeight: 800,
+              color: secondsLeft <= 3 ? '#b45309' : '#0f7655',
+              marginTop: 6,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+            }}
+          >
+            <RefreshCw size={12} />
+            <span>New QR & code in {secondsLeft}s</span>
+          </div>
+
+          <div style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--w-muted)', marginTop: 10 }}>
+            Backup code (changes every {QR_ROTATION_SECONDS}s)
           </div>
           <div
             className="w-num"
@@ -184,7 +255,7 @@ export default function AttendanceQrModal({
             {code6}
           </div>
           <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--w-muted)', marginTop: 4 }}>
-            Show this at the counter. It automatically changes tomorrow.
+            Show this at the counter. Screenshots expire automatically.
           </div>
         </div>
 

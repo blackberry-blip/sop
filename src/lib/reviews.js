@@ -1,5 +1,4 @@
 import { supabase } from './supabase.js';
-import { createNotice } from './notices.js';
 
 const REVIEWS_LOCAL_KEY = 'sop_fast_completion_reviews_v1';
 export const REVIEW_CHANGED_EVENT = 'sop-fast-review-changed';
@@ -126,16 +125,6 @@ export async function rejectCompletion({ completion, sop, managerId, restaurantI
   }
 
   if (error) return { error };
-
-  // Also inform that employee immediately via a targeted Notice
-  await createNotice({
-    restaurantId,
-    createdBy: managerId,
-    title: `Redo requested: ${sop?.title || 'Task'}`,
-    message: cleanReason,
-    audience: 'selected',
-    targetWorkerIds: [completion.worker_id],
-  });
 
   return { error: null };
 }

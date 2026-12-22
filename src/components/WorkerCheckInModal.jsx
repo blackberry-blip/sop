@@ -207,8 +207,8 @@ export default function WorkerCheckInModal({
       >
         <div className="w-modal-head">
           <div>
-            <h2 className="w-modal-title">Daily check-in</h2>
-            <div className="w-modal-sub">Scan today’s counter QR code + GPS verify</div>
+            <h2 className="w-modal-title">Check in</h2>
+            <div className="w-modal-sub">Scan the live counter QR (refreshes every 10s)</div>
           </div>
           <button type="button" className="w-icon-btn" onClick={onClose} aria-label="Close">
             <X size={22} />
@@ -305,12 +305,12 @@ export default function WorkerCheckInModal({
                 disabled={busy}
               >
                 <Camera size={18} />
-                <span>Scan daily QR code</span>
+                <span>Scan live QR code</span>
               </button>
             )}
 
             <div style={{ textAlign: 'center', fontSize: 13, fontWeight: 800, color: 'var(--w-muted)', marginBottom: 10 }}>
-              or enter today’s 6-digit code
+              or enter the live 6-digit backup code
             </div>
 
             <div style={{ display: 'flex', gap: 8 }}>
@@ -351,7 +351,7 @@ export default function WorkerCheckInModal({
               }}
             >
               <MapPin size={14} />
-              <span>Your GPS location is checked when the outlet has a geofence set.</span>
+              <span>GPS is checked automatically if this outlet has a geofence set.</span>
             </div>
 
             {errorMsg && (

@@ -42,7 +42,7 @@ html, body, #root {
 }
 
 html, body {
-  background: #c9eedf;
+  background: #e5e3fc;
 }
 
 #root {
@@ -234,9 +234,12 @@ body {
    ============================================================================ */
 
 .w-app {
-  --w-bg: #c9ece0;
-  --w-bg-grad: linear-gradient(155deg, #d0f0e3 0%, #c1e7dc 48%, #dcf3ee 100%);
-  --w-bg-soft: #b2e2d2;
+  --w-bg: #e1e2fb;
+  --w-bg-grad:
+    radial-gradient(circle at 18% 12%, rgba(255, 255, 255, 0.45), transparent 42%),
+    radial-gradient(circle at 82% 80%, rgba(167, 139, 250, 0.22), transparent 48%),
+    linear-gradient(155deg, #e5e3fc 0%, #d8defa 52%, #f1e3f8 100%);
+  --w-bg-soft: #cfd0f6;
   --w-card: rgba(255, 255, 255, 0.56);
   --w-card-border: rgba(255, 255, 255, 0.82);
   --w-surface: rgba(255, 255, 255, 0.52);
@@ -280,24 +283,24 @@ body {
 
 /* Curated Per-Tab Atmospheric Palettes (pair with frosted glass cards) */
 .w-app.w-theme-tasks {
-  --w-bg: #c9ece0;
+  --w-bg: #e1e2fb;
   --w-bg-grad:
-    radial-gradient(circle at 12% 8%, rgba(255, 255, 255, 0.42), transparent 42%),
-    radial-gradient(circle at 88% 82%, rgba(74, 222, 178, 0.24), transparent 48%),
-    linear-gradient(155deg, #c9eedf 0%, #bfe6dc 52%, #daf3ec 100%);
-  --w-bg-soft: #b2e2d2;
+    radial-gradient(circle at 18% 12%, rgba(255, 255, 255, 0.45), transparent 42%),
+    radial-gradient(circle at 82% 80%, rgba(167, 139, 250, 0.22), transparent 48%),
+    linear-gradient(155deg, #e5e3fc 0%, #d8defa 52%, #f1e3f8 100%);
+  --w-bg-soft: #cfd0f6;
   --w-tab-accent: #0f7655;
   --w-tab-soft: #bde8d8;
   --w-tab-border: #8ecfb7;
 }
 
 .w-app.w-theme-query {
-  --w-bg: #ffe9bf;
+  --w-bg: #e1e2fb;
   --w-bg-grad:
-    radial-gradient(circle at 85% 10%, rgba(255, 255, 255, 0.45), transparent 42%),
-    radial-gradient(circle at 15% 85%, rgba(251, 191, 36, 0.22), transparent 46%),
-    linear-gradient(155deg, #ffefd0 0%, #ffe1ae 52%, #fff3d8 100%);
-  --w-bg-soft: #f9d89c;
+    radial-gradient(circle at 18% 12%, rgba(255, 255, 255, 0.45), transparent 42%),
+    radial-gradient(circle at 82% 80%, rgba(167, 139, 250, 0.22), transparent 48%),
+    linear-gradient(155deg, #e5e3fc 0%, #d8defa 52%, #f1e3f8 100%);
+  --w-bg-soft: #cfd0f6;
   --w-tab-accent: #b8540b;
   --w-tab-soft: #ffdc9e;
   --w-tab-border: #f2c478;
@@ -1518,24 +1521,24 @@ body {
    MANAGER APP — Same Frosted Glass UI & UX as Worker App
    ================================================================ */
 .w-app.w-theme-today {
-  --w-bg: #c9ece0;
+  --w-bg: #e1e2fb;
   --w-bg-grad:
-    radial-gradient(circle at 12% 8%, rgba(255, 255, 255, 0.42), transparent 42%),
-    radial-gradient(circle at 88% 82%, rgba(74, 222, 178, 0.24), transparent 48%),
-    linear-gradient(155deg, #c9eedf 0%, #bfe6dc 52%, #daf3ec 100%);
-  --w-bg-soft: #b2e2d2;
+    radial-gradient(circle at 18% 12%, rgba(255, 255, 255, 0.45), transparent 42%),
+    radial-gradient(circle at 82% 80%, rgba(167, 139, 250, 0.22), transparent 48%),
+    linear-gradient(155deg, #e5e3fc 0%, #d8defa 52%, #f1e3f8 100%);
+  --w-bg-soft: #cfd0f6;
   --w-tab-accent: #0f7655;
   --w-tab-soft: #bde8d8;
   --w-tab-border: #8ecfb7;
 }
 
 .w-app.w-theme-sops {
-  --w-bg: #dcebfa;
+  --w-bg: #e1e2fb;
   --w-bg-grad:
-    radial-gradient(circle at 16% 10%, rgba(255, 255, 255, 0.48), transparent 44%),
-    radial-gradient(circle at 85% 84%, rgba(96, 165, 250, 0.22), transparent 48%),
-    linear-gradient(155deg, #dcebfa 0%, #cfe4fb 52%, #e6f2fe 100%);
-  --w-bg-soft: #c4defa;
+    radial-gradient(circle at 18% 12%, rgba(255, 255, 255, 0.45), transparent 42%),
+    radial-gradient(circle at 82% 80%, rgba(167, 139, 250, 0.22), transparent 48%),
+    linear-gradient(155deg, #e5e3fc 0%, #d8defa 52%, #f1e3f8 100%);
+  --w-bg-soft: #cfd0f6;
   --w-tab-accent: #1d4ed8;
   --w-tab-soft: #cde1fc;
   --w-tab-border: #9ec2f7;
@@ -1554,15 +1557,143 @@ body {
 }
 
 .w-app.w-theme-inbox {
-  --w-bg: #ffe9bf;
+  --w-bg: #e1e2fb;
   --w-bg-grad:
-    radial-gradient(circle at 85% 10%, rgba(255, 255, 255, 0.45), transparent 42%),
-    radial-gradient(circle at 15% 85%, rgba(251, 191, 36, 0.22), transparent 46%),
-    linear-gradient(155deg, #ffefd0 0%, #ffe1ae 52%, #fff3d8 100%);
-  --w-bg-soft: #f9d89c;
+    radial-gradient(circle at 18% 12%, rgba(255, 255, 255, 0.45), transparent 42%),
+    radial-gradient(circle at 82% 80%, rgba(167, 139, 250, 0.22), transparent 48%),
+    linear-gradient(155deg, #e5e3fc 0%, #d8defa 52%, #f1e3f8 100%);
+  --w-bg-soft: #cfd0f6;
   --w-tab-accent: #b8540b;
   --w-tab-soft: #ffdc9e;
   --w-tab-border: #f2c478;
+}
+
+/* Worker Check-In Strip */
+.w-checkin-card {
+  width: 100%;
+  margin: 0 0 18px;
+  padding: 14px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1.5px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 8px 22px rgba(20, 34, 29, 0.06);
+  backdrop-filter: blur(16px) saturate(155%);
+  -webkit-backdrop-filter: blur(16px) saturate(155%);
+  transition: transform 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+}
+.w-checkin-card:hover {
+  background: rgba(255, 255, 255, 0.88);
+  box-shadow: 0 10px 26px rgba(20, 34, 29, 0.09);
+  transform: translateY(-1px);
+}
+.w-checkin-card:active {
+  transform: scale(0.985);
+}
+.w-checkin-card.is-done {
+  background: rgba(209, 250, 229, 0.82);
+  border-color: #6ee7b7;
+}
+.w-checkin-card.is-done:hover {
+  background: rgba(209, 250, 229, 0.95);
+}
+.w-checkin-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+.w-checkin-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  background: var(--w-tab-soft);
+  color: var(--w-tab-accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.w-checkin-card.is-done .w-checkin-icon {
+  background: #0f8a5f;
+  color: #ffffff;
+}
+.w-checkin-body {
+  min-width: 0;
+}
+.w-checkin-title {
+  display: block;
+  font-size: 15.5px;
+  font-weight: 900;
+  color: var(--w-ink);
+  line-height: 1.25;
+}
+.w-checkin-card.is-done .w-checkin-title {
+  color: #065f46;
+}
+.w-checkin-sub {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--w-muted);
+  margin-top: 2px;
+  line-height: 1.25;
+}
+.w-checkin-card.is-done .w-checkin-sub {
+  color: #0b5d40;
+}
+.w-checkin-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 13px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 900;
+  color: #ffffff;
+  background: var(--w-tab-accent);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.w-checkin-card.is-done .w-checkin-action {
+  color: #065f46;
+  background: rgba(255, 255, 255, 0.78);
+}
+
+/* Clickable Manager Report Tiles */
+.m-report-tile-btn {
+  appearance: none;
+  border: 1.5px solid transparent;
+  font-family: inherit;
+  cursor: pointer;
+  width: 100%;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+}
+.m-report-tile-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(15, 28, 24, 0.08);
+}
+.m-report-tile-btn:active {
+  transform: scale(0.98);
+}
+.m-report-tile-btn.is-selected {
+  border-color: #1d4ed8;
+  box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.14);
+}
+.m-report-tile-btn.is-selected-green {
+  border-color: #0b5d40;
+  box-shadow: 0 0 0 3px rgba(15, 138, 95, 0.14);
+}
+.m-report-tile-btn.is-selected-ink {
+  border-color: rgba(20, 34, 29, 0.35);
+  box-shadow: 0 0 0 3px rgba(20, 34, 29, 0.08);
 }
 
 .w-bottom-nav.is-manager {

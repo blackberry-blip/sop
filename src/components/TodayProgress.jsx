@@ -57,7 +57,15 @@ export default function TodayProgress({
   const [viewClosing, setViewClosing] = useState(false);
   const [activePhoto, setActivePhoto] = useState(null);
   const closeTimerRef = useRef(null);
+  const listRef = useRef(null);
   const today = todayKey();
+
+  const jumpToFilter = (nextFilter) => {
+    setTaskFilter(nextFilter);
+    window.setTimeout(() => {
+      listRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 30);
+  };
 
   useEffect(() => {
     return () => {
@@ -231,13 +239,17 @@ export default function TodayProgress({
 
         {/* 4 Clear Glanceable Tiles: Approved · Needs review · Not done · Delayed / Issues */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 10 }}>
-          <div
+          <button
+            type="button"
+            className={`m-report-tile-btn ${taskFilter === 'approved' ? 'is-selected-green' : ''}`}
+            onClick={() => jumpToFilter('approved')}
             style={{
               background: 'rgba(209, 250, 229, 0.85)',
               borderRadius: 16,
               padding: '13px 12px',
               textAlign: 'center',
             }}
+            aria-label={`View ${approvedRows.length} approved tasks`}
           >
             <div className="w-num" style={{ fontSize: 26, fontWeight: 900, color: '#0b5d40', lineHeight: 1.05 }}>
               {approvedRows.length}
@@ -245,15 +257,19 @@ export default function TodayProgress({
             <div style={{ fontSize: 12.5, fontWeight: 800, color: '#0b5d40', marginTop: 4 }}>
               Approved
             </div>
-          </div>
+          </button>
 
-          <div
+          <button
+            type="button"
+            className={`m-report-tile-btn ${taskFilter === 'completed' ? 'is-selected' : ''}`}
+            onClick={() => jumpToFilter('completed')}
             style={{
-              background: completedRows.length > 0 ? 'rgba(219, 234, 254, 0.85)' : 'rgba(255, 255, 255, 0.6)',
+              background: completedRows.length > 0 ? 'rgba(219, 234, 254, 0.92)' : 'rgba(255, 255, 255, 0.6)',
               borderRadius: 16,
               padding: '13px 12px',
               textAlign: 'center',
             }}
+            aria-label={`View ${completedRows.length} tasks needing review`}
           >
             <div
               className="w-num"
@@ -276,15 +292,19 @@ export default function TodayProgress({
             >
               Needs review
             </div>
-          </div>
+          </button>
 
-          <div
+          <button
+            type="button"
+            className={`m-report-tile-btn ${taskFilter === 'pending' ? 'is-selected-ink' : ''}`}
+            onClick={() => jumpToFilter('pending')}
             style={{
               background: 'rgba(255, 255, 255, 0.72)',
               borderRadius: 16,
               padding: '13px 12px',
               textAlign: 'center',
             }}
+            aria-label={`View ${pendingRows.length} pending tasks`}
           >
             <div className="w-num" style={{ fontSize: 26, fontWeight: 900, color: 'var(--w-ink)', lineHeight: 1.05 }}>
               {pendingRows.length}
@@ -292,7 +312,7 @@ export default function TodayProgress({
             <div style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--w-muted)', marginTop: 4 }}>
               Not done
             </div>
-          </div>
+          </button>
 
           <div
             style={{
@@ -542,8 +562,14 @@ export default function TodayProgress({
         )}
       </section>
 
-      {/* Pending / Completed / Approved Filter Buttons */}
-      <div className="w-filter-row" role="tablist" aria-label="Task filter">
+      {/* Pending / Needs review / Approved Filter Buttons */}
+      <div
+        ref={listRef}
+        className="w-filter-row"
+        role="tablist"
+        aria-label="Task filter"
+        style={{ scrollMarginTop: 72 }}
+      >
         <button
           type="button"
           role="tab"
@@ -562,7 +588,7 @@ export default function TodayProgress({
           style={{ fontSize: 13.5, padding: '10px 6px' }}
           onClick={() => setTaskFilter('completed')}
         >
-          Completed ({completedRows.length})
+          Review ({completedRows.length})
         </button>
         <button
           type="button"
@@ -597,7 +623,7 @@ export default function TodayProgress({
             {taskFilter === 'pending'
               ? 'All assigned checklists are completed.'
               : taskFilter === 'approved'
-              ? 'Approve submitted tasks from Completed.'
+              ? 'Approve submitted tasks from Review.'
               : 'Submitted tasks waiting for review appear here.'}
           </div>
         </div>

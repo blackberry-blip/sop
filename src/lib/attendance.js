@@ -45,9 +45,21 @@ function writeLocal(rows) {
   }
 }
 
-/** Deterministic daily rotating 6-digit code per outlet + day */
-export function getDailyCode6(outletId = 'main', dayKey = todayKey()) {
-  const seed = `${outletId}|${dayKey}|SOP_FAST_ATT_V1`;
+export const QR_ROTATION_SECONDS = 10;
+
+export function getRotationSlot(nowMs = Date.now()) {
+  return Math.floor(nowMs / (QR_ROTATION_SECONDS * 1000));
+}
+
+export function getSecondsUntilNextRotation(nowMs = Date.now()) {
+  const periodMs = QR_ROTATION_SECONDS * 1000;
+  const remainingMs = periodMs - (nowMs % periodMs);
+  return Math.max(1, Math.min(QR_ROTATION_SECONDS, Math.ceil(remainingMs / 1000)));
+}
+
+/** Deterministic 6-digit code rotating every 10 seconds per outlet + day */
+export function getDailyCode6(outletId = 'main', dayKey = todayKey(), slot = getRotationSlot()) {
+  const seed = `${outletId}|${dayKey}|${slot}|SOP_FAST_ATT_V2`;
   let hash = 2166136261;
   for (let i = 0; i < seed.length; i += 1) {
     hash ^= seed.charCodeAt(i);
@@ -57,38 +69,55 @@ export function getDailyCode6(outletId = 'main', dayKey = todayKey()) {
   return String(num);
 }
 
-export function getDailyQrPayload(outletId, dayKey = todayKey()) {
-  const code = getDailyCode6(outletId, dayKey);
-  return `SOPQR|${outletId}|${dayKey}|${code}`;
+export function getDailyQrPayload(outletId, dayKey = todayKey(), slot = getRotationSlot()) {
+  const code = getDailyCode6(outletId, dayKey, slot);
+  return `SOPQR|${outletId}|${dayKey}|${slot}|${code}`;
 }
 
-export function verifyDailyQrInput(rawInput, validOutlets = [], dayKey = todayKey()) {
+export function verifyDailyQrInput(
+  rawInput,
+  validOutlets = [],
+  dayKey = todayKey(),
+  nowMs = Date.now()
+) {
   const input = String(rawInput || '').trim();
-  if (!input) return { ok: false, error: 'Scan the QR code or enter today’s 6-digit code.' };
+  if (!input) return { ok: false, error: 'Scan the live QR code or enter the 6-digit backup code.' };
+
+  const currentSlot = getRotationSlot(nowMs);
+  const acceptedSlots = [currentSlot, currentSlot - 1, currentSlot + 1];
 
   if (input.startsWith('SOPQR|')) {
     const parts = input.split('|');
-    if (parts.length !== 4) return { ok: false, error: 'Invalid attendance QR code.' };
-    const [, qrOutletId, qrDay, qrCode] = parts;
-    if (qrDay !== dayKey) return { ok: false, error: 'This QR code has expired. Please scan today’s code.' };
-    const expected = getDailyCode6(qrOutletId, dayKey);
-    if (qrCode !== expected) return { ok: false, error: 'QR code does not match today’s rotation.' };
+    if (parts.length !== 5) {
+      return { ok: false, error: 'QR code expired. Please scan the latest QR code on screen.' };
+    }
+    const [, qrOutletId, qrDay, qrSlotRaw, qrCode] = parts;
+    const qrSlot = Number(qrSlotRaw);
+    if (qrDay !== dayKey || !Number.isFinite(qrSlot) || !acceptedSlots.includes(qrSlot)) {
+      return { ok: false, error: 'This QR code expired. Scan the new code showing on screen.' };
+    }
+    const expected = getDailyCode6(qrOutletId, dayKey, qrSlot);
+    if (qrCode !== expected) {
+      return { ok: false, error: 'QR code does not match the current rotation.' };
+    }
     const outlet = validOutlets.find((o) => o.id === qrOutletId) || validOutlets[0] || { id: qrOutletId };
     return { ok: true, outlet, method: 'qr' };
   }
 
-  // Fallback: 6-digit manual daily code
+  // Fallback: 6-digit manual rotating backup code (accept current + adjacent slot for boundary safety)
   const digits = input.replace(/\D/g, '');
   if (digits.length === 6) {
     for (const o of validOutlets) {
-      if (getDailyCode6(o.id, dayKey) === digits) {
-        return { ok: true, outlet: o, method: 'code' };
+      for (const slot of acceptedSlots) {
+        if (getDailyCode6(o.id, dayKey, slot) === digits) {
+          return { ok: true, outlet: o, method: 'code' };
+        }
       }
     }
-    return { ok: false, error: 'Incorrect daily code. Ask your manager for today’s code.' };
+    return { ok: false, error: 'Code expired or incorrect. Enter the live 6-digit backup code from screen.' };
   }
 
-  return { ok: false, error: 'Invalid QR code or 6-digit code.' };
+  return { ok: false, error: 'Invalid QR code or 6-digit backup code.' };
 }
 
 /** Haversine distance in meters between two GPS coordinates */

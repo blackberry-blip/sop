@@ -194,7 +194,10 @@ export default function WorkerView() {
 
   const loadNotices = useCallback(async () => {
     const { data } = await listWorkerUnreadNotices(profile.restaurant_id, profile.id);
-    setUnreadNotices(data || []);
+    const filtered = (data || []).filter(
+      (n) => !String(n?.title || '').toLowerCase().startsWith('redo requested:')
+    );
+    setUnreadNotices(filtered);
   }, [profile.restaurant_id, profile.id]);
 
   const loadHolidays = useCallback(async () => {
@@ -393,7 +396,13 @@ export default function WorkerView() {
     });
   }, [sops, completions]);
 
-  const openTasks = taskItems.filter((i) => !i.isDone);
+  const openTasks = taskItems
+    .filter((i) => !i.isDone)
+    .sort((a, b) => {
+      const aRej = a.review?.status === 'rejected' ? 1 : 0;
+      const bRej = b.review?.status === 'rejected' ? 1 : 0;
+      return bRej - aRej;
+    });
   const doneTasks = taskItems.filter((i) => i.isDone);
 
   const greeting = getTimeGreeting();
@@ -544,64 +553,33 @@ export default function WorkerView() {
                     </section>
                   )}
 
-                  {/* Daily QR + GPS Check-in Strip */}
+                  {/* Daily Live QR + GPS Check-in Card */}
                   <button
                     type="button"
-                    className="w-card"
-                    style={{
-                      width: '100%',
-                      marginTop: 12,
-                      padding: '12px 16px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 12,
-                      cursor: 'pointer',
-                      textAlign: 'left',
-                      background: todayCheckIn ? 'rgba(209, 250, 229, 0.85)' : 'rgba(255, 255, 255, 0.82)',
-                      border: todayCheckIn ? '1px solid #6ee7b7' : '1px solid rgba(255, 255, 255, 0.9)',
-                    }}
+                    className={`w-checkin-card ${todayCheckIn ? 'is-done' : ''}`}
                     onClick={(e) => {
                       setCheckInOrigin(getOriginFromEvent(e));
                       setShowCheckIn(true);
                     }}
                   >
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                      <span
-                        style={{
-                          width: 36,
-                          height: 36,
-                          borderRadius: 11,
-                          background: todayCheckIn ? '#0f8a5f' : 'var(--w-tab-soft)',
-                          color: todayCheckIn ? '#fff' : 'var(--w-tab-accent)',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          flexShrink: 0,
-                        }}
-                      >
-                        {todayCheckIn ? <Check size={19} strokeWidth={3} /> : <QrCode size={19} />}
+                    <span className="w-checkin-left">
+                      <span className="w-checkin-icon" aria-hidden="true">
+                        {todayCheckIn ? <Check size={20} strokeWidth={3} /> : <QrCode size={20} />}
                       </span>
-                      <span style={{ minWidth: 0 }}>
-                        <span style={{ display: 'block', fontSize: 15, fontWeight: 900, color: todayCheckIn ? '#065f46' : 'var(--w-ink)' }}>
+                      <span className="w-checkin-body">
+                        <span className="w-checkin-title">
                           {todayCheckIn ? 'Checked in today' : 'Mark attendance'}
                         </span>
-                        <span className="w-num" style={{ display: 'block', fontSize: 12.5, fontWeight: 700, color: todayCheckIn ? '#0b5d40' : 'var(--w-muted)' }}>
+                        <span className="w-checkin-sub w-num">
                           {todayCheckIn
                             ? `Verified at ${new Date(todayCheckIn.checked_in_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
-                            : 'Scan daily counter QR code'}
+                            : 'Scan live QR or enter backup code'}
                         </span>
                       </span>
                     </span>
-                    <span
-                      style={{
-                        fontSize: 13,
-                        fontWeight: 900,
-                        color: todayCheckIn ? '#065f46' : 'var(--w-tab-accent)',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {todayCheckIn ? 'Verified' : 'Check in'}
+                    <span className="w-checkin-action">
+                      <span>{todayCheckIn ? 'Verified' : 'Check in'}</span>
+                      {!todayCheckIn && <ChevronRight size={15} strokeWidth={2.75} />}
                     </span>
                   </button>
 
