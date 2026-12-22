@@ -245,6 +245,20 @@ function createSeedState() {
         created_at: createdAt,
       },
     ],
+    outlets: [
+      {
+        id: '77777777-7777-7777-7777-777777777701',
+        restaurant_id: RESTAURANT_ID,
+        name: 'One Bite — Main',
+        address: 'Main Branch',
+        lat: null,
+        lng: null,
+        radius_meters: 150,
+        is_primary: true,
+        created_at: createdAt,
+      },
+    ],
+    attendance_logs: [],
     photos: {},
   };
 }
@@ -258,6 +272,8 @@ function loadState() {
       if (!Array.isArray(parsed.notices)) parsed.notices = [];
       if (!Array.isArray(parsed.notice_acknowledgements)) parsed.notice_acknowledgements = [];
       if (!Array.isArray(parsed.holidays)) parsed.holidays = [];
+      if (!Array.isArray(parsed.outlets)) parsed.outlets = [];
+      if (!Array.isArray(parsed.attendance_logs)) parsed.attendance_logs = [];
       return parsed;
     }
   } catch {
