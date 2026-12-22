@@ -61,6 +61,7 @@ create table if not exists public.attendance_logs (
 alter table public.attendance_logs add column if not exists checked_out_at timestamptz;
 
 alter table public.profiles add column if not exists outlet_id uuid references public.outlets(id) on delete set null;
+alter table public.profiles add column if not exists work_hours numeric;
 alter table public.sops add column if not exists outlet_id uuid references public.outlets(id) on delete set null;
 
 do $$

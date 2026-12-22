@@ -37,7 +37,7 @@ import {
   reportOverdueIfNeeded,
 } from '../lib/dueTime.js';
 import { listOutlets, OUTLETS_CHANGED_EVENT } from '../lib/outlets.js';
-import { listAttendanceLogs, recordAttendanceCheckOut, ATTENDANCE_CHANGED_EVENT } from '../lib/attendance.js';
+import { listAttendanceLogs, ATTENDANCE_CHANGED_EVENT } from '../lib/attendance.js';
 import { getCompletionReview, REVIEW_CHANGED_EVENT } from '../lib/reviews.js';
 import { getDueRecurringSteps } from '../lib/sopEngine.js';
 import { applyThemeColor, TAB_THEME_COLORS } from '../lib/themeColor.js';
@@ -62,8 +62,7 @@ export default function WorkerView() {
   const [todayCheckIn, setTodayCheckIn] = useState(null);
   const [attendanceLoaded, setAttendanceLoaded] = useState(false);
   const [showCheckIn, setShowCheckIn] = useState(false);
-  const [showCheckOutConfirm, setShowCheckOutConfirm] = useState(false);
-  const [checkingOut, setCheckingOut] = useState(false);
+  const [showCheckOutQr, setShowCheckOutQr] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [checkInOrigin, setCheckInOrigin] = useState(null);
   const pendingSopRef = useRef(null);
@@ -371,37 +370,32 @@ export default function WorkerView() {
   );
 
   const handleCloseCheckIn = useCallback(
-    (didCheckIn = false) => {
+    (didComplete = false) => {
+      const wasCheckout = showCheckOutQr;
       setShowCheckIn(false);
-      if (didCheckIn && pendingSopRef.current) {
+      setShowCheckOutQr(false);
+      if (!wasCheckout && didComplete && pendingSopRef.current) {
         const pending = pendingSopRef.current;
         pendingSopRef.current = null;
         window.setTimeout(() => {
           launchTask(pending.sop, pending.origin);
         }, 120);
-      } else if (!didCheckIn) {
+      } else if (!didComplete) {
         pendingSopRef.current = null;
       }
     },
-    [launchTask]
+    [launchTask, showCheckOutQr]
   );
 
-  const handleConfirmCheckOut = async () => {
-    if (!todayCheckIn || todayCheckIn.checked_out_at) {
-      setShowCheckOutConfirm(false);
-      return;
-    }
-    setCheckingOut(true);
-    const { data } = await recordAttendanceCheckOut({
-      log: todayCheckIn,
-      workerId: profile.id,
-      dayKey: todayKey(),
-    });
-    setCheckingOut(false);
-    setShowCheckOutConfirm(false);
-    if (data) setTodayCheckIn(data);
-    loadTodayAttendance();
-  };
+  const openCheckOutQr = useCallback(
+    (e) => {
+      pendingSopRef.current = null;
+      setCheckInOrigin(getOriginFromEvent(e));
+      setShowCheckIn(false);
+      setShowCheckOutQr(true);
+    },
+    [getOriginFromEvent]
+  );
 
   const closeTask = useCallback(() => {
     if (closeSopTimerRef.current) window.clearTimeout(closeSopTimerRef.current);
@@ -652,7 +646,7 @@ export default function WorkerView() {
                             type="button"
                             className="w-checkin-banner-btn"
                             style={{ background: '#dc2626' }}
-                            onClick={() => setShowCheckOutConfirm(true)}
+                            onClick={openCheckOutQr}
                           >
                             <LogOut size={15} />
                             <span>Check out</span>
@@ -693,7 +687,7 @@ export default function WorkerView() {
                         <button
                           type="button"
                           className="w-greeting-checkin-btn is-checkout"
-                          onClick={() => setShowCheckOutConfirm(true)}
+                          onClick={openCheckOutQr}
                         >
                           <LogOut size={16} />
                           <span>Check out</span>
@@ -1131,57 +1125,21 @@ export default function WorkerView() {
       />
 
       <WorkerCheckInModal
-        open={showCheckIn}
+        open={showCheckIn || showCheckOutQr}
         onClose={handleCloseCheckIn}
         outlets={outlets}
         restaurantId={profile.restaurant_id}
         workerId={profile.id}
+        mode={showCheckOutQr ? 'checkout' : 'checkin'}
+        existingLog={todayCheckIn}
         alreadyCheckedIn={Boolean(todayCheckIn)}
         onCheckedIn={loadTodayAttendance}
+        onCheckedOut={(updated) => {
+          if (updated) setTodayCheckIn(updated);
+          loadTodayAttendance();
+        }}
         origin={checkInOrigin}
       />
-
-      {showCheckOutConfirm && (
-        <div
-          className="w-modal-backdrop"
-          onClick={() => !checkingOut && setShowCheckOutConfirm(false)}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Check out confirmation"
-        >
-          <div
-            className="w-modal-sheet"
-            style={{ maxWidth: 360, textAlign: 'center' }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h2 className="w-modal-title" style={{ marginBottom: 6 }}>Check out for today?</h2>
-            <p className="w-modal-sub w-num" style={{ marginBottom: 18 }}>
-              Checked in since {checkedInTimeLabel}. Checking out marks the end of your shift.
-            </p>
-            <div style={{ display: 'flex', gap: 10 }}>
-              <button
-                type="button"
-                className="w-btn w-btn-subtle"
-                style={{ flex: 1 }}
-                disabled={checkingOut}
-                onClick={() => setShowCheckOutConfirm(false)}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="w-btn w-btn-danger"
-                style={{ flex: 1.2, background: '#dc2626', color: '#fff', borderColor: '#dc2626' }}
-                disabled={checkingOut}
-                onClick={handleConfirmCheckOut}
-              >
-                <LogOut size={16} />
-                <span>{checkingOut ? 'Checking out...' : 'Check out'}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

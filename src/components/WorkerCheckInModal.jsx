@@ -7,6 +7,7 @@ import {
   getCurrentPositionPromise,
   calculateDistanceMeters,
   recordAttendanceCheckIn,
+  recordAttendanceCheckOut,
 } from '../lib/attendance.js';
 
 export default function WorkerCheckInModal({
@@ -17,8 +18,14 @@ export default function WorkerCheckInModal({
   workerId,
   alreadyCheckedIn,
   onCheckedIn,
+  mode = 'checkin',
+  existingLog = null,
+  onCheckedOut,
   origin,
 }) {
+  const isCheckout = mode === 'checkout';
+  const alreadyDone = isCheckout ? Boolean(existingLog?.checked_out_at) : Boolean(alreadyCheckedIn);
+
   const [rendered, setRendered] = useState(open);
   const [closing, setClosing] = useState(false);
   const [codeInput, setCodeInput] = useState('');
@@ -37,8 +44,8 @@ export default function WorkerCheckInModal({
   const autoCloseTimerRef = useRef(null);
   const openRef = useRef(open);
   openRef.current = open;
-  const alreadyCheckedInRef = useRef(alreadyCheckedIn);
-  alreadyCheckedInRef.current = alreadyCheckedIn;
+  const alreadyDoneRef = useRef(alreadyDone);
+  alreadyDoneRef.current = alreadyDone;
   const wasOpenRef = useRef(false);
 
   const stopCamera = useCallback(() => {
@@ -110,6 +117,37 @@ export default function WorkerCheckInModal({
         }
       }
 
+      if (isCheckout) {
+        const { data, error } = await recordAttendanceCheckOut({
+          log: existingLog,
+          workerId,
+          dayKey,
+        });
+
+        if (error) {
+          verifyingRef.current = false;
+          setBusy(false);
+          setErrorMsg(error.message || 'Check-out failed');
+          if (fromCamera) {
+            scanPausedUntilRef.current = Date.now() + 1200;
+          }
+          return;
+        }
+
+        stopCamera();
+        setBusy(false);
+        setVerified(true);
+        verifyingRef.current = false;
+        if (onCheckedOut) onCheckedOut(data);
+
+        if (autoCloseTimerRef.current) window.clearTimeout(autoCloseTimerRef.current);
+        autoCloseTimerRef.current = window.setTimeout(() => {
+          autoCloseTimerRef.current = null;
+          if (onClose) onClose(true);
+        }, 650);
+        return;
+      }
+
       const { error } = await recordAttendanceCheckIn({
         restaurantId,
         outletId: matchedOutlet?.id || null,
@@ -143,7 +181,7 @@ export default function WorkerCheckInModal({
         if (onClose) onClose(true);
       }, 650);
     },
-    [outlets, restaurantId, workerId, onCheckedIn, onClose, stopCamera]
+    [outlets, restaurantId, workerId, isCheckout, existingLog, onCheckedIn, onCheckedOut, onClose, stopCamera]
   );
 
   const scanFrame = useCallback(() => {
@@ -218,7 +256,7 @@ export default function WorkerCheckInModal({
         setVerified(false);
         setCodeInput('');
         setBusy(false);
-        if (!alreadyCheckedInRef.current) {
+        if (!alreadyDoneRef.current) {
           startScanner();
         }
       }
@@ -265,7 +303,7 @@ export default function WorkerCheckInModal({
     '--pop-dy': `${origin ? Math.round(origin.y - vh / 2) : 40}px`,
   };
 
-  const showDone = verified || alreadyCheckedIn;
+  const showDone = verified || alreadyDone;
 
   return (
     <div
@@ -273,7 +311,7 @@ export default function WorkerCheckInModal({
       onClick={() => onClose && onClose(false)}
       role="dialog"
       aria-modal="true"
-      aria-label="QR check-in"
+      aria-label={isCheckout ? 'QR check-out' : 'QR check-in'}
     >
       <div
         className={`w-modal-sheet w-checkin-modal-sheet ${closing ? 'closing' : ''}`}
@@ -294,7 +332,7 @@ export default function WorkerCheckInModal({
             <div className="w-checkin-done-circle">
               <Check size={28} strokeWidth={3} />
             </div>
-            <div className="w-checkin-done-label">Checked in</div>
+            <div className="w-checkin-done-label">{isCheckout ? 'Checked out' : 'Checked in'}</div>
           </div>
         ) : (
           <div className="w-checkin-minimal">

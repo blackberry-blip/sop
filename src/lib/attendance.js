@@ -3,6 +3,7 @@ import { todayKey } from './api.js';
 
 const ATTENDANCE_LOCAL_KEY = 'sop_fast_attendance_logs_v1';
 const CHECKOUT_LOCAL_KEY = 'sop_fast_attendance_checkouts_v1';
+const WORK_HOURS_LOCAL_KEY = 'sop_fast_staff_work_hours_v1';
 export const ATTENDANCE_CHANGED_EVENT = 'sop-fast-attendance-changed';
 
 const makeId = () =>
@@ -298,3 +299,101 @@ export async function recordAttendanceCheckOut({ log, workerId, dayKey = todayKe
   writeLocal(nextRows);
   return { data: { ...(log || { worker_id: targetWorkerId, day_key: targetDayKey }), checked_out_at: checkedOutAt }, error: null };
 }
+
+export function isMissingWorkHoursColumnError(error) {
+  if (!error) return false;
+  const code = String(error.code || '');
+  const msg = String(error.message || '');
+  return (
+    code === 'PGRST204' ||
+    code === '42703' ||
+    /work_hours|schema cache|column .* does not exist/i.test(msg)
+  );
+}
+
+function readWorkHoursMap() {
+  try {
+    const raw = localStorage.getItem(WORK_HOURS_LOCAL_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function getWorkerWorkHours(worker) {
+  if (!worker) return null;
+  const dbVal = Number(worker.work_hours);
+  if (Number.isFinite(dbVal) && dbVal > 0) return dbVal;
+  const map = readWorkHoursMap();
+  const localVal = Number(map[worker.id]);
+  if (Number.isFinite(localVal) && localVal > 0) return localVal;
+  return null;
+}
+
+export function saveWorkerWorkHoursFallback(workerId, hours) {
+  if (!workerId) return;
+  try {
+    const map = readWorkHoursMap();
+    const num = Number(hours);
+    if (Number.isFinite(num) && num > 0) {
+      map[workerId] = num;
+    } else {
+      delete map[workerId];
+    }
+    localStorage.setItem(WORK_HOURS_LOCAL_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function deleteWorkerWorkHoursFallback(workerId) {
+  if (!workerId) return;
+  try {
+    const map = readWorkHoursMap();
+    delete map[workerId];
+    localStorage.setItem(WORK_HOURS_LOCAL_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function formatDurationMinutes(totalMinutes) {
+  const mins = Math.max(0, Math.round(Number(totalMinutes) || 0));
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  if (h > 0 && m > 0) return `${h}h ${m}m`;
+  if (h > 0) return `${h}h`;
+  return `${m}m`;
+}
+
+/**
+ * Returns early check-out details only when check-in, check-out, and positive
+ * shift work hours exist. Returns null otherwise.
+ * Callers should display output ONLY when result?.isEarly is true.
+ */
+export function evaluateEarlyCheckOut(log, workHours) {
+  const targetHours = Number(workHours);
+  if (!log?.checked_in_at || !log?.checked_out_at || !Number.isFinite(targetHours) || targetHours <= 0) {
+    return null;
+  }
+  const startMs = new Date(log.checked_in_at).getTime();
+  const endMs = new Date(log.checked_out_at).getTime();
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs) return null;
+
+  const workedMinutes = Math.max(0, Math.round((endMs - startMs) / 60000));
+  const targetMinutes = Math.round(targetHours * 60);
+  const diffMinutes = targetMinutes - workedMinutes;
+  const isEarly = diffMinutes > 0;
+
+  return {
+    isEarly,
+    workedMinutes,
+    targetMinutes,
+    earlyMinutes: isEarly ? diffMinutes : 0,
+    earlyLabel: isEarly ? formatDurationMinutes(diffMinutes) : '',
+    workedLabel: formatDurationMinutes(workedMinutes),
+    targetHours,
+  };
+}
+

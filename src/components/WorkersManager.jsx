@@ -11,6 +11,13 @@ import {
   getKnownDepartments,
 } from '../lib/departments.js';
 import { getEntityOutletId, saveEntityOutletFallback } from '../lib/outlets.js';
+import {
+  getWorkerWorkHours,
+  saveWorkerWorkHoursFallback,
+  deleteWorkerWorkHoursFallback,
+  isMissingWorkHoursColumnError,
+  evaluateEarlyCheckOut,
+} from '../lib/attendance.js';
 import { todayKey } from '../lib/api.js';
 import InAppSelect from './InAppSelect.jsx';
 import StaffDetailsModal from './StaffDetailsModal.jsx';
@@ -52,6 +59,7 @@ export default function WorkersManager({
     workerRole: '',
     department: 'Kitchen',
     outletId: '',
+    workHours: '',
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -136,6 +144,7 @@ export default function WorkersManager({
       workerRole: '',
       department: selectedDept !== 'All' ? selectedDept : 'Kitchen',
       outletId: activeOutletId !== 'all' ? activeOutletId : outlets[0]?.id || '',
+      workHours: '',
     });
     setAddOrigin(getOriginFromEvent(e));
     setAddClosing(false);
@@ -175,6 +184,7 @@ export default function WorkersManager({
     setError('');
     setEditOrigin(e ? getOriginFromEvent(e) : viewOrigin);
     setEditClosing(false);
+    const existingHours = getWorkerWorkHours(worker);
     setEditingWorker({
       id: worker.id,
       full_name: worker.full_name || '',
@@ -182,6 +192,7 @@ export default function WorkersManager({
       worker_role: worker.worker_role || '',
       department: getWorkerDepartment(worker),
       outlet_id: getEntityOutletId('worker', worker, outlets[0]?.id || ''),
+      work_hours: existingHours ? String(existingHours) : '',
     });
   };
 
@@ -228,6 +239,11 @@ export default function WorkersManager({
     if (newId && form.outletId) {
       saveEntityOutletFallback('worker', newId, form.outletId);
     }
+    const parsedHours = Number(form.workHours);
+    if (newId && form.workHours !== '' && Number.isFinite(parsedHours) && parsedHours > 0) {
+      saveWorkerWorkHoursFallback(newId, parsedHours);
+      await supabase.from('profiles').update({ work_hours: parsedHours }).eq('id', newId);
+    }
     closeAdd();
     onChange();
   };
@@ -237,16 +253,29 @@ export default function WorkersManager({
       setError('Name and phone are required.');
       return;
     }
+    const rawHours = String(updated.work_hours ?? '').trim();
+    const parsedHours = rawHours === '' ? null : Number(rawHours);
+    if (parsedHours !== null && (!Number.isFinite(parsedHours) || parsedHours <= 0 || parsedHours > 24)) {
+      setError('Work hours must be between 0.5 and 24.');
+      return;
+    }
     setBusy(true);
     setError('');
-    const { error: updErr } = await supabase
+    const basePayload = {
+      full_name: updated.full_name.trim(),
+      phone: updated.phone.trim(),
+      worker_role: updated.worker_role.trim() || null,
+    };
+    let { error: updErr } = await supabase
       .from('profiles')
-      .update({
-        full_name: updated.full_name.trim(),
-        phone: updated.phone.trim(),
-        worker_role: updated.worker_role.trim() || null,
-      })
+      .update({ ...basePayload, work_hours: parsedHours })
       .eq('id', updated.id);
+    if (updErr && isMissingWorkHoursColumnError(updErr)) {
+      ({ error: updErr } = await supabase
+        .from('profiles')
+        .update(basePayload)
+        .eq('id', updated.id));
+    }
     setBusy(false);
     if (updErr) {
       setError(updErr.message || 'Could not update staff details.');
@@ -256,6 +285,7 @@ export default function WorkersManager({
     addCustomDepartment(dept);
     saveWorkerDepartmentFallback(updated.id, dept);
     saveEntityOutletFallback('worker', updated.id, updated.outlet_id || null);
+    saveWorkerWorkHoursFallback(updated.id, parsedHours);
     closeEdit();
     onChange();
   };
@@ -270,6 +300,7 @@ export default function WorkersManager({
       return;
     }
     deleteWorkerDepartmentFallback(id);
+    deleteWorkerWorkHoursFallback(id);
     saveEntityOutletFallback('worker', id, null);
     closeEdit();
     onChange();
@@ -351,6 +382,9 @@ export default function WorkersManager({
             <div className="w-task-list">
               {members.map((w) => {
                 const todayLog = checkedInTodayMap.get(w.id);
+                const earlyOut = todayLog?.checked_out_at
+                  ? evaluateEarlyCheckOut(todayLog, getWorkerWorkHours(w))
+                  : null;
                 return (
                   <div
                     key={w.id}
@@ -375,7 +409,7 @@ export default function WorkersManager({
                           className={`m-avatar-tick ${todayLog.checked_out_at ? 'is-out' : ''}`}
                           title={
                             todayLog.checked_out_at
-                              ? `In ${new Date(todayLog.checked_in_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} · Out ${new Date(todayLog.checked_out_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+                              ? `In ${new Date(todayLog.checked_in_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} · Out ${new Date(todayLog.checked_out_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}${earlyOut?.isEarly ? ` · Early ${earlyOut.earlyLabel}` : ''}`
                               : `Checked in today at ${new Date(todayLog.checked_in_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
                           }
                           aria-label={todayLog.checked_out_at ? 'Checked out today' : 'Checked in today'}
@@ -393,6 +427,11 @@ export default function WorkersManager({
                         {todayLog?.checked_out_at
                           ? ` · Out ${new Date(todayLog.checked_out_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
                           : ''}
+                        {earlyOut?.isEarly ? (
+                          <span style={{ color: '#b45309', fontWeight: 800 }}>
+                            {` · Early ${earlyOut.earlyLabel}`}
+                          </span>
+                        ) : null}
                       </div>
                     </div>
                     <button
@@ -572,24 +611,41 @@ function AddStaffModal({ form, setForm, departments, onAddCustomDept, outlets = 
           </div>
         </div>
 
-        {outlets.length > 1 && (
-          <>
-            <div style={{ height: 12 }} />
-            <label className="w-label" htmlFor="add-outlet">Outlet</label>
-            <select
-              id="add-outlet"
-              className="m-select"
-              value={form.outletId || ''}
-              onChange={(e) => setForm({ ...form, outletId: e.target.value })}
-            >
-              {outlets.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.name}
-                </option>
-              ))}
-            </select>
-          </>
-        )}
+        <div style={{ height: 12 }} />
+        <div className={outlets.length > 1 ? 'm-grid-2' : undefined}>
+          <div>
+            <label className="w-label" htmlFor="add-work-hours">Work hours / shift (optional)</label>
+            <input
+              id="add-work-hours"
+              type="number"
+              min="0.5"
+              max="24"
+              step="0.5"
+              inputMode="decimal"
+              className="w-input w-num"
+              value={form.workHours}
+              onChange={(e) => setForm({ ...form, workHours: e.target.value })}
+              placeholder="e.g. 8"
+            />
+          </div>
+          {outlets.length > 1 && (
+            <div>
+              <label className="w-label" htmlFor="add-outlet">Outlet</label>
+              <select
+                id="add-outlet"
+                className="m-select"
+                value={form.outletId || ''}
+                onChange={(e) => setForm({ ...form, outletId: e.target.value })}
+              >
+                {outlets.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
 
         {error && (
           <div style={{ color: 'var(--w-red)', fontSize: 13.5, fontWeight: 700, marginTop: 10 }}>
@@ -708,24 +764,41 @@ function EditStaffModal({
           </div>
         </div>
 
-        {outlets.length > 1 && (
-          <>
-            <div style={{ height: 12 }} />
-            <label className="w-label" htmlFor="edit-outlet">Outlet</label>
-            <select
-              id="edit-outlet"
-              className="m-select"
-              value={worker.outlet_id || ''}
-              onChange={(e) => setWorker({ ...worker, outlet_id: e.target.value })}
-            >
-              {outlets.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.name}
-                </option>
-              ))}
-            </select>
-          </>
-        )}
+        <div style={{ height: 12 }} />
+        <div className={outlets.length > 1 ? 'm-grid-2' : undefined}>
+          <div>
+            <label className="w-label" htmlFor="edit-work-hours">Work hours / shift (optional)</label>
+            <input
+              id="edit-work-hours"
+              type="number"
+              min="0.5"
+              max="24"
+              step="0.5"
+              inputMode="decimal"
+              className="w-input w-num"
+              value={worker.work_hours ?? ''}
+              onChange={(e) => setWorker({ ...worker, work_hours: e.target.value })}
+              placeholder="e.g. 8"
+            />
+          </div>
+          {outlets.length > 1 && (
+            <div>
+              <label className="w-label" htmlFor="edit-outlet">Outlet</label>
+              <select
+                id="edit-outlet"
+                className="m-select"
+                value={worker.outlet_id || ''}
+                onChange={(e) => setWorker({ ...worker, outlet_id: e.target.value })}
+              >
+                {outlets.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
 
         {error && (
           <div style={{ color: 'var(--w-red)', fontSize: 13.5, fontWeight: 700, marginTop: 10 }}>

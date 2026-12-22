@@ -17,6 +17,7 @@ import {
   Clock,
   ExternalLink,
   RotateCw,
+  Info,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
 import { supabase } from '../lib/supabase.js';
@@ -56,7 +57,7 @@ export default function WorkerSopRunner({
   const [busy, setBusy] = useState(false);
   const [uploadingStepId, setUploadingStepId] = useState(null);
   const [cameraStepId, setCameraStepId] = useState(null);
-  const [errorMsg, setErrorMsg] = useState('');
+  const [stepError, setStepError] = useState(null);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [historyOpen, setHistoryOpen] = useState({});
 
@@ -100,7 +101,7 @@ export default function WorkerSopRunner({
   }, [cameraStepId]);
 
   const startCamera = async (stepId) => {
-    setErrorMsg('');
+    setStepError((prev) => (prev?.stepId === stepId ? null : prev));
     if (!navigator.mediaDevices?.getUserMedia) {
       cameraRefs.current[stepId]?.click();
       return;
@@ -179,7 +180,7 @@ export default function WorkerSopRunner({
   };
 
   const updateStep = (stepId, patch) => {
-    setErrorMsg('');
+    setStepError((prev) => (prev?.stepId === stepId ? null : prev));
     const prev = completionRef.current;
     const prevSteps = prev?.step_completions || {};
     const newStepEntry = { ...(prevSteps[stepId] || {}), ...patch, ts: Date.now() };
@@ -224,7 +225,7 @@ export default function WorkerSopRunner({
         if (onOptimisticChange) onOptimisticChange(completionRef.current);
       })
       .catch((err) => {
-        setErrorMsg(err.message || 'Could not save step.');
+        setStepError({ stepId, message: err.message || 'Could not save step.' });
       });
   };
 
@@ -233,7 +234,7 @@ export default function WorkerSopRunner({
     if (!file || (alreadyDone && !(rep.isRecurring && rep.isDueNow))) return;
     setBusy(true);
     setUploadingStepId(step.id);
-    setErrorMsg('');
+    setStepError((prev) => (prev?.stepId === step.id ? null : prev));
     const { error, url, path, fileName, mimeType } = await uploadEvidenceFile({
       workerId: profile.id,
       sopId: sop.id,
@@ -244,7 +245,7 @@ export default function WorkerSopRunner({
     setBusy(false);
     setUploadingStepId(null);
     if (error) {
-      setErrorMsg(error.message || 'Upload failed.');
+      setStepError({ stepId: step.id, message: error.message || 'Upload failed.' });
       return;
     }
 
@@ -272,7 +273,7 @@ export default function WorkerSopRunner({
     const current = completionRef.current;
     if (!current || !allDone) return;
     setBusy(true);
-    setErrorMsg('');
+    setStepError(null);
 
     const completedAt = new Date().toISOString();
     const isAutoVerify = getSopMeta(sop).verification_mode === 'auto';
@@ -361,11 +362,11 @@ export default function WorkerSopRunner({
     const cs = stepCs[step.id] || {};
     const stepType = getStepType(step);
     if (!cs.done && stepType !== 'check' && stepType !== 'approval' && !isDynamicStepReady(step, cs)) {
-      setErrorMsg(getStepValidationMessage(step, cs));
+      setStepError({ stepId: step.id, message: getStepValidationMessage(step, cs) });
       return;
     }
     if (step.requirePhoto && !cs.photo_url && !cs.done) {
-      setErrorMsg('Photo needed for this step.');
+      setStepError({ stepId: step.id, message: 'Photo needed for this step.' });
       return;
     }
     updateStep(step.id, { done: !cs.done });
@@ -422,7 +423,7 @@ export default function WorkerSopRunner({
     const cs = stepCs[step.id] || {};
     const stepType = getStepType(step);
     if (stepType !== 'check' && !isDynamicStepReady(step, cs)) {
-      setErrorMsg(getStepValidationMessage(step, cs));
+      setStepError({ stepId: step.id, message: getStepValidationMessage(step, cs) });
       return;
     }
     const ts = Date.now();
@@ -548,23 +549,6 @@ export default function WorkerSopRunner({
           >
             <Check size={17} strokeWidth={3} />
             <span>Approved by manager</span>
-          </div>
-        )}
-
-        {errorMsg && (
-          <div
-            role="alert"
-            style={{
-              marginBottom: 12,
-              padding: '10px 14px',
-              borderRadius: 12,
-              background: 'var(--w-red-soft)',
-              color: 'var(--w-red)',
-              fontSize: 13.5,
-              fontWeight: 700,
-            }}
-          >
-            {errorMsg}
           </div>
         )}
 
@@ -1373,6 +1357,13 @@ export default function WorkerSopRunner({
                           )}
                         </div>
                       )}
+                    </div>
+                  )}
+
+                  {stepError?.stepId === step.id && stepError.message && (
+                    <div role="status" className="w-step-inline-note">
+                      <Info size={14} style={{ flexShrink: 0, marginTop: 1 }} />
+                      <span>{stepError.message}</span>
                     </div>
                   )}
 

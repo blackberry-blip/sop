@@ -14,6 +14,7 @@ import {
 import { todayKey } from '../lib/api.js';
 import { computeWorkerMetrics } from '../lib/workerStats.js';
 import { getWorkerDepartment } from '../lib/departments.js';
+import { getWorkerWorkHours, evaluateEarlyCheckOut } from '../lib/attendance.js';
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -95,7 +96,12 @@ export default function StaffDetailsModal({
     return map;
   }, [workerLogs]);
 
+  const workHours = useMemo(() => getWorkerWorkHours(worker), [worker]);
   const todayLog = logsByDay.get(todayStr) || null;
+  const todayEarly = useMemo(
+    () => evaluateEarlyCheckOut(todayLog, workHours),
+    [todayLog, workHours]
+  );
   const metrics = useMemo(
     () => computeWorkerMetrics(workerSops, workerCompletions, worker),
     [workerSops, workerCompletions, worker]
@@ -151,6 +157,7 @@ export default function StaffDetailsModal({
     let monthPresent = 0;
     let monthAbsent = 0;
     let monthLeave = 0;
+    let monthEarly = 0;
 
     for (let day = 1; day <= daysInMonth; day += 1) {
       const key = toDateKey(viewYear, viewMonth, day);
@@ -161,8 +168,13 @@ export default function StaffDetailsModal({
       const isElapsed = day <= elapsedDay && key >= trackingStartKey;
       const isAbsent = !isPresent && !isLeave && isElapsed;
 
-      if (isPresent) monthPresent += 1;
-      else if (isLeave) monthLeave += 1;
+      if (isPresent) {
+        monthPresent += 1;
+        const dayLog = logsByDay.get(key);
+        if (evaluateEarlyCheckOut(dayLog, workHours)?.isEarly) {
+          monthEarly += 1;
+        }
+      } else if (isLeave) monthLeave += 1;
       else if (isAbsent) monthAbsent += 1;
 
       cells.push({
@@ -180,8 +192,8 @@ export default function StaffDetailsModal({
     const leavePct = totalTracked > 0 ? Math.round((monthLeave / totalTracked) * 100) : 0;
     const absentPct = totalTracked > 0 ? Math.max(0, 100 - presentPct - leavePct) : 0;
 
-    return { cells, monthPresent, monthAbsent, monthLeave, totalTracked, presentPct, leavePct, absentPct };
-  }, [viewYear, viewMonth, now, todayStr, presentSet, leaveSet, joinKey]);
+    return { cells, monthPresent, monthAbsent, monthLeave, monthEarly, totalTracked, presentPct, leavePct, absentPct };
+  }, [viewYear, viewMonth, now, todayStr, presentSet, leaveSet, joinKey, logsByDay, workHours]);
 
   const monthTitle = new Date(viewYear, viewMonth, 1).toLocaleDateString(undefined, {
     month: 'long',
@@ -207,6 +219,7 @@ export default function StaffDetailsModal({
   };
 
   const selectedLog = logsByDay.get(selectedKey);
+  const selectedEarly = evaluateEarlyCheckOut(selectedLog, workHours);
   const selectedTaskDetail = metrics.dateDetails?.[selectedKey];
   const selectedCell = calendar.cells.find((c) => !c.empty && c.key === selectedKey);
   const selectedStatus = selectedCell?.status || (presentSet.has(selectedKey) ? 'present' : leaveSet.has(selectedKey) ? 'leave' : 'none');
@@ -307,6 +320,11 @@ export default function StaffDetailsModal({
                   <Check size={16} strokeWidth={3} />
                   <span className="w-num">
                     In {formatTime(todayLog.checked_in_at)} · Out {formatTime(todayLog.checked_out_at)}{durText}
+                    {todayEarly?.isEarly ? (
+                      <span style={{ color: '#b45309', fontWeight: 800 }}>
+                        {` · Left ${todayEarly.earlyLabel} early`}
+                      </span>
+                    ) : null}
                   </span>
                 </>
               ) : todayLog ? (
@@ -394,8 +412,17 @@ export default function StaffDetailsModal({
               <div className="m-att-seg is-empty" style={{ width: '100%' }} />
             )}
           </div>
-          {calendar.monthLeave > 0 && (
-            <div className="m-att-leave-note w-num">{calendar.monthLeave} leave day{calendar.monthLeave === 1 ? '' : 's'}</div>
+          {(calendar.monthLeave > 0 || calendar.monthEarly > 0) && (
+            <div className="m-att-leave-note w-num" style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              {calendar.monthLeave > 0 && (
+                <span>{calendar.monthLeave} leave day{calendar.monthLeave === 1 ? '' : 's'}</span>
+              )}
+              {calendar.monthEarly > 0 && (
+                <span style={{ color: '#b45309', fontWeight: 800 }}>
+                  {calendar.monthEarly} early check-out{calendar.monthEarly === 1 ? '' : 's'}
+                </span>
+              )}
+            </div>
           )}
         </div>
 
@@ -472,15 +499,25 @@ export default function StaffDetailsModal({
             <strong>{formatDateLabel(selectedKey)}</strong>
             <span>
               {selectedStatus === 'present'
-                ? [
-                    'Present',
-                    selectedLog?.checked_in_at ? `In ${formatTime(selectedLog.checked_in_at)}` : null,
-                    selectedTaskDetail?.completedCount > 0
-                      ? `${selectedTaskDetail.completedCount} ${selectedTaskDetail.completedCount === 1 ? 'task' : 'tasks'} done`
-                      : null,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')
+                ? (
+                  <>
+                    {[
+                      'Present',
+                      selectedLog?.checked_in_at ? `In ${formatTime(selectedLog.checked_in_at)}` : null,
+                      selectedLog?.checked_out_at ? `Out ${formatTime(selectedLog.checked_out_at)}` : null,
+                      selectedTaskDetail?.completedCount > 0
+                        ? `${selectedTaskDetail.completedCount} ${selectedTaskDetail.completedCount === 1 ? 'task' : 'tasks'} done`
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                    {selectedEarly?.isEarly ? (
+                      <span style={{ color: '#b45309', fontWeight: 800 }}>
+                        {` · Left ${selectedEarly.earlyLabel} early`}
+                      </span>
+                    ) : null}
+                  </>
+                )
                 : selectedStatus === 'leave'
                 ? 'On leave'
                 : selectedStatus === 'absent'
