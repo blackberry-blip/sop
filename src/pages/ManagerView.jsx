@@ -1,13 +1,17 @@
 import { useEffect, useState, useCallback } from 'react';
-import { LogOut, BarChart3, ClipboardList, Users, Inbox } from 'lucide-react';
+import { LogOut, BarChart3, ClipboardList, Users, Inbox, Megaphone } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
 import { supabase } from '../lib/supabase.js';
+import { dayKeyFor } from '../lib/api.js';
 import { listRestaurantQueries, QUERIES_CHANGED_EVENT } from '../lib/queries.js';
+import { listRestaurantNotices, NOTICES_CHANGED_EVENT } from '../lib/notices.js';
+import { isTaskOverdue, reportOverdueIfNeeded } from '../lib/dueTime.js';
 import { applyThemeColor, TAB_THEME_COLORS } from '../lib/themeColor.js';
 import TodayProgress from '../components/TodayProgress.jsx';
 import SopsManager from '../components/SopsManager.jsx';
 import WorkersManager from '../components/WorkersManager.jsx';
 import ManagerInbox from '../components/ManagerInbox.jsx';
+import ManagerNotices from '../components/ManagerNotices.jsx';
 
 export default function ManagerView() {
   const { profile, signOut } = useAuth();
@@ -17,6 +21,8 @@ export default function ManagerView() {
   const [sops, setSops] = useState([]);
   const [completions, setCompletions] = useState([]);
   const [queries, setQueries] = useState([]);
+  const [notices, setNotices] = useState([]);
+  const [noticeAcks, setNoticeAcks] = useState([]);
 
   useEffect(() => {
     applyThemeColor(TAB_THEME_COLORS.manager);
@@ -71,14 +77,53 @@ export default function ManagerView() {
     setQueries(data || []);
   }, [profile.restaurant_id]);
 
+  // Load notices & acknowledgements
+  const loadNotices = useCallback(async () => {
+    const { notices: nList, acks: aList } = await listRestaurantNotices(profile.restaurant_id);
+    setNotices(nList || []);
+    setNoticeAcks(aList || []);
+  }, [profile.restaurant_id]);
+
   useEffect(() => {
     loadWorkers();
     loadSops();
     loadCompletions();
     loadQueries();
-  }, [loadWorkers, loadSops, loadCompletions, loadQueries]);
+    loadNotices();
+  }, [loadWorkers, loadSops, loadCompletions, loadQueries, loadNotices]);
 
-  // Real-time subscription on completions and queries
+  // Automatic overdue task reporting to manager inbox (deduplicated per task+worker+day)
+  useEffect(() => {
+    if (!sops.length || !workers.length) return;
+    const checkOverdue = async () => {
+      let reportedAny = false;
+      for (const sop of sops) {
+        for (const workerId of sop.assigned_to || []) {
+          if (!workers.some((w) => w.id === workerId)) continue;
+          const dKey = dayKeyFor(sop.type);
+          const completion = completions.find(
+            (c) => c.sop_id === sop.id && c.worker_id === workerId && c.day_key === dKey
+          );
+          if (isTaskOverdue(sop, completion)) {
+            const didReport = await reportOverdueIfNeeded({
+              sop,
+              workerId,
+              restaurantId: profile.restaurant_id,
+              dayKey: dKey,
+              existingQueries: queries,
+            });
+            if (didReport) reportedAny = true;
+          }
+        }
+      }
+      if (reportedAny) loadQueries();
+    };
+    checkOverdue();
+    const timer = window.setInterval(checkOverdue, 30000);
+    return () => window.clearInterval(timer);
+  }, [sops, workers, completions, queries, profile.restaurant_id, loadQueries]);
+
+  // Real-time subscription on completions, queries, and notices
   useEffect(() => {
     const channel = supabase
       .channel('manager-completions')
@@ -90,16 +135,29 @@ export default function ManagerView() {
         { event: '*', schema: 'public', table: 'queries' },
         () => loadQueries()
       )
+      .on('postgres_changes',
+        { event: '*', schema: 'public', table: 'notices' },
+        () => loadNotices()
+      )
+      .on('postgres_changes',
+        { event: '*', schema: 'public', table: 'notice_acknowledgements' },
+        () => loadNotices()
+      )
       .subscribe();
-    const onLocalChange = () => loadQueries();
-    window.addEventListener(QUERIES_CHANGED_EVENT, onLocalChange);
-    window.addEventListener('storage', onLocalChange);
+    const onLocalQueries = () => loadQueries();
+    const onLocalNotices = () => loadNotices();
+    window.addEventListener(QUERIES_CHANGED_EVENT, onLocalQueries);
+    window.addEventListener(NOTICES_CHANGED_EVENT, onLocalNotices);
+    window.addEventListener('storage', onLocalQueries);
+    window.addEventListener('storage', onLocalNotices);
     return () => {
       supabase.removeChannel(channel);
-      window.removeEventListener(QUERIES_CHANGED_EVENT, onLocalChange);
-      window.removeEventListener('storage', onLocalChange);
+      window.removeEventListener(QUERIES_CHANGED_EVENT, onLocalQueries);
+      window.removeEventListener(NOTICES_CHANGED_EVENT, onLocalNotices);
+      window.removeEventListener('storage', onLocalQueries);
+      window.removeEventListener('storage', onLocalNotices);
     };
-  }, [loadCompletions, loadQueries]);
+  }, [loadCompletions, loadQueries, loadNotices]);
 
   const openQueryCount = queries.filter((q) => q.status === 'open').length;
 
@@ -131,6 +189,10 @@ export default function ManagerView() {
             <Users size={18} className="tab-icon" />
             <span className="tab-label">Workers</span>
           </div>
+          <div className={`tab ${tab === 'notices' ? 'active' : ''}`} onClick={() => setTab('notices')}>
+            <Megaphone size={18} className="tab-icon" />
+            <span className="tab-label">Notices</span>
+          </div>
           <div className={`tab ${tab === 'inbox' ? 'active' : ''}`} onClick={() => setTab('inbox')}>
             <Inbox size={18} className="tab-icon" />
             <span className="tab-label">
@@ -155,6 +217,16 @@ export default function ManagerView() {
             workers={workers}
             restaurantId={profile.restaurant_id}
             onChange={loadWorkers}
+          />
+        )}
+        {tab === 'notices' && (
+          <ManagerNotices
+            notices={notices}
+            acks={noticeAcks}
+            workers={workers}
+            restaurantId={profile.restaurant_id}
+            managerId={profile.id}
+            onChange={loadNotices}
           />
         )}
         {tab === 'inbox' && (

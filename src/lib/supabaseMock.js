@@ -83,6 +83,7 @@ function createSeedState() {
         title: 'Morning Temp Check',
         description: 'Verify fridge, chiller, and freezer logs before prep.',
         type: 'recurring',
+        due_time: '09:30',
         steps: [
           { id: 't1', text: 'Log walk-in chiller temperature (below 4°C)', requirePhoto: false },
           { id: 't2', text: 'Verify deep freezer seal and temp (-18°C)', requirePhoto: false },
@@ -97,6 +98,7 @@ function createSeedState() {
         title: 'Opening Kitchen Checklist',
         description: 'Complete all prep and hygiene checks before doors open at 11:00 AM.',
         type: 'recurring',
+        due_time: '11:00',
         steps: [
           { id: 's1', text: 'Check gas lines and hood ventilation switch', requirePhoto: false },
           { id: 's2', text: 'Sanitize prep counters and color-coded boards', requirePhoto: false },
@@ -112,6 +114,7 @@ function createSeedState() {
         title: 'Lunch Service Prep',
         description: 'Restock sauces, garnishes, and backup pans before rush hour.',
         type: 'recurring',
+        due_time: '12:30',
         steps: [
           { id: 'l1', text: 'Fill squeeze bottles and label prep dates', requirePhoto: false },
           { id: 'l2', text: 'Portion proteins and chill backup trays', requirePhoto: false },
@@ -127,6 +130,7 @@ function createSeedState() {
         title: 'Spice Rack Reset',
         description: 'One-time organization and label replacement for dry storage.',
         type: 'onetime',
+        due_time: '18:00',
         steps: [
           { id: 'r1', text: 'Check expiry dates on all open dry goods', requirePhoto: false },
           { id: 'r2', text: 'Wipe shelves and arrange jars alphabetically', requirePhoto: false },
@@ -223,6 +227,8 @@ function createSeedState() {
         created_at: new Date(Date.now() - 25 * 60 * 1000).toISOString(),
       },
     ],
+    notices: [],
+    notice_acknowledgements: [],
     photos: {},
   };
 }
@@ -233,6 +239,8 @@ function loadState() {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (!Array.isArray(parsed.queries)) parsed.queries = [];
+      if (!Array.isArray(parsed.notices)) parsed.notices = [];
+      if (!Array.isArray(parsed.notice_acknowledgements)) parsed.notice_acknowledgements = [];
       return parsed;
     }
   } catch {
@@ -468,7 +476,14 @@ export function createMockSupabase() {
           if (Array.isArray(db.queries)) {
             db.queries = db.queries.filter((q) => !ids.has(q.worker_id));
           }
+          if (Array.isArray(db.notice_acknowledgements)) {
+            db.notice_acknowledgements = db.notice_acknowledgements.filter((a) => !ids.has(a.worker_id));
+          }
           db.users = db.users.filter((u) => !ids.has(u.id));
+        }
+        if (table === 'notices' && removed.length && Array.isArray(db.notice_acknowledgements)) {
+          const ids = new Set(removed.map((r) => r.id));
+          db.notice_acknowledgements = db.notice_acknowledgements.filter((a) => !ids.has(a.notice_id));
         }
 
         removed.forEach((r) => emitTableChange(table, 'DELETE', r));

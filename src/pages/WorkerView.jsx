@@ -8,12 +8,26 @@ import {
   MessageSquare,
   User,
   LogOut,
+  Megaphone,
+  Clock,
+  AlertTriangle,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
 import { supabase } from '../lib/supabase.js';
 import { dayKeyFor, computeProgress } from '../lib/api.js';
 import { computeWorkerMetrics, getTimeGreeting } from '../lib/workerStats.js';
 import { listWorkerQueries, QUERIES_CHANGED_EVENT } from '../lib/queries.js';
+import {
+  listWorkerUnreadNotices,
+  acknowledgeNotice,
+  NOTICES_CHANGED_EVENT,
+} from '../lib/notices.js';
+import {
+  formatDueTime,
+  getSopDueTime,
+  isTaskOverdue,
+  reportOverdueIfNeeded,
+} from '../lib/dueTime.js';
 import { applyThemeColor, TAB_THEME_COLORS } from '../lib/themeColor.js';
 import WorkerSopRunner from '../components/WorkerSopRunner.jsx';
 import WorkerQueryTab from '../components/WorkerQueryTab.jsx';
@@ -29,6 +43,8 @@ export default function WorkerView() {
   const [sops, setSops] = useState([]);
   const [completions, setCompletions] = useState([]);
   const [queries, setQueries] = useState([]);
+  const [unreadNotices, setUnreadNotices] = useState([]);
+  const [ackingNoticeId, setAckingNoticeId] = useState(null);
   const [activeSop, setActiveSop] = useState(null);
   const [showAttendance, setShowAttendance] = useState(false);
   const [loadingData, setLoadingData] = useState(true);
@@ -149,29 +165,81 @@ export default function WorkerView() {
     setQueries(data || []);
   }, [profile.id]);
 
+  const loadNotices = useCallback(async () => {
+    const { data } = await listWorkerUnreadNotices(profile.restaurant_id, profile.id);
+    setUnreadNotices(data || []);
+  }, [profile.restaurant_id, profile.id]);
+
   useEffect(() => {
     loadSops();
     loadCompletions();
     loadQueries();
-  }, [loadSops, loadCompletions, loadQueries]);
+    loadNotices();
+  }, [loadSops, loadCompletions, loadQueries, loadNotices]);
 
-  // Realtime sync so manager replies appear automatically (works for Supabase and local fallback)
+  // Automatic overdue task check & report to manager inbox (deduplicated per task+worker+day)
+  useEffect(() => {
+    if (!sops.length) return;
+    const checkOverdue = async () => {
+      let reportedAny = false;
+      for (const sop of sops) {
+        const dKey = dayKeyFor(sop.type);
+        const completion = completions.find((c) => c.sop_id === sop.id && c.day_key === dKey);
+        if (isTaskOverdue(sop, completion)) {
+          const didReport = await reportOverdueIfNeeded({
+            sop,
+            workerId: profile.id,
+            restaurantId: profile.restaurant_id,
+            dayKey: dKey,
+            existingQueries: queries,
+          });
+          if (didReport) reportedAny = true;
+        }
+      }
+      if (reportedAny) loadQueries();
+    };
+    checkOverdue();
+    const timer = window.setInterval(checkOverdue, 30000);
+    return () => window.clearInterval(timer);
+  }, [sops, completions, queries, profile.id, profile.restaurant_id, loadQueries]);
+
+  // Realtime sync so manager replies and new notices appear automatically
   useEffect(() => {
     const channel = supabase
       .channel(`worker-queries-${profile.id}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'queries' }, () => {
         loadQueries();
       })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'notices' }, () => {
+        loadNotices();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'notice_acknowledgements' }, () => {
+        loadNotices();
+      })
       .subscribe();
-    const onLocalChange = () => loadQueries();
-    window.addEventListener(QUERIES_CHANGED_EVENT, onLocalChange);
-    window.addEventListener('storage', onLocalChange);
+    const onLocalQueries = () => loadQueries();
+    const onLocalNotices = () => loadNotices();
+    window.addEventListener(QUERIES_CHANGED_EVENT, onLocalQueries);
+    window.addEventListener(NOTICES_CHANGED_EVENT, onLocalNotices);
+    window.addEventListener('storage', onLocalQueries);
+    window.addEventListener('storage', onLocalNotices);
     return () => {
       supabase.removeChannel(channel);
-      window.removeEventListener(QUERIES_CHANGED_EVENT, onLocalChange);
-      window.removeEventListener('storage', onLocalChange);
+      window.removeEventListener(QUERIES_CHANGED_EVENT, onLocalQueries);
+      window.removeEventListener(NOTICES_CHANGED_EVENT, onLocalNotices);
+      window.removeEventListener('storage', onLocalQueries);
+      window.removeEventListener('storage', onLocalNotices);
     };
-  }, [profile.id, loadQueries]);
+  }, [profile.id, loadQueries, loadNotices]);
+
+  const handleAcknowledgeNotice = async (noticeId) => {
+    setAckingNoticeId(noticeId);
+    const { error } = await acknowledgeNotice({ noticeId, workerId: profile.id });
+    setAckingNoticeId(null);
+    if (!error) {
+      setUnreadNotices((prev) => prev.filter((n) => n.id !== noticeId));
+    }
+  };
 
   const metrics = useMemo(
     () => computeWorkerMetrics(sops, completions, profile),
@@ -191,7 +259,9 @@ export default function WorkerView() {
         : computeProgress(sop, completion);
       const isInProgress = !isDone && prog.done > 0;
       const photoCount = (sop.steps || []).filter((s) => s.requirePhoto).length;
-      return { sop, completion, prog, isDone, isInProgress, photoCount };
+      const dueTime = getSopDueTime(sop);
+      const isOverdue = !isDone && isTaskOverdue(sop, completion);
+      return { sop, completion, prog, isDone, isInProgress, photoCount, dueTime, isOverdue };
     });
   }, [sops, completions]);
 
@@ -316,13 +386,43 @@ export default function WorkerView() {
             <div key={tab} className={`w-tab-panel ${slideDir}`}>
               {tab === 'tasks' && (
                 <div>
-                  {/* Personalized Time-of-Day Greeting Box */}
-                  <section className="w-greeting-box">
-                    <h1 className="w-greeting-title">
-                      {greeting}, {firstName}
-                    </h1>
-                    <p className="w-greeting-sub">{greetingNote}</p>
-                  </section>
+                  {/* Manager Notice replaces greeting box until acknowledged */}
+                  {unreadNotices.length > 0 ? (
+                    <section className="w-notice-box" role="alert" aria-live="polite">
+                      <div className="w-notice-top">
+                        <span className="w-notice-badge">
+                          <Megaphone size={15} />
+                          <span>Notice from manager</span>
+                        </span>
+                        {unreadNotices.length > 1 && (
+                          <span className="w-notice-count w-num">1 of {unreadNotices.length}</span>
+                        )}
+                      </div>
+                      {unreadNotices[0].title && (
+                        <h1 className="w-notice-title">{unreadNotices[0].title}</h1>
+                      )}
+                      <p className="w-notice-msg">{unreadNotices[0].message}</p>
+                      <button
+                        type="button"
+                        className="w-notice-ack-btn"
+                        disabled={ackingNoticeId === unreadNotices[0].id}
+                        onClick={() => handleAcknowledgeNotice(unreadNotices[0].id)}
+                      >
+                        <Check size={17} strokeWidth={3} />
+                        <span>
+                          {ackingNoticeId === unreadNotices[0].id ? 'Saving...' : 'Acknowledge'}
+                        </span>
+                      </button>
+                    </section>
+                  ) : (
+                    /* Personalized Time-of-Day Greeting Box */
+                    <section className="w-greeting-box">
+                      <h1 className="w-greeting-title">
+                        {greeting}, {firstName}
+                      </h1>
+                      <p className="w-greeting-sub">{greetingNote}</p>
+                    </section>
+                  )}
 
                   {loadingData ? (
                     <div className="spinner" />
@@ -339,10 +439,10 @@ export default function WorkerView() {
                         <div style={{ marginBottom: doneTasks.length > 0 ? 22 : 0 }}>
                           <div className="w-section-label w-num">Up next · {openTasks.length}</div>
                           <div className="w-task-list">
-                            {openTasks.map(({ sop, prog, isInProgress, photoCount }) => (
+                            {openTasks.map(({ sop, prog, isInProgress, photoCount, dueTime, isOverdue }) => (
                               <div
                                 key={sop.id}
-                                className="w-task-card"
+                                className={`w-task-card ${isOverdue ? 'is-overdue' : ''}`}
                                 role="button"
                                 tabIndex={0}
                                 onClick={() => setActiveSop(sop)}
@@ -369,6 +469,27 @@ export default function WorkerView() {
                                     {sop.type === 'onetime' ? 'One-time' : 'Daily'} · {prog.done}/{prog.total} steps
                                     {photoCount > 0 ? ' · Photo' : ''}
                                   </div>
+                                  {dueTime && (
+                                    <div
+                                      className="w-num"
+                                      style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: 5,
+                                        marginTop: 5,
+                                        fontSize: 13.5,
+                                        fontWeight: 800,
+                                        color: isOverdue ? 'var(--w-red)' : 'var(--w-tab-accent)',
+                                      }}
+                                    >
+                                      {isOverdue ? <AlertTriangle size={14} /> : <Clock size={14} />}
+                                      <span>
+                                        {isOverdue
+                                          ? `Overdue · Due ${formatDueTime(dueTime)}`
+                                          : `Due by ${formatDueTime(dueTime)}`}
+                                      </span>
+                                    </div>
+                                  )}
                                   {prog.done > 0 && (
                                     <div className="w-progress" style={{ marginTop: 10 }}>
                                       <div className="w-progress-fill" style={{ width: `${prog.pct}%` }} />

@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react';
-import { Check, Eye, X, ZoomIn, ZoomOut, Download, RotateCcw } from 'lucide-react';
+import { Check, Eye, X, ZoomIn, ZoomOut, Download, RotateCcw, Clock, AlertTriangle } from 'lucide-react';
 import { todayKey, dayKeyFor, computeProgress } from '../lib/api.js';
+import { formatDueTime, getSopDueTime, isTaskOverdue } from '../lib/dueTime.js';
 
 export default function TodayProgress({ sops, workers, completions }) {
   const [viewing, setViewing] = useState(null);
@@ -26,11 +27,13 @@ export default function TodayProgress({ sops, workers, completions }) {
         }
 
         const prog = computeProgress(sop, completion);
+        const dueTime = getSopDueTime(sop);
+        const overdue = isTaskOverdue(sop, completion);
         let status;
         if (completion?.completed_at) status = 'done';
         else if (prog.done > 0) status = 'in-progress';
         else status = 'not-started';
-        out.push({ sop, worker, status, completion, prog });
+        out.push({ sop, worker, status, completion, prog, dueTime, overdue });
       });
     });
     return out;
@@ -39,6 +42,7 @@ export default function TodayProgress({ sops, workers, completions }) {
   const totalAssigned = rows.length;
   const completed = rows.filter(r => r.status === 'done' || r.status === 'done-prior').length;
   const inProgress = rows.filter(r => r.status === 'in-progress').length;
+  const overdueRows = rows.filter(r => r.overdue);
   const totalSteps = rows.reduce((acc, r) => acc + r.prog.total, 0);
   const doneSteps = rows.reduce((acc, r) => acc + r.prog.done, 0);
   const overallPct = totalSteps ? Math.round((doneSteps / totalSteps) * 100) : 0;
@@ -105,6 +109,30 @@ export default function TodayProgress({ sops, workers, completions }) {
         </div>
       </div>
 
+      {overdueRows.length > 0 && (
+        <div
+          className="card"
+          style={{
+            marginBottom: 24,
+            background: 'var(--bad-soft)',
+            borderColor: '#f3b7b0',
+            color: 'var(--bad)',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, marginBottom: 8 }}>
+            <AlertTriangle size={16} />
+            <span>{overdueRows.length} overdue {overdueRows.length === 1 ? 'task' : 'tasks'}</span>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13.5, color: 'var(--ink)' }}>
+            {overdueRows.map((r, idx) => (
+              <div key={idx}>
+                <strong>{r.worker.full_name}</strong> — {r.sop.title} (due by {formatDueTime(r.dueTime)})
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="grid-2" style={{ alignItems: 'start' }}>
         <div className="card" style={{ padding: 0 }}>
           <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--line-soft)' }}>
@@ -124,21 +152,33 @@ export default function TodayProgress({ sops, workers, completions }) {
             >
               <div style={{ flex: 2 }}>
                 <div style={{ fontWeight: 500 }}>{r.sop.title}</div>
-                <div style={{ fontSize: 12, color: 'var(--ink-mute)', display: 'flex', gap: 8, alignItems: 'center', marginTop: 3 }}>
+                <div style={{ fontSize: 12, color: 'var(--ink-mute)', display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 3 }}>
                   <span className={`pill pill-${r.sop.type}`}>{r.sop.type === 'recurring' ? 'Recurring' : 'One-time'}</span>
                   <span>{r.worker.full_name}</span>
+                  {r.dueTime && (
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: r.overdue ? 'var(--bad)' : 'var(--ink-mute)', fontWeight: r.overdue ? 600 : 400 }}>
+                      <Clock size={11} /> Due {formatDueTime(r.dueTime)}
+                    </span>
+                  )}
                 </div>
               </div>
               <div style={{ flex: 1.5 }}>
                 {r.status === 'done' && <span className="pill pill-done"><Check size={11} /> Completed today</span>}
                 {r.status === 'done-prior' && <span className="pill pill-done"><Check size={11} /> Already completed</span>}
+                {r.overdue && (
+                  <div style={{ marginBottom: r.status === 'in-progress' ? 6 : 0 }}>
+                    <span className="pill" style={{ background: 'var(--bad-soft)', color: 'var(--bad)' }}>
+                      <AlertTriangle size={11} /> Overdue
+                    </span>
+                  </div>
+                )}
                 {r.status === 'in-progress' && (
                   <div>
                     <div style={{ fontSize: 12, color: 'var(--ink-mute)', marginBottom: 4 }}>{r.prog.done}/{r.prog.total} steps</div>
                     <div className="pbar"><div className="pbar-fill" style={{ width: `${r.prog.pct}%` }} /></div>
                   </div>
                 )}
-                {r.status === 'not-started' && <span className="pill pill-pending">Not started</span>}
+                {r.status === 'not-started' && !r.overdue && <span className="pill pill-pending">Not started</span>}
               </div>
               <div>{r.completion && <Eye size={16} color="var(--ink-mute)" />}</div>
             </div>

@@ -2,6 +2,13 @@ import { useState } from 'react';
 import { Plus, Trash2, X, Camera, Calendar, Clock } from 'lucide-react';
 import { supabase } from '../lib/supabase.js';
 import { uid } from '../lib/api.js';
+import {
+  formatDueTime,
+  getSopDueTime,
+  saveSopDueTimeFallback,
+  deleteSopDueTimeFallback,
+  isMissingDueTimeColumnError,
+} from '../lib/dueTime.js';
 
 export default function SopsManager({ sops, workers, restaurantId, onChange }) {
   const [editing, setEditing] = useState(null);
@@ -12,6 +19,7 @@ export default function SopsManager({ sops, workers, restaurantId, onChange }) {
     title: '',
     description: '',
     type: 'recurring',
+    due_time: '',
     steps: [{ id: uid(), text: '', requirePhoto: false }],
     assigned_to: []
   });
@@ -19,17 +27,35 @@ export default function SopsManager({ sops, workers, restaurantId, onChange }) {
   const save = async (sop) => {
     if (!sop.title || sop.steps.some(s => !s.text)) return;
 
+    const cleanDue = sop.due_time && /^\d{2}:\d{2}$/.test(sop.due_time) ? sop.due_time : null;
+
     if (sop.id) {
-      // Update existing
-      const { error } = await supabase
+      // Update existing (retry without due_time if remote DB hasn't run migration yet)
+      let { error } = await supabase
         .from('sops')
         .update({
           title: sop.title,
           description: sop.description,
           type: sop.type,
+          due_time: cleanDue,
           steps: sop.steps
         })
         .eq('id', sop.id);
+      if (error && isMissingDueTimeColumnError(error)) {
+        const retry = await supabase
+          .from('sops')
+          .update({
+            title: sop.title,
+            description: sop.description,
+            type: sop.type,
+            steps: sop.steps
+          })
+          .eq('id', sop.id);
+        error = retry.error;
+        if (!error) saveSopDueTimeFallback(sop.id, cleanDue);
+      } else if (!error) {
+        saveSopDueTimeFallback(sop.id, cleanDue);
+      }
       if (error) { alert(error.message); return; }
 
       // Replace assignments
@@ -41,17 +67,36 @@ export default function SopsManager({ sops, workers, restaurantId, onChange }) {
       }
     } else {
       // Create new
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from('sops')
         .insert({
           restaurant_id: restaurantId,
           title: sop.title,
           description: sop.description,
           type: sop.type,
+          due_time: cleanDue,
           steps: sop.steps
         })
         .select()
         .single();
+      if (error && isMissingDueTimeColumnError(error)) {
+        const retry = await supabase
+          .from('sops')
+          .insert({
+            restaurant_id: restaurantId,
+            title: sop.title,
+            description: sop.description,
+            type: sop.type,
+            steps: sop.steps
+          })
+          .select()
+          .single();
+        data = retry.data;
+        error = retry.error;
+        if (!error && data?.id) saveSopDueTimeFallback(data.id, cleanDue);
+      } else if (!error && data?.id) {
+        saveSopDueTimeFallback(data.id, cleanDue);
+      }
       if (error) { alert(error.message); return; }
       if (sop.assigned_to.length > 0) {
         await supabase.from('sop_assignments').insert(
@@ -68,6 +113,7 @@ export default function SopsManager({ sops, workers, restaurantId, onChange }) {
     if (!confirm('Delete this SOP?')) return;
     const { error } = await supabase.from('sops').delete().eq('id', id);
     if (error) { alert(error.message); return; }
+    deleteSopDueTimeFallback(id);
     onChange();
   };
 
@@ -78,28 +124,43 @@ export default function SopsManager({ sops, workers, restaurantId, onChange }) {
         <button className="btn btn-accent" onClick={() => setEditing(blank())}><Plus size={16} /> New SOP</button>
       </div>
       <div className="grid-2">
-        {sops.map(sop => (
-          <div key={sop.id} className="card">
-            <span className={`pill pill-${sop.type}`}>
-              {sop.type === 'recurring' ? <><Calendar size={10} /> Recurring</> : <><Clock size={10} /> One-time</>}
-            </span>
-            <div className="display" style={{ fontSize: 18, marginTop: 8 }}>{sop.title}</div>
-            <div style={{ fontSize: 13, color: 'var(--ink-mute)', marginTop: 3 }}>{sop.description}</div>
-            <div className="divider" />
-            <div className="mono" style={{ marginBottom: 4 }}>
-              {sop.steps.length} steps · {sop.steps.filter(s => s.requirePhoto).length} photo proofs
+        {sops.map(sop => {
+          const due = getSopDueTime(sop);
+          return (
+            <div key={sop.id} className="card">
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                <span className={`pill pill-${sop.type}`}>
+                  {sop.type === 'recurring' ? <><Calendar size={10} /> Recurring</> : <><Clock size={10} /> One-time</>}
+                </span>
+                {due && (
+                  <span className="pill" style={{ background: 'var(--warn-soft)', color: 'var(--warn)' }}>
+                    <Clock size={10} /> Due by {formatDueTime(due)}
+                  </span>
+                )}
+              </div>
+              <div className="display" style={{ fontSize: 18, marginTop: 8 }}>{sop.title}</div>
+              <div style={{ fontSize: 13, color: 'var(--ink-mute)', marginTop: 3 }}>{sop.description}</div>
+              <div className="divider" />
+              <div className="mono" style={{ marginBottom: 4 }}>
+                {sop.steps.length} steps · {sop.steps.filter(s => s.requirePhoto).length} photo proofs
+              </div>
+              <div style={{ fontSize: 13, color: 'var(--ink-soft)', marginBottom: 14 }}>
+                Assigned to: {sop.assigned_to.length === 0
+                  ? <em style={{ color: 'var(--ink-mute)' }}>nobody</em>
+                  : sop.assigned_to.map(id => workers.find(w => w.id === id)?.full_name).filter(Boolean).join(', ')}
+              </div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  className="btn btn-ghost"
+                  onClick={() => setEditing({ ...sop, due_time: due, steps: sop.steps.map(s => ({ ...s })) })}
+                >
+                  Edit
+                </button>
+                <button className="btn btn-danger" onClick={() => remove(sop.id)}><Trash2 size={14} /></button>
+              </div>
             </div>
-            <div style={{ fontSize: 13, color: 'var(--ink-soft)', marginBottom: 14 }}>
-              Assigned to: {sop.assigned_to.length === 0
-                ? <em style={{ color: 'var(--ink-mute)' }}>nobody</em>
-                : sop.assigned_to.map(id => workers.find(w => w.id === id)?.full_name).filter(Boolean).join(', ')}
-            </div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button className="btn btn-ghost" onClick={() => setEditing({ ...sop, steps: sop.steps.map(s => ({ ...s })) })}>Edit</button>
-              <button className="btn btn-danger" onClick={() => remove(sop.id)}><Trash2 size={14} /></button>
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
       {sops.length === 0 && (
         <div className="card" style={{ textAlign: 'center', padding: 50, color: 'var(--ink-mute)' }}>
@@ -143,23 +204,49 @@ function SopEditor({ sop, setSop, onSave, onCancel, workers }) {
             </select>
           </div>
           <div>
-            <label className="label">Assign to workers</label>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-              {workers.map(w => (
+            <label className="label" htmlFor="sop-due-time">Due by time (optional)</label>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <input
+                id="sop-due-time"
+                type="time"
+                className="input"
+                value={sop.due_time || ''}
+                onChange={e => update({ due_time: e.target.value })}
+              />
+              {sop.due_time && (
                 <button
-                  key={w.id}
                   type="button"
-                  onClick={() => toggleAssign(w.id)}
-                  style={{
-                    padding: '6px 10px', border: '1px solid var(--line)', borderRadius: 999,
-                    fontSize: 12, cursor: 'pointer', fontFamily: 'inherit',
-                    background: sop.assigned_to.includes(w.id) ? 'var(--ink)' : 'var(--bg-card)',
-                    color: sop.assigned_to.includes(w.id) ? 'var(--bg)' : 'var(--ink-soft)'
-                  }}
-                >{w.full_name}</button>
-              ))}
-              {workers.length === 0 && <span style={{ fontSize: 12, color: 'var(--ink-mute)' }}>Add workers first</span>}
+                  className="btn btn-ghost"
+                  style={{ padding: '8px 12px', fontSize: 12 }}
+                  onClick={() => update({ due_time: '' })}
+                >
+                  Clear
+                </button>
+              )}
             </div>
+            <div style={{ fontSize: 11.5, color: 'var(--ink-mute)', marginTop: 4 }}>
+              If unfinished past this time, it is reported to the manager.
+            </div>
+          </div>
+        </div>
+        <div style={{ height: 12 }} />
+        <div>
+          <label className="label">Assign to workers</label>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {workers.map(w => (
+              <button
+                key={w.id}
+                type="button"
+                onClick={() => toggleAssign(w.id)}
+                style={{
+                  padding: '6px 10px', border: '1px solid var(--line)', borderRadius: 999,
+                  fontSize: 12, cursor: 'pointer', fontFamily: 'inherit',
+                  background: sop.assigned_to.includes(w.id) ? 'var(--ink)' : 'var(--bg-card)',
+                  color: sop.assigned_to.includes(w.id) ? 'var(--bg)' : 'var(--ink-soft)'
+                }}
+              >{w.full_name}</button>
+            ))}
+            {workers.length === 0 && <span style={{ fontSize: 12, color: 'var(--ink-mute)' }}>Add workers first</span>}
           </div>
         </div>
         <div className="divider" />
