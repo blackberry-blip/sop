@@ -1,5 +1,5 @@
-import { useEffect, useState, useCallback, useRef } from 'react';
-import { LogOut, BarChart3, ClipboardList, Users, Inbox } from 'lucide-react';
+import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
+import { LogOut, BarChart3, ClipboardList, Users, Inbox, ChevronDown, Building2 } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
 import { supabase } from '../lib/supabase.js';
 import { dayKeyFor } from '../lib/api.js';
@@ -7,11 +7,22 @@ import { listRestaurantQueries, QUERIES_CHANGED_EVENT } from '../lib/queries.js'
 import { listRestaurantNotices, NOTICES_CHANGED_EVENT } from '../lib/notices.js';
 import { listHolidays, HOLIDAYS_CHANGED_EVENT } from '../lib/holidays.js';
 import { isTaskOverdue, reportOverdueIfNeeded } from '../lib/dueTime.js';
+import {
+  listOutlets,
+  getActiveOutletId,
+  setActiveOutletId as saveActiveOutletId,
+  matchesOutletFilter,
+  OUTLETS_CHANGED_EVENT,
+} from '../lib/outlets.js';
+import { REVIEW_CHANGED_EVENT } from '../lib/reviews.js';
+import { ATTENDANCE_CHANGED_EVENT } from '../lib/attendance.js';
 import { applyThemeColor, TAB_THEME_COLORS } from '../lib/themeColor.js';
 import TodayProgress from '../components/TodayProgress.jsx';
 import SopsManager from '../components/SopsManager.jsx';
 import WorkersManager from '../components/WorkersManager.jsx';
 import ManagerUpdatesTab from '../components/ManagerUpdatesTab.jsx';
+import OutletsModal from '../components/OutletsModal.jsx';
+import AttendanceQrModal from '../components/AttendanceQrModal.jsx';
 
 const TAB_ORDER = ['today', 'sops', 'inbox', 'team'];
 
@@ -27,6 +38,12 @@ export default function ManagerView() {
   const [notices, setNotices] = useState([]);
   const [noticeAcks, setNoticeAcks] = useState([]);
   const [holidays, setHolidays] = useState([]);
+  const [outlets, setOutlets] = useState([]);
+  const [activeOutletId, setActiveOutletId] = useState(() => getActiveOutletId(profile.restaurant_id));
+  const [showOutlets, setShowOutlets] = useState(false);
+  const [outletsOrigin, setOutletsOrigin] = useState(null);
+  const [showQr, setShowQr] = useState(false);
+  const [qrOrigin, setQrOrigin] = useState(null);
   const touchStartRef = useRef(null);
 
   // Sync browser/PWA header & footer color with the active tab
@@ -151,6 +168,12 @@ export default function ManagerView() {
     setHolidays(data || []);
   }, [profile.restaurant_id]);
 
+  // Load outlets
+  const loadOutlets = useCallback(async () => {
+    const { data } = await listOutlets(profile.restaurant_id, restaurant?.name || 'Main Outlet');
+    setOutlets(data || []);
+  }, [profile.restaurant_id, restaurant?.name]);
+
   useEffect(() => {
     loadWorkers();
     loadSops();
@@ -158,7 +181,8 @@ export default function ManagerView() {
     loadQueries();
     loadNotices();
     loadHolidays();
-  }, [loadWorkers, loadSops, loadCompletions, loadQueries, loadNotices, loadHolidays]);
+    loadOutlets();
+  }, [loadWorkers, loadSops, loadCompletions, loadQueries, loadNotices, loadHolidays, loadOutlets]);
 
   // Periodically prune queries older than 6 hours even while the dashboard stays open
   useEffect(() => {
@@ -225,23 +249,63 @@ export default function ManagerView() {
     const onLocalQueries = () => loadQueries();
     const onLocalNotices = () => loadNotices();
     const onLocalHolidays = () => loadHolidays();
+    const onLocalOutlets = () => {
+      loadOutlets();
+      setActiveOutletId(getActiveOutletId(profile.restaurant_id));
+    };
+    const onLocalReviews = () => loadCompletions();
+    const onLocalAttendance = () => loadWorkers();
     window.addEventListener(QUERIES_CHANGED_EVENT, onLocalQueries);
     window.addEventListener(NOTICES_CHANGED_EVENT, onLocalNotices);
     window.addEventListener(HOLIDAYS_CHANGED_EVENT, onLocalHolidays);
+    window.addEventListener(OUTLETS_CHANGED_EVENT, onLocalOutlets);
+    window.addEventListener(REVIEW_CHANGED_EVENT, onLocalReviews);
+    window.addEventListener(ATTENDANCE_CHANGED_EVENT, onLocalAttendance);
     window.addEventListener('storage', onLocalQueries);
     window.addEventListener('storage', onLocalNotices);
     window.addEventListener('storage', onLocalHolidays);
+    window.addEventListener('storage', onLocalReviews);
 
     return () => {
       supabase.removeChannel(channel);
       window.removeEventListener(QUERIES_CHANGED_EVENT, onLocalQueries);
       window.removeEventListener(NOTICES_CHANGED_EVENT, onLocalNotices);
       window.removeEventListener(HOLIDAYS_CHANGED_EVENT, onLocalHolidays);
+      window.removeEventListener(OUTLETS_CHANGED_EVENT, onLocalOutlets);
+      window.removeEventListener(REVIEW_CHANGED_EVENT, onLocalReviews);
+      window.removeEventListener(ATTENDANCE_CHANGED_EVENT, onLocalAttendance);
       window.removeEventListener('storage', onLocalQueries);
       window.removeEventListener('storage', onLocalNotices);
       window.removeEventListener('storage', onLocalHolidays);
+      window.removeEventListener('storage', onLocalReviews);
     };
-  }, [loadCompletions, loadQueries, loadNotices, loadHolidays]);
+  }, [profile.restaurant_id, loadCompletions, loadQueries, loadNotices, loadHolidays, loadOutlets, loadWorkers]);
+
+  const primaryOutletId = outlets[0]?.id || null;
+  const activeOutlet = useMemo(
+    () => (activeOutletId === 'all' ? outlets[0] || null : outlets.find((o) => o.id === activeOutletId) || outlets[0] || null),
+    [outlets, activeOutletId]
+  );
+
+  const visibleSops = useMemo(
+    () => sops.filter((s) => matchesOutletFilter('sop', s, activeOutletId, primaryOutletId)),
+    [sops, activeOutletId, primaryOutletId]
+  );
+  const visibleWorkers = useMemo(
+    () => workers.filter((w) => matchesOutletFilter('worker', w, activeOutletId, primaryOutletId)),
+    [workers, activeOutletId, primaryOutletId]
+  );
+
+  const handleSelectOutlet = (nextId) => {
+    setActiveOutletId(nextId);
+    saveActiveOutletId(profile.restaurant_id, nextId);
+  };
+
+  const getOrigin = (e) => {
+    const rect = e?.currentTarget?.getBoundingClientRect?.();
+    if (!rect) return null;
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  };
 
   const openQueryCount = queries.filter((q) => q.status === 'open').length;
 
@@ -301,9 +365,36 @@ export default function ManagerView() {
         </aside>
 
         <div style={{ flex: 1, minWidth: 0 }}>
-          {/* Minimal Frosted Top Bar: Sign out icon appears ONLY on the Team tab */}
+          {/* Minimal Frosted Top Bar: Outlet Switcher + Sign out icon ONLY on the Team tab */}
           <header className="w-topbar m-topbar">
-            <span className="w-brand">{restaurant?.name || 'SOP-Fast'}</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+              <span className="w-brand">{restaurant?.name || 'SOP-Fast'}</span>
+              <button
+                type="button"
+                className="m-chip-btn"
+                style={{
+                  minHeight: 32,
+                  padding: '0 10px',
+                  fontSize: 12.5,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  background: 'rgba(255,255,255,0.68)',
+                  borderColor: 'rgba(15, 28, 24, 0.1)',
+                }}
+                onClick={(e) => {
+                  setOutletsOrigin(getOrigin(e));
+                  setShowOutlets(true);
+                }}
+                aria-label="Switch outlet"
+              >
+                <Building2 size={13} />
+                <span style={{ maxWidth: 110, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {activeOutletId === 'all' ? 'All outlets' : activeOutlet?.name || 'Outlet'}
+                </span>
+                <ChevronDown size={13} />
+              </button>
+            </div>
             {tab === 'team' && (
               <button
                 type="button"
@@ -326,21 +417,29 @@ export default function ManagerView() {
             <div key={tab} className={`w-tab-panel ${slideDir}`}>
               {tab === 'today' && (
                 <TodayProgress
-                  sops={sops}
-                  workers={workers}
+                  sops={visibleSops}
+                  workers={visibleWorkers}
                   completions={completions}
                   queries={queries}
                   notices={notices}
                   managerName={profile.full_name}
+                  restaurantId={profile.restaurant_id}
+                  managerId={profile.id}
+                  onReviewed={() => {
+                    loadCompletions();
+                    loadNotices();
+                  }}
                   onOpenInbox={() => switchTab('inbox')}
                 />
               )}
               {tab === 'sops' && (
                 <SopsManager
-                  sops={sops}
-                  workers={workers}
+                  sops={visibleSops}
+                  workers={visibleWorkers}
                   completions={completions}
                   restaurantId={profile.restaurant_id}
+                  outlets={outlets}
+                  activeOutletId={activeOutletId}
                   onChange={loadSops}
                 />
               )}
@@ -350,7 +449,7 @@ export default function ManagerView() {
                   notices={notices}
                   acks={noticeAcks}
                   holidays={holidays}
-                  workers={workers}
+                  workers={visibleWorkers}
                   restaurantId={profile.restaurant_id}
                   managerId={profile.id}
                   onQueriesChange={loadQueries}
@@ -359,7 +458,17 @@ export default function ManagerView() {
                 />
               )}
               {tab === 'team' && (
-                <WorkersManager workers={workers} sops={sops} onChange={loadWorkers} />
+                <WorkersManager
+                  workers={visibleWorkers}
+                  sops={visibleSops}
+                  outlets={outlets}
+                  activeOutletId={activeOutletId}
+                  onOpenAttendanceQr={(e) => {
+                    setQrOrigin(getOrigin(e));
+                    setShowQr(true);
+                  }}
+                  onChange={loadWorkers}
+                />
               )}
             </div>
           </main>
@@ -386,6 +495,27 @@ export default function ManagerView() {
           })}
         </nav>
       </div>
+
+      <OutletsModal
+        open={showOutlets}
+        onClose={() => setShowOutlets(false)}
+        outlets={outlets}
+        activeOutletId={activeOutletId}
+        onSelectOutlet={handleSelectOutlet}
+        restaurantId={profile.restaurant_id}
+        onChanged={loadOutlets}
+        origin={outletsOrigin}
+      />
+
+      <AttendanceQrModal
+        open={showQr}
+        onClose={() => setShowQr(false)}
+        outlet={activeOutlet}
+        workers={visibleWorkers}
+        restaurantId={profile.restaurant_id}
+        onOutletUpdated={loadOutlets}
+        origin={qrOrigin}
+      />
     </div>
   );
 }

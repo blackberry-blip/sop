@@ -18,6 +18,8 @@ import {
   isMissingDepartmentColumnError,
   addCustomDepartment,
 } from '../lib/departments.js';
+import { STEP_TYPES, getStepType } from '../lib/stepLogs.js';
+import { saveEntityOutletFallback, getEntityOutletId } from '../lib/outlets.js';
 
 function getOriginFromEvent(e) {
   const rect = e?.currentTarget?.getBoundingClientRect?.();
@@ -25,7 +27,15 @@ function getOriginFromEvent(e) {
   return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
 }
 
-export default function SopsManager({ sops, workers, completions = [], restaurantId, onChange }) {
+export default function SopsManager({
+  sops,
+  workers,
+  completions = [],
+  restaurantId,
+  outlets = [],
+  activeOutletId = 'all',
+  onChange,
+}) {
   const [selectedDept, setSelectedDept] = useState('All');
   const [editing, setEditing] = useState(null);
   const [editOrigin, setEditOrigin] = useState(null);
@@ -33,7 +43,6 @@ export default function SopsManager({ sops, workers, completions = [], restauran
   const [showActivity, setShowActivity] = useState(false);
   const [activityOrigin, setActivityOrigin] = useState(null);
   const [activityClosing, setActivityClosing] = useState(false);
-  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [saveError, setSaveError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -117,12 +126,13 @@ export default function SopsManager({ sops, workers, completions = [], restauran
   const blank = () => ({
     id: null,
     restaurant_id: restaurantId,
+    outlet_id: activeOutletId !== 'all' ? activeOutletId : outlets[0]?.id || '',
     title: '',
     description: '',
     department: selectedDept !== 'All' ? selectedDept : 'Kitchen',
     type: 'recurring',
     due_time: '',
-    steps: [{ id: uid(), text: '', requirePhoto: false }],
+    steps: [{ id: uid(), text: '', requirePhoto: false, stepType: 'check' }],
     assigned_to: [],
   });
 
@@ -180,7 +190,21 @@ export default function SopsManager({ sops, workers, completions = [], restauran
       title: sop.title.trim(),
       description: sop.description?.trim() || '',
       type: sop.type,
-      steps: sop.steps.map((s) => ({ ...s, text: s.text.trim() })),
+      steps: sop.steps.map((s) => {
+        const stepType = getStepType(s);
+        const cleanStep = {
+          id: s.id,
+          text: s.text.trim(),
+          requirePhoto: Boolean(s.requirePhoto),
+          stepType,
+        };
+        if (stepType === 'inventory' && s.unit?.trim()) cleanStep.unit = s.unit.trim();
+        if (stepType === 'temperature') {
+          if (s.minTemp !== '' && s.minTemp !== undefined && s.minTemp !== null) cleanStep.minTemp = Number(s.minTemp);
+          if (s.maxTemp !== '' && s.maxTemp !== undefined && s.maxTemp !== null) cleanStep.maxTemp = Number(s.maxTemp);
+        }
+        return cleanStep;
+      }),
     };
 
     const attemptWrite = async (isUpdate) => {
@@ -219,6 +243,7 @@ export default function SopsManager({ sops, workers, completions = [], restauran
         }
         saveSopDueTimeFallback(sop.id, cleanDue);
         saveSopDepartmentFallback(sop.id, cleanDept);
+        saveEntityOutletFallback('sop', sop.id, sop.outlet_id || null);
 
         await supabase.from('sop_assignments').delete().eq('sop_id', sop.id);
         if (sop.assigned_to.length > 0) {
@@ -236,6 +261,7 @@ export default function SopsManager({ sops, workers, completions = [], restauran
         if (data?.id) {
           saveSopDueTimeFallback(data.id, cleanDue);
           saveSopDepartmentFallback(data.id, cleanDept);
+          saveEntityOutletFallback('sop', data.id, sop.outlet_id || null);
           if (sop.assigned_to.length > 0) {
             await supabase
               .from('sop_assignments')
@@ -253,14 +279,18 @@ export default function SopsManager({ sops, workers, completions = [], restauran
   };
 
   const remove = async (id) => {
+    setSaving(true);
+    setSaveError('');
     const { error } = await supabase.from('sops').delete().eq('id', id);
+    setSaving(false);
     if (error) {
       setSaveError(error.message || 'Could not delete SOP.');
       return;
     }
     deleteSopDueTimeFallback(id);
     deleteSopDepartmentFallback(id);
-    setConfirmDeleteId(null);
+    saveEntityOutletFallback('sop', id, null);
+    closeEditor();
     onChange();
   };
 
@@ -348,6 +378,14 @@ export default function SopsManager({ sops, workers, completions = [], restauran
               {items.map((sop) => {
                 const due = getSopDueTime(sop);
                 const photoCount = (sop.steps || []).filter((s) => s.requirePhoto).length;
+                const specialTypes = Array.from(
+                  new Set(
+                    (sop.steps || [])
+                      .map((s) => getStepType(s))
+                      .filter((t) => t !== 'check')
+                      .map((t) => STEP_TYPES.find((x) => x.id === t)?.label || t)
+                  )
+                );
                 const assignedNames = (sop.assigned_to || [])
                   .map((id) => workers.find((w) => w.id === id)?.full_name)
                   .filter(Boolean);
@@ -356,44 +394,42 @@ export default function SopsManager({ sops, workers, completions = [], restauran
                   <div
                     key={sop.id}
                     className="w-card"
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 14,
-                      flexWrap: 'wrap',
-                      padding: '15px 18px',
-                    }}
+                    style={{ padding: '15px 18px' }}
                   >
-                    <div style={{ flex: '1 1 220px', minWidth: 0 }}>
-                      <div style={{ fontSize: 16.5, fontWeight: 900, color: 'var(--w-ink)' }}>
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 12,
+                      }}
+                    >
+                      <div
+                        style={{
+                          fontSize: 16.5,
+                          fontWeight: 900,
+                          color: 'var(--w-ink)',
+                          flex: 1,
+                          minWidth: 0,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
                         {sop.title}
                       </div>
-                      <div className="m-meta-line w-num">
-                        {sop.type === 'recurring' ? 'Daily' : 'One-time'} · {sop.steps.length} steps
-                        {photoCount > 0 ? ` · ${photoCount} photo` : ''}
-                        {due ? ` · Due ${formatDueTime(due)}` : ''}
-                      </div>
-                      <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--w-ink)', marginTop: 3 }}>
-                        {assignedNames.length === 0 ? (
-                          <span style={{ color: 'var(--w-muted)' }}>Unassigned</span>
-                        ) : (
-                          assignedNames.join(', ')
-                        )}
-                      </div>
-                    </div>
-
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
                       <button
                         type="button"
                         className="w-btn w-btn-subtle w-btn-sm"
+                        style={{ flexShrink: 0 }}
                         onClick={(e) =>
                           openEditor(
                             {
                               ...sop,
                               department: deptName,
                               due_time: due,
-                              steps: sop.steps.map((s) => ({ ...s })),
+                              outlet_id: getEntityOutletId('sop', sop, outlets[0]?.id || ''),
+                              steps: sop.steps.map((s) => ({ ...s, stepType: getStepType(s) })),
                             },
                             e
                           )
@@ -402,33 +438,18 @@ export default function SopsManager({ sops, workers, completions = [], restauran
                         <Edit3 size={14} />
                         <span>Edit</span>
                       </button>
-
-                      {confirmDeleteId === sop.id ? (
-                        <div className="m-confirm-bar">
-                          <button
-                            type="button"
-                            className="w-btn w-btn-danger w-btn-sm"
-                            onClick={() => remove(sop.id)}
-                          >
-                            Delete
-                          </button>
-                          <button
-                            type="button"
-                            className="w-btn w-btn-subtle w-btn-sm"
-                            onClick={() => setConfirmDeleteId(null)}
-                          >
-                            Cancel
-                          </button>
-                        </div>
+                    </div>
+                    <div className="m-meta-line w-num" style={{ marginTop: 4 }}>
+                      {sop.type === 'recurring' ? 'Daily' : 'One-time'} · {sop.steps.length} steps
+                      {photoCount > 0 ? ` · ${photoCount} photo` : ''}
+                      {specialTypes.length > 0 ? ` · ${specialTypes.join(', ')}` : ''}
+                      {due ? ` · Due ${formatDueTime(due)}` : ''}
+                    </div>
+                    <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--w-ink)', marginTop: 3 }}>
+                      {assignedNames.length === 0 ? (
+                        <span style={{ color: 'var(--w-muted)' }}>Unassigned</span>
                       ) : (
-                        <button
-                          type="button"
-                          className="w-btn w-btn-danger w-btn-sm"
-                          onClick={() => setConfirmDeleteId(sop.id)}
-                          aria-label={`Delete ${sop.title}`}
-                        >
-                          <Trash2 size={15} />
-                        </button>
+                        assignedNames.join(', ')
                       )}
                     </div>
                   </div>
@@ -446,7 +467,9 @@ export default function SopsManager({ sops, workers, completions = [], restauran
           setSop={setEditing}
           departments={knownDepartments}
           workers={workers}
+          outlets={outlets}
           onSave={save}
+          onDelete={remove}
           onCancel={closeEditor}
           origin={editOrigin}
           closing={editClosing}
@@ -475,7 +498,9 @@ function SopEditorModal({
   setSop,
   departments,
   workers,
+  outlets = [],
   onSave,
+  onDelete,
   onCancel,
   origin,
   closing,
@@ -484,12 +509,13 @@ function SopEditorModal({
 }) {
   const [addingCustomDept, setAddingCustomDept] = useState(false);
   const [customDept, setCustomDept] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const update = (patch) => setSop({ ...sop, ...patch });
   const updateStep = (id, patch) =>
     setSop({ ...sop, steps: sop.steps.map((s) => (s.id === id ? { ...s, ...patch } : s)) });
   const addStep = () =>
-    setSop({ ...sop, steps: [...sop.steps, { id: uid(), text: '', requirePhoto: false }] });
+    setSop({ ...sop, steps: [...sop.steps, { id: uid(), text: '', requirePhoto: false, stepType: 'check' }] });
   const removeStep = (id) =>
     setSop({ ...sop, steps: sop.steps.filter((s) => s.id !== id) });
   const toggleAssign = (wid) => {
@@ -652,6 +678,26 @@ function SopEditorModal({
           Unfinished tasks past this time are automatically reported to your Inbox.
         </div>
 
+        {outlets.length > 1 && (
+          <>
+            <div style={{ height: 12 }} />
+            <label className="w-label" htmlFor="sop-outlet">Outlet</label>
+            <select
+              id="sop-outlet"
+              className="m-select"
+              value={sop.outlet_id || ''}
+              onChange={(e) => update({ outlet_id: e.target.value })}
+            >
+              <option value="">All outlets</option>
+              {outlets.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.name}
+                </option>
+              ))}
+            </select>
+          </>
+        )}
+
         <div style={{ height: 14 }} />
         <label className="w-label">Assign to staff</label>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
@@ -679,53 +725,126 @@ function SopEditorModal({
 
         <div style={{ height: 16 }} />
         <div className="w-label">Steps</div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {sop.steps.map((step, i) => (
-            <div key={step.id} style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
-              <div className="w-num" style={{ paddingTop: 13, minWidth: 22, fontWeight: 800, color: 'var(--w-muted)' }}>
-                {i + 1}.
-              </div>
-              <div style={{ flex: 1 }}>
-                <input
-                  className="w-input"
-                  value={step.text}
-                  onChange={(e) => updateStep(step.id, { text: e.target.value })}
-                  placeholder="Describe the step"
-                />
-                <label
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    marginTop: 6,
-                    fontSize: 13,
-                    fontWeight: 700,
-                    color: 'var(--w-muted)',
-                    cursor: 'pointer',
-                  }}
-                >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {sop.steps.map((step, i) => {
+            const stepType = getStepType(step);
+            return (
+              <div
+                key={step.id}
+                style={{
+                  display: 'flex',
+                  gap: 8,
+                  alignItems: 'flex-start',
+                  padding: '10px 12px',
+                  borderRadius: 16,
+                  background: '#f8fafc',
+                  border: '1px solid #e2e8f0',
+                }}
+              >
+                <div className="w-num" style={{ paddingTop: 12, minWidth: 20, fontWeight: 800, color: 'var(--w-muted)' }}>
+                  {i + 1}.
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
                   <input
-                    type="checkbox"
-                    checked={step.requirePhoto}
-                    onChange={(e) => updateStep(step.id, { requirePhoto: e.target.checked })}
+                    className="w-input"
+                    style={{ background: '#fff' }}
+                    value={step.text}
+                    onChange={(e) => updateStep(step.id, { text: e.target.value })}
+                    placeholder={
+                      stepType === 'cash'
+                        ? 'e.g. Count closing cash drawer'
+                        : stepType === 'inventory'
+                        ? 'e.g. Chicken breast stock check'
+                        : stepType === 'temperature'
+                        ? 'e.g. Walk-in chiller temperature'
+                        : stepType === 'expiry'
+                        ? 'e.g. Check milk expiry date'
+                        : 'Describe the step'
+                    }
                   />
-                  <Camera size={13} />
-                  <span>Require photo proof</span>
-                </label>
+
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 8 }}>
+                    <select
+                      className="m-select"
+                      style={{ minHeight: 36, fontSize: 13, width: 'auto', minWidth: 132, background: '#fff', padding: '0 10px' }}
+                      aria-label={`Step ${i + 1} type`}
+                      value={stepType}
+                      onChange={(e) => updateStep(step.id, { stepType: e.target.value })}
+                    >
+                      {STEP_TYPES.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.label}
+                        </option>
+                      ))}
+                    </select>
+
+                    {stepType === 'inventory' && (
+                      <input
+                        className="w-input"
+                        style={{ minHeight: 36, fontSize: 13, width: 96, background: '#fff', padding: '0 10px' }}
+                        value={step.unit || ''}
+                        onChange={(e) => updateStep(step.id, { unit: e.target.value })}
+                        placeholder="Unit (kg)"
+                      />
+                    )}
+
+                    {stepType === 'temperature' && (
+                      <>
+                        <input
+                          type="number"
+                          className="w-input w-num"
+                          style={{ minHeight: 36, fontSize: 13, width: 82, background: '#fff', padding: '0 8px' }}
+                          value={step.minTemp ?? ''}
+                          onChange={(e) => updateStep(step.id, { minTemp: e.target.value })}
+                          placeholder="Min °C"
+                        />
+                        <input
+                          type="number"
+                          className="w-input w-num"
+                          style={{ minHeight: 36, fontSize: 13, width: 82, background: '#fff', padding: '0 8px' }}
+                          value={step.maxTemp ?? ''}
+                          onChange={(e) => updateStep(step.id, { maxTemp: e.target.value })}
+                          placeholder="Max °C"
+                        />
+                      </>
+                    )}
+                  </div>
+
+                  <label
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      marginTop: 8,
+                      fontSize: 13,
+                      fontWeight: 700,
+                      color: 'var(--w-muted)',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={step.requirePhoto}
+                      onChange={(e) => updateStep(step.id, { requirePhoto: e.target.checked })}
+                    />
+                    <Camera size={13} />
+                    <span>{stepType === 'cash' ? 'Require cash tray photo' : 'Require photo proof'}</span>
+                  </label>
+                </div>
+                {sop.steps.length > 1 && (
+                  <button
+                    type="button"
+                    className="w-btn w-btn-danger w-btn-sm"
+                    style={{ minHeight: 42 }}
+                    onClick={() => removeStep(step.id)}
+                    aria-label="Remove step"
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                )}
               </div>
-              {sop.steps.length > 1 && (
-                <button
-                  type="button"
-                  className="w-btn w-btn-danger w-btn-sm"
-                  style={{ minHeight: 46 }}
-                  onClick={() => removeStep(step.id)}
-                  aria-label="Remove step"
-                >
-                  <Trash2 size={15} />
-                </button>
-              )}
-            </div>
-          ))}
+            );
+          })}
         </div>
 
         <button
@@ -755,14 +874,59 @@ function SopEditorModal({
           </div>
         )}
 
-        <div style={{ display: 'flex', gap: 10, marginTop: 20, justifyContent: 'flex-end' }}>
-          <button type="button" className="w-btn w-btn-subtle" onClick={onCancel} disabled={saving}>
-            Cancel
-          </button>
-          <button type="button" className="w-btn w-btn-primary" onClick={() => onSave(sop)} disabled={saving}>
-            <Check size={16} />
-            <span>{saving ? 'Saving...' : 'Save SOP'}</span>
-          </button>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: sop.id ? 'space-between' : 'flex-end',
+            flexWrap: 'wrap',
+            gap: 10,
+            marginTop: 22,
+            paddingTop: sop.id ? 14 : 0,
+            borderTop: sop.id ? '1px solid rgba(15, 28, 24, 0.08)' : 'none',
+          }}
+        >
+          {sop.id &&
+            (confirmDelete ? (
+              <div className="m-confirm-bar">
+                <button
+                  type="button"
+                  className="w-btn w-btn-danger w-btn-sm"
+                  disabled={saving}
+                  onClick={() => onDelete(sop.id)}
+                >
+                  Confirm delete
+                </button>
+                <button
+                  type="button"
+                  className="w-btn w-btn-subtle w-btn-sm"
+                  disabled={saving}
+                  onClick={() => setConfirmDelete(false)}
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="w-btn w-btn-danger w-btn-sm"
+                disabled={saving}
+                onClick={() => setConfirmDelete(true)}
+              >
+                <Trash2 size={15} />
+                <span>Delete SOP</span>
+              </button>
+            ))}
+
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" className="w-btn w-btn-subtle w-btn-sm" onClick={onCancel} disabled={saving}>
+              Cancel
+            </button>
+            <button type="button" className="w-btn w-btn-primary w-btn-sm" onClick={() => onSave(sop)} disabled={saving}>
+              <Check size={15} />
+              <span>{saving ? 'Saving...' : 'Save SOP'}</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>
