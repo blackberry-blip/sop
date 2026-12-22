@@ -11,7 +11,9 @@ import {
   getKnownDepartments,
 } from '../lib/departments.js';
 import { getEntityOutletId, saveEntityOutletFallback } from '../lib/outlets.js';
+import { todayKey } from '../lib/api.js';
 import InAppSelect from './InAppSelect.jsx';
+import StaffDetailsModal from './StaffDetailsModal.jsx';
 
 function getOriginFromEvent(e) {
   const rect = e?.currentTarget?.getBoundingClientRect?.();
@@ -22,15 +24,22 @@ function getOriginFromEvent(e) {
 export default function WorkersManager({
   workers,
   sops = [],
+  completions = [],
+  attendanceLogs = [],
   outlets = [],
   activeOutletId = 'all',
   onOpenAttendanceQr,
   onChange,
 }) {
   const [selectedDept, setSelectedDept] = useState('All');
+  const [deptTick, setDeptTick] = useState(0);
   const [showAdd, setShowAdd] = useState(false);
   const [addOrigin, setAddOrigin] = useState(null);
   const [addClosing, setAddClosing] = useState(false);
+
+  const [viewingWorker, setViewingWorker] = useState(null);
+  const [viewOrigin, setViewOrigin] = useState(null);
+  const [viewClosing, setViewClosing] = useState(false);
 
   const [editingWorker, setEditingWorker] = useState(null);
   const [editOrigin, setEditOrigin] = useState(null);
@@ -48,20 +57,45 @@ export default function WorkersManager({
   const [error, setError] = useState('');
 
   const addTimerRef = useRef(null);
+  const viewTimerRef = useRef(null);
   const editTimerRef = useRef(null);
 
   useEffect(() => {
     return () => {
       if (addTimerRef.current) window.clearTimeout(addTimerRef.current);
+      if (viewTimerRef.current) window.clearTimeout(viewTimerRef.current);
       if (editTimerRef.current) window.clearTimeout(editTimerRef.current);
     };
   }, []);
+
+  const todayStr = todayKey();
+  const checkedInTodayMap = useMemo(() => {
+    const map = new Map();
+    attendanceLogs.forEach((l) => {
+      if (l.day_key === todayStr && l.worker_id && !map.has(l.worker_id)) {
+        map.set(l.worker_id, l);
+      }
+    });
+    return map;
+  }, [attendanceLogs, todayStr]);
+
+  const checkedInTodayCount = useMemo(
+    () => workers.filter((w) => checkedInTodayMap.has(w.id)).length,
+    [workers, checkedInTodayMap]
+  );
 
   const knownDepartments = useMemo(() => {
     const set = new Set([...DEFAULT_DEPARTMENTS, ...getKnownDepartments(sops)]);
     workers.forEach((w) => set.add(getWorkerDepartment(w)));
     return Array.from(set);
-  }, [workers, sops]);
+  }, [workers, sops, deptTick]);
+
+  const handleAddCustomDept = (deptName) => {
+    const clean = String(deptName || '').trim();
+    if (!clean) return;
+    addCustomDepartment(clean);
+    setDeptTick((t) => t + 1);
+  };
 
   const activeDepartments = useMemo(() => {
     const set = new Set();
@@ -111,10 +145,27 @@ export default function WorkersManager({
     }, 220);
   };
 
+  const openView = (worker, e) => {
+    if (viewTimerRef.current) window.clearTimeout(viewTimerRef.current);
+    setViewOrigin(getOriginFromEvent(e));
+    setViewClosing(false);
+    setViewingWorker(worker);
+  };
+
+  const closeView = () => {
+    if (viewTimerRef.current) window.clearTimeout(viewTimerRef.current);
+    setViewClosing(true);
+    viewTimerRef.current = window.setTimeout(() => {
+      setViewingWorker(null);
+      setViewClosing(false);
+      viewTimerRef.current = null;
+    }, 220);
+  };
+
   const openEdit = (worker, e) => {
     if (editTimerRef.current) window.clearTimeout(editTimerRef.current);
     setError('');
-    setEditOrigin(getOriginFromEvent(e));
+    setEditOrigin(e ? getOriginFromEvent(e) : viewOrigin);
     setEditClosing(false);
     setEditingWorker({
       id: worker.id,
@@ -163,6 +214,7 @@ export default function WorkersManager({
     }
     const newId = createRes?.workerId || createRes?.data?.workerId;
     if (newId && form.department) {
+      addCustomDepartment(form.department);
       saveWorkerDepartmentFallback(newId, form.department);
     }
     if (newId && form.outletId) {
@@ -224,8 +276,8 @@ export default function WorkersManager({
             Team
           </h1>
           <div className="m-meta-line w-num">
-            {workers.length} {workers.length === 1 ? 'staff member' : 'staff members'} across{' '}
-            {activeDepartments.length || 1} {activeDepartments.length === 1 ? 'department' : 'departments'}
+            {workers.length} {workers.length === 1 ? 'staff member' : 'staff members'}
+            {workers.length > 0 ? ` · ${checkedInTodayCount}/${workers.length} checked in today` : ''}
           </div>
         </div>
         <div className="m-toolbar-actions">
@@ -285,63 +337,87 @@ export default function WorkersManager({
               </span>
             </div>
             <div className="w-task-list">
-              {members.map((w) => (
-                <div
-                  key={w.id}
-                  className="w-card"
-                  role="button"
-                  tabIndex={0}
-                  style={{ display: 'flex', alignItems: 'center', gap: 14, cursor: 'pointer' }}
-                  onClick={(e) => openEdit(w, e)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      openEdit(w, e);
-                    }
-                  }}
-                >
+              {members.map((w) => {
+                const todayLog = checkedInTodayMap.get(w.id);
+                return (
                   <div
-                    style={{
-                      width: 46,
-                      height: 46,
-                      borderRadius: 999,
-                      background: 'var(--w-tab-soft)',
-                      color: 'var(--w-tab-accent)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontSize: 19,
-                      fontWeight: 900,
-                      flexShrink: 0,
+                    key={w.id}
+                    className="w-card"
+                    role="button"
+                    tabIndex={0}
+                    style={{ display: 'flex', alignItems: 'center', gap: 14, cursor: 'pointer' }}
+                    onClick={(e) => openView(w, e)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        openView(w, e);
+                      }
                     }}
                   >
-                    {w.full_name?.[0] || 'E'}
-                  </div>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 16.5, fontWeight: 900, color: 'var(--w-ink)' }}>
-                      {w.full_name}
+                    <div className="m-avatar-wrap">
+                      <div className="m-avatar-circle">
+                        {w.full_name?.[0] || 'E'}
+                      </div>
+                      {todayLog && (
+                        <span
+                          className="m-avatar-tick"
+                          title={`Checked in today at ${new Date(todayLog.checked_in_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`}
+                          aria-label="Checked in today"
+                        >
+                          <Check size={11} strokeWidth={3.5} />
+                        </span>
+                      )}
                     </div>
-                    <div className="m-meta-line w-num">
-                      {w.worker_role || 'Staff'} · {w.phone}
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: 16.5, fontWeight: 900, color: 'var(--w-ink)' }}>
+                        {w.full_name}
+                      </div>
+                      <div className="m-meta-line w-num">
+                        {w.worker_role || 'Staff'} · {w.phone}
+                      </div>
                     </div>
+                    <button
+                      type="button"
+                      className="w-btn w-btn-subtle w-btn-sm"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openEdit(w, e);
+                      }}
+                      aria-label={`Edit ${w.full_name}`}
+                    >
+                      <Edit3 size={14} />
+                      <span>Edit</span>
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    className="w-btn w-btn-subtle w-btn-sm"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      openEdit(w, e);
-                    }}
-                    aria-label={`Edit ${w.full_name}`}
-                  >
-                    <Edit3 size={14} />
-                    <span>Edit</span>
-                  </button>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         ))
+      )}
+
+      {/* Staff Details, Attendance & Work Rating Modal */}
+      {viewingWorker && (
+        <StaffDetailsModal
+          worker={viewingWorker}
+          sops={sops}
+          completions={completions}
+          attendanceLogs={attendanceLogs}
+          outletName={
+            outlets.length > 1
+              ? outlets.find((o) => o.id === getEntityOutletId('worker', viewingWorker, outlets[0]?.id || ''))?.name || ''
+              : ''
+          }
+          origin={viewOrigin}
+          closing={viewClosing}
+          onEdit={() => {
+            const target = viewingWorker;
+            setViewingWorker(null);
+            setViewClosing(false);
+            openEdit(target, null);
+          }}
+          onClose={closeView}
+        />
       )}
 
       {/* Add Staff Modal */}
@@ -350,6 +426,7 @@ export default function WorkersManager({
           form={form}
           setForm={setForm}
           departments={knownDepartments}
+          onAddCustomDept={handleAddCustomDept}
           outlets={outlets}
           origin={addOrigin}
           closing={addClosing}
@@ -366,6 +443,7 @@ export default function WorkersManager({
           worker={editingWorker}
           setWorker={setEditingWorker}
           departments={knownDepartments}
+          onAddCustomDept={handleAddCustomDept}
           outlets={outlets}
           origin={editOrigin}
           closing={editClosing}
@@ -380,7 +458,8 @@ export default function WorkersManager({
   );
 }
 
-function AddStaffModal({ form, setForm, departments, outlets = [], origin, closing, busy, error, onSubmit, onClose }) {
+function AddStaffModal({ form, setForm, departments, onAddCustomDept, outlets = [], origin, closing, busy, error, onSubmit, onClose }) {
+  const deptOptions = Array.from(new Set([...departments, form.department].filter(Boolean)));
   const vw = typeof window !== 'undefined' ? window.innerWidth : 400;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
   const sheetStyle = {
@@ -454,8 +533,12 @@ function AddStaffModal({ form, setForm, departments, outlets = [], origin, closi
               id="add-dept"
               ariaLabel="Department"
               value={form.department}
-              options={departments}
+              options={deptOptions}
               onChange={(dept) => setForm({ ...form, department: dept })}
+              allowCustom
+              customLabel="Add your own"
+              customPlaceholder="Department name"
+              onAddCustom={onAddCustomDept}
             />
           </div>
           <div>
@@ -513,6 +596,7 @@ function EditStaffModal({
   worker,
   setWorker,
   departments,
+  onAddCustomDept,
   outlets = [],
   origin,
   closing,
@@ -587,6 +671,10 @@ function EditStaffModal({
               value={worker.department}
               options={deptOptions}
               onChange={(dept) => setWorker({ ...worker, department: dept })}
+              allowCustom
+              customLabel="Add your own"
+              customPlaceholder="Department name"
+              onAddCustom={onAddCustomDept}
             />
           </div>
           <div>

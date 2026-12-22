@@ -19,7 +19,7 @@ export default function App() {
     );
   }
 
-  if (profile.role === 'manager') return <ManagerView />;
+  if (profile.role === 'owner' || profile.role === 'manager') return <ManagerView />;
   if (profile.role === 'worker') return <WorkerView />;
   return <div>Unknown role: {profile.role}</div>;
 }

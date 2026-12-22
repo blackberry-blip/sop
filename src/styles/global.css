@@ -1350,7 +1350,12 @@ body {
   color: #ffffff;
   border-color: #d97706;
 }
-.w-cal-day.today:not(.present):not(.leave) {
+.w-cal-day.absent {
+  background: #fee2e2;
+  color: #b91c1c;
+  border-color: #fca5a5;
+}
+.w-cal-day.today:not(.present):not(.leave):not(.absent) {
   border-color: #147a37;
   color: #147a37;
 }
@@ -1388,6 +1393,10 @@ body {
 }
 .w-legend-dot.leave {
   background: #f59e0b;
+}
+.w-legend-dot.absent {
+  background: #fca5a5;
+  border: 1px solid #ef4444;
 }
 .w-legend-dot.today {
   background: #ffffff;
@@ -1773,6 +1782,218 @@ body {
   background: var(--w-tab-soft);
   color: var(--w-tab-accent);
   font-weight: 900;
+}
+.w-select-custom-wrap {
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(76, 67, 214, 0.14);
+}
+.w-select-add-btn {
+  color: var(--w-tab-accent);
+  font-weight: 800;
+}
+.w-select-add-btn:hover {
+  background: var(--w-tab-soft);
+}
+.w-select-custom-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px;
+}
+.w-select-custom-input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1.5px solid var(--w-tab-border);
+  background: rgba(229, 227, 252, 0.35);
+  color: var(--w-ink);
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+.w-select-custom-input:focus {
+  outline: none;
+  background: #ffffff;
+  border-color: var(--w-tab-accent);
+}
+.w-select-custom-save {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 0;
+  background: var(--w-tab-accent);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.w-select-custom-save:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Staff avatar + today's check-in green tick badge */
+.m-avatar-wrap {
+  position: relative;
+  width: 46px;
+  height: 46px;
+  flex-shrink: 0;
+}
+.m-avatar-wrap.m-avatar-lg {
+  width: 56px;
+  height: 56px;
+}
+.m-avatar-circle {
+  width: 46px;
+  height: 46px;
+  border-radius: 999px;
+  background: var(--w-tab-soft);
+  color: var(--w-tab-accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 19px;
+  font-weight: 900;
+}
+.m-avatar-circle.m-avatar-lg {
+  width: 56px;
+  height: 56px;
+  font-size: 23px;
+}
+.m-avatar-tick {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 19px;
+  height: 19px;
+  border-radius: 999px;
+  background: #16a34a;
+  color: #ffffff;
+  border: 2px solid #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(22, 163, 74, 0.35);
+}
+.m-avatar-tick.is-lg {
+  width: 22px;
+  height: 22px;
+}
+
+/* Staff details modal visual summary */
+.m-staff-phone {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 3px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--w-muted);
+}
+.m-today-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 13px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 800;
+  margin-bottom: 14px;
+}
+.m-today-status.is-in {
+  background: #ecfdf5;
+  color: #065f46;
+  border: 1px solid #a7f3d0;
+}
+.m-today-status.is-out {
+  background: rgba(229, 227, 252, 0.5);
+  color: var(--w-muted);
+  border: 1px solid var(--w-tab-border);
+}
+.m-staff-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.m-staff-stat {
+  border-radius: 16px;
+  padding: 12px 10px;
+  text-align: center;
+}
+.m-staff-stat.is-present {
+  background: #ecfdf5;
+  color: #065f46;
+}
+.m-staff-stat.is-absent {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+.m-staff-stat-head {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 800;
+  opacity: 0.9;
+}
+.m-staff-stat-val {
+  font-size: 24px;
+  font-weight: 900;
+  line-height: 1.15;
+  margin-top: 4px;
+}
+.m-staff-stat-sub {
+  font-size: 11.5px;
+  font-weight: 700;
+  opacity: 0.8;
+  margin-top: 1px;
+}
+.m-att-bar-wrap {
+  margin-bottom: 14px;
+}
+.m-att-bar-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--w-muted);
+  margin-bottom: 6px;
+}
+.m-att-bar {
+  height: 10px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(229, 227, 252, 0.7);
+  display: flex;
+}
+.m-att-seg {
+  height: 100%;
+  transition: width 0.25s ease;
+}
+.m-att-seg.is-present {
+  background: #16a34a;
+}
+.m-att-seg.is-leave {
+  background: #f59e0b;
+}
+.m-att-seg.is-absent {
+  background: #ef4444;
+}
+.m-att-seg.is-empty {
+  background: rgba(76, 67, 214, 0.14);
+}
+.m-att-leave-note {
+  margin-top: 5px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #b45309;
 }
 
 /* Minimal QR Camera Check-In Modal */

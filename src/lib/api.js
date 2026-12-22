@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { supabase, phoneToEmail } from './supabase';
+import { isDynamicStepReady } from './sopEngine.js';
 
 // ============================================================================
 // Day key helpers
@@ -28,10 +29,12 @@ export const computeProgress = (sop, completion) => {
 export const isFullyComplete = (sop, completion) => {
   const steps = sop.steps || [];
   const stepsDone = completion?.step_completions || {};
-  return steps.every(s => {
+  return steps.every((s) => {
+    // Optional steps never block submitting the task
+    if (s.isRequired === false) return true;
     const cs = stepsDone[s.id];
     if (!cs?.done) return false;
-    if (s.requirePhoto && !cs.photo_url) return false;
+    if (!isDynamicStepReady(s, cs)) return false;
     return true;
   });
 };
@@ -72,8 +75,8 @@ const createWorkerClientSide = async ({ name, phone, password, workerRole }) => 
   if (profileErr || !profile) {
     return { error: new Error('Caller profile not found') };
   }
-  if (profile.role !== 'manager') {
-    return { error: new Error('Only managers can create workers') };
+  if (profile.role !== 'manager' && profile.role !== 'owner') {
+    return { error: new Error('Only managers or owners can create workers') };
   }
 
   const cleanPhone = String(phone).replace(/\D/g, '');

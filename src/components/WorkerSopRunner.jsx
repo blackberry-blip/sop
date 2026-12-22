@@ -1,8 +1,26 @@
 import { useState, useEffect, useRef } from 'react';
-import { Check, Camera, Image, X, ArrowLeft, AlertTriangle, Banknote, Package, Thermometer, Calendar } from 'lucide-react';
+import {
+  Check,
+  Camera,
+  Image,
+  X,
+  ArrowLeft,
+  AlertTriangle,
+  Banknote,
+  Package,
+  Thermometer,
+  Calendar,
+  Video,
+  FileText,
+  Paperclip,
+  Star,
+  ShieldCheck,
+  Clock,
+  ExternalLink,
+} from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
 import { supabase } from '../lib/supabase.js';
-import { dayKeyFor, computeProgress, isFullyComplete, uploadStepPhoto } from '../lib/api.js';
+import { dayKeyFor, computeProgress, isFullyComplete } from '../lib/api.js';
 import {
   getStepType,
   CASH_DENOMINATIONS,
@@ -13,7 +31,15 @@ import {
   evaluateExpiry,
   isStepDataReady,
 } from '../lib/stepLogs.js';
+import {
+  getStepValidationMessage,
+  isDynamicStepReady,
+  uploadEvidenceFile,
+  getSopMeta,
+} from '../lib/sopEngine.js';
 import { getCompletionReview, clearReviewOnResubmit, stripReviewMeta } from '../lib/reviews.js';
+import SignaturePad from './SignaturePad.jsx';
+import DynamicStepTimer from './DynamicStepTimer.jsx';
 
 export default function WorkerSopRunner({
   sop,
@@ -26,6 +52,7 @@ export default function WorkerSopRunner({
   const { profile } = useAuth();
   const [completion, setCompletion] = useState(initialCompletion || null);
   const [busy, setBusy] = useState(false);
+  const [uploadingStepId, setUploadingStepId] = useState(null);
   const [cameraStepId, setCameraStepId] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -33,6 +60,8 @@ export default function WorkerSopRunner({
   const saveChainRef = useRef(Promise.resolve());
   const cameraRefs = useRef({});
   const galleryRefs = useRef({});
+  const videoInputRefs = useRef({});
+  const fileInputRefs = useRef({});
   const videoRef = useRef(null);
   const streamRef = useRef(null);
 
@@ -191,22 +220,43 @@ export default function WorkerSopRunner({
       });
   };
 
-  const handlePhoto = async (stepId, file) => {
+  const handleEvidenceUpload = async (step, file, kind = 'photo') => {
+    if (!file || alreadyDone) return;
     setBusy(true);
+    setUploadingStepId(step.id);
     setErrorMsg('');
-    const { error, url, path } = await uploadStepPhoto({
+    const { error, url, path, fileName, mimeType } = await uploadEvidenceFile({
       workerId: profile.id,
       sopId: sop.id,
-      stepId,
+      stepId: step.id,
       file,
+      kind,
     });
     setBusy(false);
+    setUploadingStepId(null);
     if (error) {
-      setErrorMsg(error.message);
+      setErrorMsg(error.message || 'Upload failed.');
       return;
     }
-    // Automatically check off the step right after attaching required photo proof for fewer taps
-    updateStep(stepId, { photo_url: url, photo_path: path, done: true });
+
+    const cs = stepCs[step.id] || {};
+    let patch = {};
+    if (kind === 'photo') {
+      patch = { photo_url: url, photo_path: path };
+    } else if (kind === 'video') {
+      patch = { video_url: url, video_path: path, file_name: fileName || file.name, mime_type: mimeType || file.type };
+    } else {
+      patch = { file_url: url, file_path: path, file_name: fileName || file.name, mime_type: mimeType || file.type };
+    }
+
+    const merged = { ...cs, ...patch };
+    const ready = isDynamicStepReady(step, merged);
+    updateStep(step.id, { ...patch, done: ready });
+  };
+
+  const handlePhoto = async (stepId, file) => {
+    const step = steps.find((s) => s.id === stepId) || { id: stepId, stepType: 'photo', requirePhoto: true };
+    await handleEvidenceUpload(step, file, 'photo');
   };
 
   const finish = async () => {
@@ -216,15 +266,28 @@ export default function WorkerSopRunner({
     setErrorMsg('');
 
     const completedAt = new Date().toISOString();
+    const isAutoVerify = getSopMeta(sop).verification_mode === 'auto';
     clearReviewOnResubmit(current);
     const cleanSteps = stripReviewMeta(current.step_completions);
+    const finalSteps = isAutoVerify
+      ? {
+          ...cleanSteps,
+          _review: {
+            review_status: 'approved',
+            review_reason: 'Auto-verified on submission',
+            reviewed_at: completedAt,
+            reviewed_by: null,
+          },
+        }
+      : cleanSteps;
+
     const optimisticDone = {
       ...current,
-      step_completions: cleanSteps,
+      step_completions: finalSteps,
       completed_at: completedAt,
       updated_at: completedAt,
-      review_status: null,
-      review_reason: null,
+      review_status: isAutoVerify ? 'approved' : null,
+      review_reason: isAutoVerify ? 'Auto-verified on submission' : null,
     };
     completionRef.current = optimisticDone;
     setCompletion(optimisticDone);
@@ -233,16 +296,28 @@ export default function WorkerSopRunner({
     // Close smoothly right away while persisting in the background
     const pendingSave = saveChainRef.current.then(async () => {
       const remote = await ensureCompletionRemote();
-      const latestCleanSteps = stripReviewMeta(
+      const baseCleanSteps = stripReviewMeta(
         completionRef.current?.step_completions || remote.step_completions || {}
       );
+      const persistSteps = isAutoVerify
+        ? {
+            ...baseCleanSteps,
+            _review: {
+              review_status: 'approved',
+              review_reason: 'Auto-verified on submission',
+              reviewed_at: completedAt,
+              reviewed_by: null,
+            },
+          }
+        : baseCleanSteps;
+
       let { data, error } = await supabase
         .from('completions')
         .update({
-          step_completions: latestCleanSteps,
+          step_completions: persistSteps,
           completed_at: completedAt,
-          review_status: null,
-          review_reason: null,
+          review_status: isAutoVerify ? 'approved' : null,
+          review_reason: isAutoVerify ? 'Auto-verified on submission' : null,
         })
         .eq('id', remote.id)
         .select()
@@ -251,7 +326,7 @@ export default function WorkerSopRunner({
         const retry = await supabase
           .from('completions')
           .update({
-            step_completions: latestCleanSteps,
+            step_completions: persistSteps,
             completed_at: completedAt,
           })
           .eq('id', remote.id)
@@ -275,16 +350,8 @@ export default function WorkerSopRunner({
     if (alreadyDone) return;
     const cs = stepCs[step.id] || {};
     const stepType = getStepType(step);
-    if (!cs.done && stepType !== 'check' && !isStepDataReady(step, cs)) {
-      const label =
-        stepType === 'cash'
-          ? 'Enter bill or coin counts first.'
-          : stepType === 'inventory'
-          ? 'Enter both opening and closing counts first.'
-          : stepType === 'temperature'
-          ? 'Enter the temperature reading first.'
-          : 'Pick the expiry date first.';
-      setErrorMsg(label);
+    if (!cs.done && stepType !== 'check' && stepType !== 'approval' && !isDynamicStepReady(step, cs)) {
+      setErrorMsg(getStepValidationMessage(step, cs));
       return;
     }
     if (step.requirePhoto && !cs.photo_url && !cs.done) {
@@ -313,6 +380,19 @@ export default function WorkerSopRunner({
     const ready = isStepDataReady(step, merged);
     const autoDone = ready && (!step.requirePhoto || Boolean(merged.photo_url));
     updateStep(step.id, { ...patch, done: autoDone });
+  };
+
+  const toggleChoice = (step, opt) => {
+    if (alreadyDone) return;
+    const cs = stepCs[step.id] || {};
+    const existing = Array.isArray(cs.choices) ? cs.choices : cs.choice ? [cs.choice] : [];
+    let next;
+    if (step.allowMultiple) {
+      next = existing.includes(opt) ? existing.filter((x) => x !== opt) : [...existing, opt];
+    } else {
+      next = existing[0] === opt ? [] : [opt];
+    }
+    updateStructured(step, { choices: next, choice: next[0] || '' });
   };
 
   const popStyle = origin
@@ -461,7 +541,83 @@ export default function WorkerSopRunner({
                       {i + 1}.
                     </span>
                     {step.text}
+                    {step.isRequired === false && (
+                      <span
+                        style={{
+                          marginLeft: 6,
+                          fontSize: 11.5,
+                          fontWeight: 700,
+                          color: 'var(--w-muted)',
+                        }}
+                      >
+                        Optional
+                      </span>
+                    )}
                   </div>
+
+                  {(step.instructions || step.expectedOutcome || step.referenceUrl) && (
+                    <div
+                      style={{
+                        marginTop: 6,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 4,
+                        fontSize: 12.5,
+                        fontWeight: 600,
+                        color: 'var(--w-muted)',
+                        lineHeight: 1.4,
+                      }}
+                    >
+                      {step.instructions && <div>{step.instructions}</div>}
+                      {step.expectedOutcome && (
+                        <div style={{ color: 'var(--w-ink)', opacity: 0.78 }}>
+                          Expected: {step.expectedOutcome}
+                        </div>
+                      )}
+                      {step.referenceUrl &&
+                        (String(step.referenceType || '').startsWith('image/') ||
+                        /\.(png|jpe?g|webp|gif)(\?|$)/i.test(step.referenceUrl) ? (
+                          <a
+                            href={step.referenceUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            style={{ display: 'inline-block', marginTop: 2, width: 'fit-content' }}
+                          >
+                            <img
+                              src={step.referenceUrl}
+                              alt={step.referenceName || 'Reference'}
+                              style={{
+                                maxWidth: 160,
+                                maxHeight: 100,
+                                objectFit: 'cover',
+                                borderRadius: 10,
+                                border: '1px solid #e2e8f0',
+                                display: 'block',
+                              }}
+                            />
+                          </a>
+                        ) : (
+                          <a
+                            href={step.referenceUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 5,
+                              color: 'var(--w-tab-accent)',
+                              fontWeight: 800,
+                              textDecoration: 'none',
+                              width: 'fit-content',
+                            }}
+                          >
+                            <Paperclip size={13} />
+                            <span>{step.referenceName || 'View reference'}</span>
+                            <ExternalLink size={12} />
+                          </a>
+                        ))}
+                    </div>
+                  )}
 
                   {/* Cash Denomination Counter (no POS target required) */}
                   {stepType === 'cash' && (
@@ -616,7 +772,428 @@ export default function WorkerSopRunner({
                     </div>
                   )}
 
-                  {step.requirePhoto && (
+                  {/* Yes / No */}
+                  {stepType === 'yes_no' && (
+                    <div style={{ marginTop: 10, padding: 12, borderRadius: 14, background: 'rgba(255,255,255,0.72)', border: '1px solid #e2e8f0' }}>
+                      <div className="m-grid-2">
+                        {[
+                          { val: 'yes', label: 'Yes', activeBg: '#ecfdf5', activeBorder: '#0f8a5f', activeColor: '#065f46' },
+                          { val: 'no', label: 'No', activeBg: '#fef2f2', activeBorder: '#dc2626', activeColor: '#991b1b' },
+                        ].map((opt) => {
+                          const selected = cs.answer === opt.val;
+                          return (
+                            <button
+                              key={opt.val}
+                              type="button"
+                              disabled={alreadyDone}
+                              className="w-btn w-btn-subtle w-btn-sm"
+                              style={{
+                                minHeight: 40,
+                                background: selected ? opt.activeBg : '#fff',
+                                borderColor: selected ? opt.activeBorder : '#e2e8f0',
+                                color: selected ? opt.activeColor : 'var(--w-ink)',
+                              }}
+                              onClick={() => updateStructured(step, { answer: opt.val })}
+                            >
+                              <span>{opt.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {(step.requireNoteOn === cs.answer || cs.note) && (
+                        <input
+                          disabled={alreadyDone}
+                          className="w-input"
+                          style={{ minHeight: 38, fontSize: 13.5, marginTop: 8, background: '#fff' }}
+                          value={cs.note ?? ''}
+                          onChange={(e) => updateStructured(step, { note: e.target.value })}
+                          placeholder={
+                            step.requireNoteOn === cs.answer
+                              ? `Add required note for "${cs.answer === 'yes' ? 'Yes' : 'No'}"`
+                              : 'Note (optional)'
+                          }
+                        />
+                      )}
+                    </div>
+                  )}
+
+                  {/* Text Response */}
+                  {stepType === 'text' && (
+                    <div style={{ marginTop: 10, padding: 12, borderRadius: 14, background: 'rgba(255,255,255,0.72)', border: '1px solid #e2e8f0' }}>
+                      {step.multiline !== false ? (
+                        <textarea
+                          rows={2}
+                          disabled={alreadyDone}
+                          className="w-input"
+                          style={{ padding: '10px 12px', fontSize: 14, background: '#fff', resize: 'vertical' }}
+                          value={cs.text_value ?? ''}
+                          onChange={(e) => updateStructured(step, { text_value: e.target.value })}
+                          placeholder="Write your response..."
+                        />
+                      ) : (
+                        <input
+                          disabled={alreadyDone}
+                          className="w-input"
+                          style={{ minHeight: 40, fontSize: 14, background: '#fff' }}
+                          value={cs.text_value ?? ''}
+                          onChange={(e) => updateStructured(step, { text_value: e.target.value })}
+                          placeholder="Write your response..."
+                        />
+                      )}
+                      {step.minLength > 0 && (
+                        <div className="w-num" style={{ marginTop: 5, fontSize: 12, fontWeight: 700, color: 'var(--w-muted)' }}>
+                          {(cs.text_value || '').trim().length}/{step.minLength} chars min
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Number Input */}
+                  {stepType === 'number' && (() => {
+                    const hasNum = cs.number_value !== '' && cs.number_value !== undefined && cs.number_value !== null;
+                    const num = Number(cs.number_value);
+                    const outLow = hasNum && step.minVal !== undefined && num < Number(step.minVal);
+                    const outHigh = hasNum && step.maxVal !== undefined && num > Number(step.maxVal);
+                    const outOfRange = outLow || outHigh;
+                    return (
+                      <div style={{ marginTop: 10, padding: 12, borderRadius: 14, background: 'rgba(255,255,255,0.72)', border: '1px solid #e2e8f0' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+                          <span style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--w-muted)' }}>
+                            Enter value{step.unit ? ` (${step.unit})` : ''}
+                            {(step.minVal !== undefined || step.maxVal !== undefined) && (
+                              <span className="w-num"> · Range {step.minVal ?? '—'}–{step.maxVal ?? '—'}</span>
+                            )}
+                          </span>
+                          {hasNum && outOfRange && (
+                            <span style={{ fontSize: 12, fontWeight: 900, color: '#b91c1c' }}>Out of range</span>
+                          )}
+                        </div>
+                        <input
+                          type="number"
+                          step="any"
+                          inputMode="decimal"
+                          disabled={alreadyDone}
+                          className="w-input w-num"
+                          style={{ minHeight: 40, fontSize: 15, background: '#fff' }}
+                          value={cs.number_value ?? ''}
+                          onChange={(e) => updateStructured(step, { number_value: e.target.value })}
+                          placeholder="0"
+                        />
+                      </div>
+                    );
+                  })()}
+
+                  {/* Multiple Choice */}
+                  {stepType === 'multi_choice' && (() => {
+                    const options = Array.isArray(step.options) ? step.options : [];
+                    const selected = Array.isArray(cs.choices) ? cs.choices : cs.choice ? [cs.choice] : [];
+                    return (
+                      <div style={{ marginTop: 10, padding: 12, borderRadius: 14, background: 'rgba(255,255,255,0.72)', border: '1px solid #e2e8f0' }}>
+                        {options.length === 0 ? (
+                          <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--w-muted)' }}>
+                            No options configured for this step.
+                          </div>
+                        ) : (
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                            {options.map((opt) => {
+                              const active = selected.includes(opt);
+                              return (
+                                <button
+                                  key={opt}
+                                  type="button"
+                                  disabled={alreadyDone}
+                                  className="w-btn w-btn-subtle w-btn-sm"
+                                  style={{
+                                    minHeight: 38,
+                                    padding: '0 12px',
+                                    background: active ? '#e5e3fc' : '#fff',
+                                    borderColor: active ? '#4c43d6' : '#e2e8f0',
+                                    color: active ? '#4c43d6' : 'var(--w-ink)',
+                                  }}
+                                  onClick={() => toggleChoice(step, opt)}
+                                >
+                                  {active && <Check size={14} strokeWidth={2.8} />}
+                                  <span>{opt}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                        {step.allowMultiple && (
+                          <div style={{ marginTop: 6, fontSize: 11.5, fontWeight: 700, color: 'var(--w-muted)' }}>
+                            Select all that apply
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
+                  {/* Video Upload */}
+                  {stepType === 'video' && (
+                    <div style={{ marginTop: 10, padding: 12, borderRadius: 14, background: 'rgba(255,255,255,0.72)', border: '1px solid #e2e8f0' }}>
+                      {cs.video_url ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                          <video
+                            src={cs.video_url}
+                            controls
+                            playsInline
+                            style={{ width: '100%', maxHeight: 220, borderRadius: 12, background: '#000' }}
+                          />
+                          {!alreadyDone && (
+                            <button
+                              type="button"
+                              className="w-btn w-btn-subtle w-btn-sm"
+                              onClick={() => videoInputRefs.current[step.id]?.click()}
+                              disabled={busy}
+                            >
+                              <Video size={14} />
+                              <span>{uploadingStepId === step.id ? 'Uploading...' : 'Replace video'}</span>
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          className="w-btn w-btn-primary w-btn-sm w-btn-full"
+                          onClick={() => videoInputRefs.current[step.id]?.click()}
+                          disabled={busy}
+                        >
+                          <Video size={15} />
+                          <span>{uploadingStepId === step.id ? 'Uploading...' : 'Record or upload video'}</span>
+                        </button>
+                      )}
+                      <input
+                        ref={(el) => {
+                          videoInputRefs.current[step.id] = el;
+                        }}
+                        type="file"
+                        accept="video/*"
+                        style={{ display: 'none' }}
+                        onChange={(e) => {
+                          if (e.target.files?.[0]) handleEvidenceUpload(step, e.target.files[0], 'video');
+                          e.target.value = '';
+                        }}
+                      />
+                    </div>
+                  )}
+
+                  {/* File / Document Upload */}
+                  {stepType === 'file' && (
+                    <div style={{ marginTop: 10, padding: 12, borderRadius: 14, background: 'rgba(255,255,255,0.72)', border: '1px solid #e2e8f0' }}>
+                      {cs.file_url ? (
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                          <a
+                            href={cs.file_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 6,
+                              fontSize: 13.5,
+                              fontWeight: 800,
+                              color: '#4c43d6',
+                              textDecoration: 'none',
+                              minWidth: 0,
+                            }}
+                          >
+                            <FileText size={16} style={{ flexShrink: 0 }} />
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 190 }}>
+                              {cs.file_name || 'Attached document'}
+                            </span>
+                          </a>
+                          {!alreadyDone && (
+                            <button
+                              type="button"
+                              className="w-btn w-btn-subtle w-btn-sm"
+                              style={{ minHeight: 34, padding: '0 10px' }}
+                              onClick={() => fileInputRefs.current[step.id]?.click()}
+                              disabled={busy}
+                            >
+                              Replace
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          className="w-btn w-btn-primary w-btn-sm w-btn-full"
+                          onClick={() => fileInputRefs.current[step.id]?.click()}
+                          disabled={busy}
+                        >
+                          <Paperclip size={15} />
+                          <span>{uploadingStepId === step.id ? 'Uploading...' : 'Attach file or document'}</span>
+                        </button>
+                      )}
+                      <input
+                        ref={(el) => {
+                          fileInputRefs.current[step.id] = el;
+                        }}
+                        type="file"
+                        accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,image/*"
+                        style={{ display: 'none' }}
+                        onChange={(e) => {
+                          if (e.target.files?.[0]) handleEvidenceUpload(step, e.target.files[0], 'file');
+                          e.target.value = '';
+                        }}
+                      />
+                    </div>
+                  )}
+
+                  {/* Signature / Acknowledgement */}
+                  {stepType === 'signature' && (
+                    <div style={{ marginTop: 10, padding: 12, borderRadius: 14, background: 'rgba(255,255,255,0.72)', border: '1px solid #e2e8f0' }}>
+                      <SignaturePad
+                        value={cs.signature_data || ''}
+                        disabled={alreadyDone}
+                        onChange={(dataUrl) => updateStructured(step, { signature_data: dataUrl })}
+                      />
+                      <input
+                        disabled={alreadyDone}
+                        className="w-input"
+                        style={{ minHeight: 38, fontSize: 13.5, marginTop: 8, background: '#fff' }}
+                        value={cs.signed_name ?? ''}
+                        onChange={(e) => updateStructured(step, { signed_name: e.target.value })}
+                        placeholder="Or type full name to acknowledge"
+                      />
+                    </div>
+                  )}
+
+                  {/* Timer Task */}
+                  {stepType === 'timer' && (
+                    <div style={{ marginTop: 10, padding: 12, borderRadius: 14, background: 'rgba(255,255,255,0.72)', border: '1px solid #e2e8f0' }}>
+                      <DynamicStepTimer
+                        durationSec={step.durationSec || 60}
+                        elapsedSec={cs.elapsed_sec || 0}
+                        timerDone={Boolean(cs.timer_done)}
+                        disabled={alreadyDone}
+                        onProgress={(sec) => updateStructured(step, { elapsed_sec: sec, timer_done: false })}
+                        onComplete={(sec) => updateStructured(step, { elapsed_sec: sec, timer_done: true })}
+                      />
+                    </div>
+                  )}
+
+                  {/* Manager Approval Step */}
+                  {stepType === 'approval' && (
+                    <div style={{ marginTop: 10, padding: 12, borderRadius: 14, background: 'rgba(255,255,255,0.72)', border: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          fontSize: 13,
+                          fontWeight: 800,
+                          color: cs.approval_status === 'approved' ? '#065f46' : cs.approval_requested ? '#4c43d6' : 'var(--w-muted)',
+                        }}
+                      >
+                        <ShieldCheck size={16} />
+                        <span>
+                          {cs.approval_status === 'approved'
+                            ? 'Approved by manager'
+                            : cs.approval_requested
+                            ? 'Awaiting manager approval'
+                            : 'Needs manager sign-off'}
+                        </span>
+                      </span>
+                      {!alreadyDone && cs.approval_status !== 'approved' && (
+                        <button
+                          type="button"
+                          className={`w-btn w-btn-sm ${cs.approval_requested ? 'w-btn-subtle' : 'w-btn-primary'}`}
+                          style={{ minHeight: 34, padding: '0 12px' }}
+                          onClick={() =>
+                            updateStep(step.id, {
+                              approval_requested: true,
+                              approval_status: 'pending',
+                              done: !step.requirePhoto || Boolean(cs.photo_url),
+                            })
+                          }
+                        >
+                          {cs.approval_requested ? 'Requested' : 'Request approval'}
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Date & Time Input */}
+                  {stepType === 'datetime' && (
+                    <div style={{ marginTop: 10, padding: 12, borderRadius: 14, background: 'rgba(255,255,255,0.72)', border: '1px solid #e2e8f0' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12.5, fontWeight: 800, color: 'var(--w-muted)', marginBottom: 6 }}>
+                        <Clock size={14} /> Select date & time
+                      </div>
+                      <input
+                        type="datetime-local"
+                        disabled={alreadyDone}
+                        className="w-input w-num"
+                        style={{ minHeight: 40, fontSize: 14, background: '#fff' }}
+                        value={cs.datetime_value ?? ''}
+                        onChange={(e) => updateStructured(step, { datetime_value: e.target.value })}
+                      />
+                    </div>
+                  )}
+
+                  {/* Rating / Quality Score */}
+                  {stepType === 'rating' && (() => {
+                    const scale = Number(step.ratingScale) === 10 ? 10 : 5;
+                    const currentRating = Number(cs.rating_value || 0);
+                    const needsNote =
+                      currentRating > 0 &&
+                      step.requireNoteBelow !== undefined &&
+                      currentRating <= Number(step.requireNoteBelow);
+                    return (
+                      <div style={{ marginTop: 10, padding: 12, borderRadius: 14, background: 'rgba(255,255,255,0.72)', border: '1px solid #e2e8f0' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12.5, fontWeight: 800, color: 'var(--w-muted)' }}>
+                            <Star size={14} /> Rating (1–{scale})
+                          </span>
+                          {currentRating > 0 && (
+                            <span className="w-num" style={{ fontSize: 13.5, fontWeight: 900, color: '#4c43d6' }}>
+                              {currentRating}/{scale}
+                            </span>
+                          )}
+                        </div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                          {Array.from({ length: scale }, (_, idx) => idx + 1).map((n) => {
+                            const active = currentRating === n;
+                            return (
+                              <button
+                                key={n}
+                                type="button"
+                                disabled={alreadyDone}
+                                className="w-btn w-btn-subtle w-btn-sm w-num"
+                                style={{
+                                  minWidth: 36,
+                                  minHeight: 36,
+                                  padding: '0 8px',
+                                  background: active ? '#e5e3fc' : '#fff',
+                                  borderColor: active ? '#4c43d6' : '#e2e8f0',
+                                  color: active ? '#4c43d6' : 'var(--w-ink)',
+                                }}
+                                onClick={() => updateStructured(step, { rating_value: n })}
+                              >
+                                {n}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        {(needsNote || cs.note) && (
+                          <input
+                            disabled={alreadyDone}
+                            className="w-input"
+                            style={{ minHeight: 38, fontSize: 13.5, marginTop: 8, background: '#fff' }}
+                            value={cs.note ?? ''}
+                            onChange={(e) => updateStructured(step, { note: e.target.value })}
+                            placeholder={
+                              needsNote
+                                ? `Add required comment for rating ${currentRating}`
+                                : 'Comment (optional)'
+                            }
+                          />
+                        )}
+                      </div>
+                    );
+                  })()}
+
+                  {(step.requirePhoto || stepType === 'photo') && (
                     <div style={{ marginTop: 10 }}>
                       {cs.photo_url ? (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

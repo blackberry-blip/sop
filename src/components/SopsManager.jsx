@@ -1,5 +1,20 @@
 import { useState, useMemo, useRef, useEffect } from 'react';
-import { Plus, Trash2, X, Camera, Clock, Activity, Check, Edit3 } from 'lucide-react';
+import {
+  Plus,
+  Trash2,
+  X,
+  Camera,
+  Clock,
+  Activity,
+  Check,
+  Edit3,
+  ArrowUp,
+  ArrowDown,
+  Copy,
+  Paperclip,
+  ChevronDown,
+  ChevronUp,
+} from 'lucide-react';
 import { supabase } from '../lib/supabase.js';
 import { uid } from '../lib/api.js';
 import {
@@ -19,7 +34,22 @@ import {
   addCustomDepartment,
 } from '../lib/departments.js';
 import { STEP_TYPES, getStepType } from '../lib/stepLogs.js';
+import {
+  DYNAMIC_STEP_TYPES,
+  VERIFICATION_MODES,
+  SCHEDULE_TRIGGERS,
+  PRIORITY_LEVELS,
+  normalizeSopStep,
+  getSopMeta,
+  saveSopMetaFallback,
+  deleteSopMetaFallback,
+  recordSopVersionSnapshot,
+  isMissingDynamicSopColumnError,
+  uploadReferenceFile,
+  getScheduleTriggerLabel,
+} from '../lib/sopEngine.js';
 import { saveEntityOutletFallback, getEntityOutletId } from '../lib/outlets.js';
+import InAppSelect from './InAppSelect.jsx';
 
 function getOriginFromEvent(e) {
   const rect = e?.currentTarget?.getBoundingClientRect?.();
@@ -129,10 +159,14 @@ export default function SopsManager({
     outlet_id: activeOutletId !== 'all' ? activeOutletId : outlets[0]?.id || '',
     title: '',
     description: '',
+    category: '',
     department: selectedDept !== 'All' ? selectedDept : 'Kitchen',
     type: 'recurring',
+    schedule_trigger: 'daily',
+    verification_mode: 'manager_approval',
+    priority: 'normal',
     due_time: '',
-    steps: [{ id: uid(), text: '', requirePhoto: false, stepType: 'check' }],
+    steps: [{ id: uid(), text: '', requirePhoto: false, isRequired: true, stepType: 'check' }],
     assigned_to: [],
   });
 
@@ -186,29 +220,34 @@ export default function SopsManager({
     const cleanDept = normalizeDepartment(sop.department);
     addCustomDepartment(cleanDept);
 
+    const scheduleTrigger = sop.schedule_trigger || (sop.type === 'onetime' ? 'once' : 'daily');
+    const legacyType = scheduleTrigger === 'once' ? 'onetime' : 'recurring';
+    const dynamicMeta = {
+      category: sop.category?.trim() || '',
+      verification_mode: sop.verification_mode || 'manager_approval',
+      priority: sop.priority || 'normal',
+      schedule_trigger: scheduleTrigger,
+    };
+
+    const normalizedSteps = sop.steps.map(normalizeSopStep);
     const basePayload = {
       title: sop.title.trim(),
       description: sop.description?.trim() || '',
-      type: sop.type,
-      steps: sop.steps.map((s) => {
-        const stepType = getStepType(s);
-        const cleanStep = {
-          id: s.id,
-          text: s.text.trim(),
-          requirePhoto: Boolean(s.requirePhoto),
-          stepType,
-        };
-        if (stepType === 'inventory' && s.unit?.trim()) cleanStep.unit = s.unit.trim();
-        if (stepType === 'temperature') {
-          if (s.minTemp !== '' && s.minTemp !== undefined && s.minTemp !== null) cleanStep.minTemp = Number(s.minTemp);
-          if (s.maxTemp !== '' && s.maxTemp !== undefined && s.maxTemp !== null) cleanStep.maxTemp = Number(s.maxTemp);
-        }
-        return cleanStep;
-      }),
+      type: legacyType,
+      steps: normalizedSteps,
     };
 
     const attemptWrite = async (isUpdate) => {
-      const fullPayload = { ...basePayload, due_time: cleanDue, department: cleanDept };
+      const extendedPayload = {
+        ...basePayload,
+        due_time: cleanDue,
+        department: cleanDept,
+        category: dynamicMeta.category || null,
+        verification_mode: dynamicMeta.verification_mode,
+        priority: dynamicMeta.priority,
+        schedule_trigger: dynamicMeta.schedule_trigger,
+      };
+      const standardPayload = { ...basePayload, due_time: cleanDue, department: cleanDept };
       const run = (payload) =>
         isUpdate
           ? supabase.from('sops').update(payload).eq('id', sop.id)
@@ -218,7 +257,10 @@ export default function SopsManager({
               .select()
               .single();
 
-      let res = await run(fullPayload);
+      let res = await run(extendedPayload);
+      if (res.error && isMissingDynamicSopColumnError(res.error)) {
+        res = await run(standardPayload);
+      }
       if (res.error && (isMissingDueTimeColumnError(res.error) || isMissingDepartmentColumnError(res.error))) {
         res = await run({ ...basePayload, due_time: cleanDue });
       }
@@ -234,6 +276,7 @@ export default function SopsManager({
     setSaving(true);
     setSaveError('');
     try {
+      let targetSopId = sop.id;
       if (sop.id) {
         const { error } = await attemptWrite(true);
         if (error) {
@@ -243,6 +286,7 @@ export default function SopsManager({
         }
         saveSopDueTimeFallback(sop.id, cleanDue);
         saveSopDepartmentFallback(sop.id, cleanDept);
+        saveSopMetaFallback(sop.id, dynamicMeta);
         saveEntityOutletFallback('sop', sop.id, sop.outlet_id || null);
 
         await supabase.from('sop_assignments').delete().eq('sop_id', sop.id);
@@ -259,8 +303,10 @@ export default function SopsManager({
           return;
         }
         if (data?.id) {
+          targetSopId = data.id;
           saveSopDueTimeFallback(data.id, cleanDue);
           saveSopDepartmentFallback(data.id, cleanDept);
+          saveSopMetaFallback(data.id, dynamicMeta);
           saveEntityOutletFallback('sop', data.id, sop.outlet_id || null);
           if (sop.assigned_to.length > 0) {
             await supabase
@@ -269,6 +315,16 @@ export default function SopsManager({
           }
         }
       }
+
+      if (targetSopId) {
+        const { data: userData } = await supabase.auth.getUser().catch(() => ({ data: {} }));
+        recordSopVersionSnapshot({
+          sop: { ...basePayload, ...dynamicMeta, id: targetSopId },
+          steps: normalizedSteps,
+          userId: userData?.user?.id || null,
+        });
+      }
+
       setSaving(false);
       closeEditor();
       onChange();
@@ -289,6 +345,7 @@ export default function SopsManager({
     }
     deleteSopDueTimeFallback(id);
     deleteSopDepartmentFallback(id);
+    deleteSopMetaFallback(id);
     saveEntityOutletFallback('sop', id, null);
     closeEditor();
     onChange();
@@ -422,28 +479,36 @@ export default function SopsManager({
                         type="button"
                         className="w-btn w-btn-subtle w-btn-sm"
                         style={{ flexShrink: 0 }}
-                        onClick={(e) =>
+                        onClick={(e) => {
+                          const meta = getSopMeta(sop);
                           openEditor(
                             {
                               ...sop,
+                              ...meta,
                               department: deptName,
                               due_time: due,
                               outlet_id: getEntityOutletId('sop', sop, outlets[0]?.id || ''),
-                              steps: sop.steps.map((s) => ({ ...s, stepType: getStepType(s) })),
+                              steps: sop.steps.map((s) => ({
+                                ...s,
+                                stepType: getStepType(s),
+                                isRequired: s.isRequired !== false,
+                                optionsText: Array.isArray(s.options) ? s.options.join(', ') : '',
+                              })),
                             },
                             e
-                          )
-                        }
+                          );
+                        }}
                       >
                         <Edit3 size={14} />
                         <span>Edit</span>
                       </button>
                     </div>
                     <div className="m-meta-line w-num" style={{ marginTop: 4 }}>
-                      {sop.type === 'recurring' ? 'Daily' : 'One-time'} · {sop.steps.length} steps
+                      {getScheduleTriggerLabel(getSopMeta(sop).schedule_trigger)} · {sop.steps.length} steps
                       {photoCount > 0 ? ` · ${photoCount} photo` : ''}
-                      {specialTypes.length > 0 ? ` · ${specialTypes.join(', ')}` : ''}
+                      {specialTypes.length > 0 ? ` · ${specialTypes.slice(0, 3).join(', ')}${specialTypes.length > 3 ? '…' : ''}` : ''}
                       {due ? ` · Due ${formatDueTime(due)}` : ''}
+                      {getSopMeta(sop).category ? ` · ${getSopMeta(sop).category}` : ''}
                     </div>
                     <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--w-ink)', marginTop: 3 }}>
                       {assignedNames.length === 0 ? (
@@ -468,6 +533,7 @@ export default function SopsManager({
           departments={knownDepartments}
           workers={workers}
           outlets={outlets}
+          restaurantId={restaurantId}
           onSave={save}
           onDelete={remove}
           onCancel={closeEditor}
@@ -499,6 +565,7 @@ function SopEditorModal({
   departments,
   workers,
   outlets = [],
+  restaurantId,
   onSave,
   onDelete,
   onCancel,
@@ -507,15 +574,35 @@ function SopEditorModal({
   saving,
   error,
 }) {
-  const [addingCustomDept, setAddingCustomDept] = useState(false);
-  const [customDept, setCustomDept] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [expandedSteps, setExpandedSteps] = useState({});
+  const [uploadingRefStepId, setUploadingRefStepId] = useState(null);
+  const [deptTick, setDeptTick] = useState(0);
 
   const update = (patch) => setSop({ ...sop, ...patch });
   const updateStep = (id, patch) =>
     setSop({ ...sop, steps: sop.steps.map((s) => (s.id === id ? { ...s, ...patch } : s)) });
   const addStep = () =>
-    setSop({ ...sop, steps: [...sop.steps, { id: uid(), text: '', requirePhoto: false, stepType: 'check' }] });
+    setSop({
+      ...sop,
+      steps: [...sop.steps, { id: uid(), text: '', requirePhoto: false, isRequired: true, stepType: 'check' }],
+    });
+  const duplicateStep = (index) => {
+    const src = sop.steps[index];
+    if (!src) return;
+    const copy = { ...src, id: uid() };
+    const next = [...sop.steps];
+    next.splice(index + 1, 0, copy);
+    setSop({ ...sop, steps: next });
+  };
+  const moveStep = (index, dir) => {
+    const target = index + dir;
+    if (target < 0 || target >= sop.steps.length) return;
+    const next = [...sop.steps];
+    const [moved] = next.splice(index, 1);
+    next.splice(target, 0, moved);
+    setSop({ ...sop, steps: next });
+  };
   const removeStep = (id) =>
     setSop({ ...sop, steps: sop.steps.filter((s) => s.id !== id) });
   const toggleAssign = (wid) => {
@@ -524,14 +611,27 @@ function SopEditorModal({
       assigned_to: has ? sop.assigned_to.filter((x) => x !== wid) : [...sop.assigned_to, wid],
     });
   };
-
-  const applyCustomDept = () => {
-    const clean = customDept.trim();
+  const toggleExpandStep = (id) => {
+    setExpandedSteps((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+  const handleAddCustomDept = (deptName) => {
+    const clean = String(deptName || '').trim();
     if (!clean) return;
     addCustomDepartment(clean);
-    update({ department: clean });
-    setCustomDept('');
-    setAddingCustomDept(false);
+    setDeptTick((t) => t + 1);
+  };
+  const handleRefUpload = async (stepId, file) => {
+    if (!file) return;
+    setUploadingRefStepId(stepId);
+    const { url, name, type } = await uploadReferenceFile({
+      restaurantId,
+      sopId: sop.id || 'draft',
+      file,
+    });
+    setUploadingRefStepId(null);
+    if (url) {
+      updateStep(stepId, { referenceUrl: url, referenceName: name, referenceType: type });
+    }
   };
 
   const vw = typeof window !== 'undefined' ? window.innerWidth : 400;
@@ -545,6 +645,8 @@ function SopEditorModal({
   const allDeptOptions = Array.from(
     new Set([...departments, sop.department].filter(Boolean))
   );
+  // keep deptTick referenced so newly added custom departments update list
+  void deptTick;
 
   return (
     <div
@@ -593,108 +695,106 @@ function SopEditorModal({
         <div className="m-grid-2">
           <div>
             <label className="w-label" htmlFor="sop-dept">Department</label>
-            {addingCustomDept ? (
-              <div style={{ display: 'flex', gap: 6 }}>
-                <input
-                  id="sop-dept"
-                  className="w-input"
-                  value={customDept}
-                  onChange={(e) => setCustomDept(e.target.value)}
-                  placeholder="e.g. Bakery"
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      applyCustomDept();
-                    }
-                  }}
-                />
-                <button type="button" className="w-btn w-btn-primary w-btn-sm" onClick={applyCustomDept}>
-                  Add
-                </button>
-              </div>
-            ) : (
-              <div style={{ display: 'flex', gap: 6 }}>
-                <select
-                  id="sop-dept"
-                  className="m-select"
-                  value={sop.department || 'General'}
-                  onChange={(e) => update({ department: e.target.value })}
-                >
-                  {allDeptOptions.map((d) => (
-                    <option key={d} value={d}>
-                      {d}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  className="w-btn w-btn-subtle w-btn-sm"
-                  style={{ minHeight: 48 }}
-                  onClick={() => setAddingCustomDept(true)}
-                  title="Add custom department"
-                >
-                  <Plus size={16} />
-                </button>
-              </div>
-            )}
+            <InAppSelect
+              id="sop-dept"
+              ariaLabel="Department"
+              value={sop.department || 'General'}
+              options={allDeptOptions}
+              onChange={(dept) => update({ department: dept })}
+              allowCustom
+              customLabel="Add your own"
+              customPlaceholder="Department name"
+              onAddCustom={handleAddCustomDept}
+            />
           </div>
 
           <div>
             <label className="w-label" htmlFor="sop-type">Schedule</label>
-            <select
+            <InAppSelect
               id="sop-type"
-              className="m-select"
-              value={sop.type}
-              onChange={(e) => update({ type: e.target.value })}
-            >
-              <option value="recurring">Daily (recurring)</option>
-              <option value="onetime">One-time</option>
-            </select>
+              ariaLabel="Schedule"
+              value={sop.schedule_trigger || (sop.type === 'onetime' ? 'once' : 'daily')}
+              options={SCHEDULE_TRIGGERS.map((t) => ({ value: t.id, label: t.label }))}
+              onChange={(trigger) =>
+                update({ schedule_trigger: trigger, type: trigger === 'once' ? 'onetime' : 'recurring' })
+              }
+            />
           </div>
         </div>
 
         <div style={{ height: 12 }} />
-        <label className="w-label" htmlFor="sop-due-time">Due by time (optional)</label>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <input
-            id="sop-due-time"
-            type="time"
-            className="w-input"
-            value={sop.due_time || ''}
-            onChange={(e) => update({ due_time: e.target.value })}
-          />
-          {sop.due_time && (
-            <button
-              type="button"
-              className="w-btn w-btn-subtle w-btn-sm"
-              style={{ minHeight: 48 }}
-              onClick={() => update({ due_time: '' })}
-            >
-              Clear
-            </button>
-          )}
+        <div className="m-grid-2">
+          <div>
+            <label className="w-label" htmlFor="sop-verify">Verification</label>
+            <InAppSelect
+              id="sop-verify"
+              ariaLabel="Verification mode"
+              value={sop.verification_mode || 'manager_approval'}
+              options={VERIFICATION_MODES.map((m) => ({ value: m.id, label: m.label }))}
+              onChange={(mode) => update({ verification_mode: mode })}
+            />
+          </div>
+
+          <div>
+            <label className="w-label" htmlFor="sop-priority">Priority</label>
+            <InAppSelect
+              id="sop-priority"
+              ariaLabel="Priority"
+              value={sop.priority || 'normal'}
+              options={PRIORITY_LEVELS.map((p) => ({ value: p.id, label: p.label }))}
+              onChange={(priority) => update({ priority })}
+            />
+          </div>
         </div>
-        <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--w-muted)', marginTop: 4 }}>
-          Unfinished tasks past this time are automatically reported to your Inbox.
+
+        <div style={{ height: 12 }} />
+        <div className="m-grid-2">
+          <div>
+            <label className="w-label" htmlFor="sop-category">Category (optional)</label>
+            <input
+              id="sop-category"
+              className="w-input"
+              value={sop.category || ''}
+              onChange={(e) => update({ category: e.target.value })}
+              placeholder="e.g. Food safety"
+            />
+          </div>
+
+          <div>
+            <label className="w-label" htmlFor="sop-due-time">Due by time (optional)</label>
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <input
+                id="sop-due-time"
+                type="time"
+                className="w-input"
+                value={sop.due_time || ''}
+                onChange={(e) => update({ due_time: e.target.value })}
+              />
+              {sop.due_time && (
+                <button
+                  type="button"
+                  className="w-btn w-btn-subtle w-btn-sm"
+                  style={{ minHeight: 48 }}
+                  onClick={() => update({ due_time: '' })}
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          </div>
         </div>
 
         {outlets.length > 1 && (
           <>
             <div style={{ height: 12 }} />
             <label className="w-label" htmlFor="sop-outlet">Outlet</label>
-            <select
+            <InAppSelect
               id="sop-outlet"
-              className="m-select"
+              ariaLabel="Outlet"
               value={sop.outlet_id || ''}
-              onChange={(e) => update({ outlet_id: e.target.value })}
-            >
-              <option value="">All outlets</option>
-              {outlets.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.name}
-                </option>
-              ))}
-            </select>
+              options={[{ value: '', label: 'All outlets' }, ...outlets.map((o) => ({ value: o.id, label: o.name }))]}
+              onChange={(outletId) => update({ outlet_id: outletId })}
+            />
           </>
         )}
 
@@ -728,6 +828,7 @@ function SopEditorModal({
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {sop.steps.map((step, i) => {
             const stepType = getStepType(step);
+            const isExpanded = Boolean(expandedSteps[step.id]);
             return (
               <div
                 key={step.id}
@@ -764,73 +865,287 @@ function SopEditorModal({
                   />
 
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 8 }}>
-                    <select
-                      className="m-select"
-                      style={{ minHeight: 36, fontSize: 13, width: 'auto', minWidth: 132, background: '#fff', padding: '0 10px' }}
-                      aria-label={`Step ${i + 1} type`}
-                      value={stepType}
-                      onChange={(e) => updateStep(step.id, { stepType: e.target.value })}
-                    >
-                      {STEP_TYPES.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.label}
-                        </option>
-                      ))}
-                    </select>
+                    <div style={{ minWidth: 168, flex: '1 1 168px', maxWidth: 230 }}>
+                      <InAppSelect
+                        id={`step-type-${step.id}`}
+                        ariaLabel={`Step ${i + 1} type`}
+                        value={stepType}
+                        options={DYNAMIC_STEP_TYPES.map((t) => ({ value: t.id, label: t.label }))}
+                        onChange={(nextType) =>
+                          updateStep(step.id, {
+                            stepType: nextType,
+                            requirePhoto: nextType === 'photo' ? true : step.requirePhoto,
+                          })
+                        }
+                      />
+                    </div>
 
-                    {stepType === 'inventory' && (
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      <button
+                        type="button"
+                        className="w-btn w-btn-subtle w-btn-sm"
+                        style={{ minHeight: 36, padding: '0 8px' }}
+                        disabled={i === 0}
+                        onClick={() => moveStep(i, -1)}
+                        aria-label="Move step up"
+                        title="Move up"
+                      >
+                        <ArrowUp size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        className="w-btn w-btn-subtle w-btn-sm"
+                        style={{ minHeight: 36, padding: '0 8px' }}
+                        disabled={i === sop.steps.length - 1}
+                        onClick={() => moveStep(i, 1)}
+                        aria-label="Move step down"
+                        title="Move down"
+                      >
+                        <ArrowDown size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        className="w-btn w-btn-subtle w-btn-sm"
+                        style={{ minHeight: 36, padding: '0 8px' }}
+                        onClick={() => duplicateStep(i)}
+                        aria-label="Duplicate step"
+                        title="Duplicate step"
+                      >
+                        <Copy size={14} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Per-step type configuration fields */}
+                  {(stepType === 'inventory' || stepType === 'number') && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
                       <input
                         className="w-input"
-                        style={{ minHeight: 36, fontSize: 13, width: 96, background: '#fff', padding: '0 10px' }}
+                        style={{ minHeight: 36, fontSize: 13, width: 100, background: '#fff', padding: '0 10px' }}
                         value={step.unit || ''}
                         onChange={(e) => updateStep(step.id, { unit: e.target.value })}
                         placeholder="Unit (kg)"
                       />
+                      {stepType === 'number' && (
+                        <>
+                          <input
+                            type="number"
+                            className="w-input w-num"
+                            style={{ minHeight: 36, fontSize: 13, width: 82, background: '#fff', padding: '0 8px' }}
+                            value={step.minVal ?? ''}
+                            onChange={(e) => updateStep(step.id, { minVal: e.target.value })}
+                            placeholder="Min"
+                          />
+                          <input
+                            type="number"
+                            className="w-input w-num"
+                            style={{ minHeight: 36, fontSize: 13, width: 82, background: '#fff', padding: '0 8px' }}
+                            value={step.maxVal ?? ''}
+                            onChange={(e) => updateStep(step.id, { maxVal: e.target.value })}
+                            placeholder="Max"
+                          />
+                        </>
+                      )}
+                    </div>
+                  )}
+
+                  {stepType === 'temperature' && (
+                    <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                      <input
+                        type="number"
+                        className="w-input w-num"
+                        style={{ minHeight: 36, fontSize: 13, width: 88, background: '#fff', padding: '0 8px' }}
+                        value={step.minTemp ?? ''}
+                        onChange={(e) => updateStep(step.id, { minTemp: e.target.value })}
+                        placeholder="Min °C"
+                      />
+                      <input
+                        type="number"
+                        className="w-input w-num"
+                        style={{ minHeight: 36, fontSize: 13, width: 88, background: '#fff', padding: '0 8px' }}
+                        value={step.maxTemp ?? ''}
+                        onChange={(e) => updateStep(step.id, { maxTemp: e.target.value })}
+                        placeholder="Max °C"
+                      />
+                    </div>
+                  )}
+
+                  {stepType === 'multi_choice' && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
+                      <input
+                        className="w-input"
+                        style={{ minHeight: 36, fontSize: 13, background: '#fff', padding: '0 10px' }}
+                        value={step.optionsText ?? (Array.isArray(step.options) ? step.options.join(', ') : '')}
+                        onChange={(e) => updateStep(step.id, { optionsText: e.target.value })}
+                        placeholder="Options separated by commas (e.g. Good, Damaged, Missing)"
+                      />
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 700, color: 'var(--w-muted)' }}>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(step.allowMultiple)}
+                          onChange={(e) => updateStep(step.id, { allowMultiple: e.target.checked })}
+                        />
+                        <span>Allow selecting multiple options</span>
+                      </label>
+                    </div>
+                  )}
+
+                  {stepType === 'timer' && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
+                      <input
+                        type="number"
+                        min="10"
+                        className="w-input w-num"
+                        style={{ minHeight: 36, fontSize: 13, width: 110, background: '#fff', padding: '0 10px' }}
+                        value={step.durationSec ?? 60}
+                        onChange={(e) => updateStep(step.id, { durationSec: e.target.value })}
+                        placeholder="Seconds"
+                      />
+                      <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--w-muted)' }}>seconds</span>
+                    </div>
+                  )}
+
+                  {stepType === 'rating' && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8, alignItems: 'center' }}>
+                      <div style={{ width: 120 }}>
+                        <InAppSelect
+                          id={`rating-scale-${step.id}`}
+                          ariaLabel="Rating scale"
+                          value={String(Number(step.ratingScale) === 10 ? 10 : 5)}
+                          options={[
+                            { value: '5', label: '1 – 5 scale' },
+                            { value: '10', label: '1 – 10 scale' },
+                          ]}
+                          onChange={(v) => updateStep(step.id, { ratingScale: Number(v) })}
+                        />
+                      </div>
+                      <input
+                        type="number"
+                        min="1"
+                        max="9"
+                        className="w-input w-num"
+                        style={{ minHeight: 36, fontSize: 13, width: 140, background: '#fff', padding: '0 10px' }}
+                        value={step.requireNoteBelow ?? ''}
+                        onChange={(e) => updateStep(step.id, { requireNoteBelow: e.target.value })}
+                        placeholder="Note if ≤ score"
+                      />
+                    </div>
+                  )}
+
+                  {stepType === 'yes_no' && (
+                    <div style={{ marginTop: 8, maxWidth: 210 }}>
+                      <InAppSelect
+                        id={`yn-note-${step.id}`}
+                        ariaLabel="Require follow-up note"
+                        value={step.requireNoteOn || 'none'}
+                        options={[
+                          { value: 'none', label: 'No note required' },
+                          { value: 'no', label: 'Require note on No' },
+                          { value: 'yes', label: 'Require note on Yes' },
+                        ]}
+                        onChange={(v) => updateStep(step.id, { requireNoteOn: v === 'none' ? '' : v })}
+                      />
+                    </div>
+                  )}
+
+                  {stepType === 'text' && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
+                      <input
+                        type="number"
+                        min="0"
+                        className="w-input w-num"
+                        style={{ minHeight: 36, fontSize: 13, width: 130, background: '#fff', padding: '0 10px' }}
+                        value={step.minLength ?? ''}
+                        onChange={(e) => updateStep(step.id, { minLength: e.target.value })}
+                        placeholder="Min characters"
+                      />
+                    </div>
+                  )}
+
+                  {/* Row of compact toggles: Mandatory, Photo proof, More details */}
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', marginTop: 8 }}>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12.5, fontWeight: 700, color: 'var(--w-muted)', cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={step.isRequired !== false}
+                        onChange={(e) => updateStep(step.id, { isRequired: e.target.checked })}
+                      />
+                      <span>Required</span>
+                    </label>
+
+                    {stepType !== 'photo' && (
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12.5, fontWeight: 700, color: 'var(--w-muted)', cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(step.requirePhoto)}
+                          onChange={(e) => updateStep(step.id, { requirePhoto: e.target.checked })}
+                        />
+                        <Camera size={13} />
+                        <span>{stepType === 'cash' ? 'Cash tray photo' : 'Photo proof'}</span>
+                      </label>
                     )}
 
-                    {stepType === 'temperature' && (
-                      <>
-                        <input
-                          type="number"
-                          className="w-input w-num"
-                          style={{ minHeight: 36, fontSize: 13, width: 82, background: '#fff', padding: '0 8px' }}
-                          value={step.minTemp ?? ''}
-                          onChange={(e) => updateStep(step.id, { minTemp: e.target.value })}
-                          placeholder="Min °C"
-                        />
-                        <input
-                          type="number"
-                          className="w-input w-num"
-                          style={{ minHeight: 36, fontSize: 13, width: 82, background: '#fff', padding: '0 8px' }}
-                          value={step.maxTemp ?? ''}
-                          onChange={(e) => updateStep(step.id, { maxTemp: e.target.value })}
-                          placeholder="Max °C"
-                        />
-                      </>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => toggleExpandStep(step.id)}
+                      style={{
+                        border: 0,
+                        background: 'transparent',
+                        color: 'var(--w-tab-accent)',
+                        fontFamily: 'inherit',
+                        fontSize: 12.5,
+                        fontWeight: 800,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 3,
+                        cursor: 'pointer',
+                        padding: 0,
+                      }}
+                    >
+                      <span>{isExpanded ? 'Hide details' : 'Instructions & ref'}</span>
+                      {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                    </button>
                   </div>
 
-                  <label
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 6,
-                      marginTop: 8,
-                      fontSize: 13,
-                      fontWeight: 700,
-                      color: 'var(--w-muted)',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={step.requirePhoto}
-                      onChange={(e) => updateStep(step.id, { requirePhoto: e.target.checked })}
-                    />
-                    <Camera size={13} />
-                    <span>{stepType === 'cash' ? 'Require cash tray photo' : 'Require photo proof'}</span>
-                  </label>
+                  {isExpanded && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8, paddingTop: 8, borderTop: '1px solid #e2e8f0' }}>
+                      <input
+                        className="w-input"
+                        style={{ minHeight: 36, fontSize: 13, background: '#fff' }}
+                        value={step.instructions || ''}
+                        onChange={(e) => updateStep(step.id, { instructions: e.target.value })}
+                        placeholder="Detailed instructions (optional)"
+                      />
+                      <input
+                        className="w-input"
+                        style={{ minHeight: 36, fontSize: 13, background: '#fff' }}
+                        value={step.expectedOutcome || ''}
+                        onChange={(e) => updateStep(step.id, { expectedOutcome: e.target.value })}
+                        placeholder="Expected outcome (optional)"
+                      />
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <label className="w-btn w-btn-subtle w-btn-sm" style={{ minHeight: 34, cursor: 'pointer' }}>
+                          <Paperclip size={13} />
+                          <span>{uploadingRefStepId === step.id ? 'Uploading...' : step.referenceName ? 'Replace ref' : 'Attach ref'}</span>
+                          <input
+                            type="file"
+                            style={{ display: 'none' }}
+                            onChange={(e) => {
+                              if (e.target.files?.[0]) handleRefUpload(step.id, e.target.files[0]);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                        {step.referenceName && (
+                          <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--w-muted)' }}>
+                            {step.referenceName}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
+
                 {sop.steps.length > 1 && (
                   <button
                     type="button"

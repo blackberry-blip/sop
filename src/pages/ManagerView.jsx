@@ -15,7 +15,7 @@ import {
   OUTLETS_CHANGED_EVENT,
 } from '../lib/outlets.js';
 import { REVIEW_CHANGED_EVENT, syncUnsyncedLocalReviews } from '../lib/reviews.js';
-import { ATTENDANCE_CHANGED_EVENT } from '../lib/attendance.js';
+import { listAttendanceLogs, ATTENDANCE_CHANGED_EVENT } from '../lib/attendance.js';
 import { applyThemeColor, TAB_THEME_COLORS } from '../lib/themeColor.js';
 import TodayProgress from '../components/TodayProgress.jsx';
 import SopsManager from '../components/SopsManager.jsx';
@@ -39,6 +39,7 @@ export default function ManagerView() {
   const [noticeAcks, setNoticeAcks] = useState([]);
   const [holidays, setHolidays] = useState([]);
   const [outlets, setOutlets] = useState([]);
+  const [attendanceLogs, setAttendanceLogs] = useState([]);
   const [activeOutletId, setActiveOutletId] = useState(() => getActiveOutletId(profile.restaurant_id));
   const [showOutlets, setShowOutlets] = useState(false);
   const [outletsOrigin, setOutletsOrigin] = useState(null);
@@ -190,6 +191,12 @@ export default function ManagerView() {
     setOutlets(data || []);
   }, [profile.restaurant_id, restaurant?.name]);
 
+  // Load attendance logs for today check-in indicators & staff details
+  const loadAttendanceLogs = useCallback(async () => {
+    const { data } = await listAttendanceLogs({ restaurantId: profile.restaurant_id });
+    setAttendanceLogs(data || []);
+  }, [profile.restaurant_id]);
+
   useEffect(() => {
     loadWorkers();
     loadSops();
@@ -198,7 +205,8 @@ export default function ManagerView() {
     loadNotices();
     loadHolidays();
     loadOutlets();
-  }, [loadWorkers, loadSops, loadCompletions, loadQueries, loadNotices, loadHolidays, loadOutlets]);
+    loadAttendanceLogs();
+  }, [loadWorkers, loadSops, loadCompletions, loadQueries, loadNotices, loadHolidays, loadOutlets, loadAttendanceLogs]);
 
   // Periodically prune queries older than 6 hours even while the dashboard stays open
   useEffect(() => {
@@ -260,6 +268,9 @@ export default function ManagerView() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'holidays' }, () =>
         loadHolidays()
       )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'attendance_logs' }, () =>
+        loadAttendanceLogs()
+      )
       .subscribe();
 
     const onLocalQueries = () => loadQueries();
@@ -270,7 +281,10 @@ export default function ManagerView() {
       setActiveOutletId(getActiveOutletId(profile.restaurant_id));
     };
     const onLocalReviews = () => loadCompletions();
-    const onLocalAttendance = () => loadWorkers();
+    const onLocalAttendance = () => {
+      loadWorkers();
+      loadAttendanceLogs();
+    };
     window.addEventListener(QUERIES_CHANGED_EVENT, onLocalQueries);
     window.addEventListener(NOTICES_CHANGED_EVENT, onLocalNotices);
     window.addEventListener(HOLIDAYS_CHANGED_EVENT, onLocalHolidays);
@@ -281,6 +295,7 @@ export default function ManagerView() {
     window.addEventListener('storage', onLocalNotices);
     window.addEventListener('storage', onLocalHolidays);
     window.addEventListener('storage', onLocalReviews);
+    window.addEventListener('storage', onLocalAttendance);
 
     return () => {
       supabase.removeChannel(channel);
@@ -294,8 +309,9 @@ export default function ManagerView() {
       window.removeEventListener('storage', onLocalNotices);
       window.removeEventListener('storage', onLocalHolidays);
       window.removeEventListener('storage', onLocalReviews);
+      window.removeEventListener('storage', onLocalAttendance);
     };
-  }, [profile.restaurant_id, loadCompletions, loadQueries, loadNotices, loadHolidays, loadOutlets, loadWorkers]);
+  }, [profile.restaurant_id, loadCompletions, loadQueries, loadNotices, loadHolidays, loadOutlets, loadWorkers, loadAttendanceLogs]);
 
   const primaryOutletId = outlets[0]?.id || null;
   const activeOutlet = useMemo(
@@ -477,6 +493,8 @@ export default function ManagerView() {
                 <WorkersManager
                   workers={visibleWorkers}
                   sops={visibleSops}
+                  completions={completions}
+                  attendanceLogs={attendanceLogs}
                   outlets={outlets}
                   activeOutletId={activeOutletId}
                   onOpenAttendanceQr={(e) => {

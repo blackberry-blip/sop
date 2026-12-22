@@ -1,10 +1,6 @@
-export const STEP_TYPES = [
-  { id: 'check', label: 'Checklist' },
-  { id: 'cash', label: 'Cash count' },
-  { id: 'inventory', label: 'Inventory' },
-  { id: 'temperature', label: 'Temperature' },
-  { id: 'expiry', label: 'Expiry date' },
-];
+import { DYNAMIC_STEP_TYPES, isDynamicStepReady } from './sopEngine.js';
+
+export const STEP_TYPES = DYNAMIC_STEP_TYPES;
 
 export const CASH_DENOMINATIONS = [500, 200, 100, 50, 20, 10, 5, 2, 1];
 
@@ -60,21 +56,5 @@ export function evaluateExpiry(dateStr) {
 }
 
 export function isStepDataReady(step, entry = {}) {
-  const type = getStepType(step);
-  if (type === 'cash') {
-    const counts = entry.cash_counts || {};
-    return CASH_DENOMINATIONS.some((d) => Number(counts[d] || counts[String(d)] || 0) > 0);
-  }
-  if (type === 'inventory') {
-    const hasOpen = entry.opening_count !== '' && entry.opening_count !== undefined && entry.opening_count !== null;
-    const hasClose = entry.closing_count !== '' && entry.closing_count !== undefined && entry.closing_count !== null;
-    return hasOpen && hasClose;
-  }
-  if (type === 'temperature') {
-    return entry.temp_c !== '' && entry.temp_c !== undefined && entry.temp_c !== null;
-  }
-  if (type === 'expiry') {
-    return Boolean(entry.expiry_date);
-  }
-  return true;
+  return isDynamicStepReady(step, entry);
 }

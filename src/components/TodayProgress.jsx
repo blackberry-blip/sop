@@ -18,6 +18,13 @@ import {
   Thermometer,
   Calendar,
   BarChart3,
+  Video,
+  FileText,
+  Star,
+  PenTool,
+  MessageSquare,
+  Hash,
+  ListChecks,
 } from 'lucide-react';
 import { todayKey, dayKeyFor, computeProgress } from '../lib/api.js';
 import { formatDueTime, getSopDueTime, isTaskOverdue } from '../lib/dueTime.js';
@@ -1164,6 +1171,299 @@ function CompletionViewer({
                         {expEval?.label ? ` · ${expEval.label}` : ''}
                         {s.expiry_note ? ` (${s.expiry_note})` : ''}
                       </span>
+                    </div>
+                  )}
+
+                  {/* Yes / No */}
+                  {stepType === 'yes_no' && s?.answer && (
+                    <div
+                      style={{
+                        marginTop: 8,
+                        padding: '8px 11px',
+                        borderRadius: 12,
+                        background: s.answer === 'no' ? '#fef2f2' : '#ffffff',
+                        border: `1px solid ${s.answer === 'no' ? '#fecaca' : '#d1fae5'}`,
+                        fontSize: 13.5,
+                        fontWeight: 800,
+                        color: s.answer === 'no' ? '#991b1b' : '#065f46',
+                      }}
+                    >
+                      <div>{s.answer === 'yes' ? 'Yes' : 'No'}</div>
+                      {s.note && (
+                        <div style={{ marginTop: 3, fontSize: 12.5, fontWeight: 600, color: 'var(--w-muted)' }}>
+                          {s.note}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Text Response */}
+                  {stepType === 'text' && s?.text_value && (
+                    <div
+                      style={{
+                        marginTop: 8,
+                        padding: '8px 11px',
+                        borderRadius: 12,
+                        background: '#ffffff',
+                        border: '1px solid #e2e8f0',
+                        fontSize: 13.5,
+                        fontWeight: 600,
+                        color: 'var(--w-ink)',
+                        display: 'flex',
+                        gap: 6,
+                        alignItems: 'flex-start',
+                      }}
+                    >
+                      <MessageSquare size={14} style={{ flexShrink: 0, marginTop: 2, color: 'var(--w-muted)' }} />
+                      <span style={{ whiteSpace: 'pre-wrap' }}>{s.text_value}</span>
+                    </div>
+                  )}
+
+                  {/* Number Input */}
+                  {stepType === 'number' && s?.number_value !== undefined && s?.number_value !== '' && (() => {
+                    const num = Number(s.number_value);
+                    const outOfRange =
+                      (step.minVal !== undefined && num < Number(step.minVal)) ||
+                      (step.maxVal !== undefined && num > Number(step.maxVal));
+                    return (
+                      <div
+                        className="w-num"
+                        style={{
+                          marginTop: 8,
+                          padding: '8px 11px',
+                          borderRadius: 12,
+                          background: outOfRange ? '#fef2f2' : '#ffffff',
+                          border: `1px solid ${outOfRange ? '#fecaca' : '#e2e8f0'}`,
+                          fontSize: 13.5,
+                          fontWeight: 900,
+                          color: outOfRange ? '#b91c1c' : '#065f46',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                        }}
+                      >
+                        <Hash size={14} />
+                        <span>
+                          {s.number_value}{step.unit ? ` ${step.unit}` : ''}
+                          {outOfRange ? ' · Out of range' : ''}
+                        </span>
+                      </div>
+                    );
+                  })()}
+
+                  {/* Multiple Choice */}
+                  {stepType === 'multi_choice' && (s?.choices?.length > 0 || s?.choice) && (
+                    <div
+                      style={{
+                        marginTop: 8,
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        gap: 6,
+                        alignItems: 'center',
+                      }}
+                    >
+                      <ListChecks size={14} style={{ color: 'var(--w-muted)' }} />
+                      {(Array.isArray(s.choices) && s.choices.length > 0 ? s.choices : [s.choice]).map((opt) => (
+                        <span
+                          key={opt}
+                          style={{
+                            fontSize: 12.5,
+                            fontWeight: 800,
+                            padding: '4px 9px',
+                            borderRadius: 8,
+                            background: '#e5e3fc',
+                            color: '#4c43d6',
+                          }}
+                        >
+                          {opt}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Video Evidence */}
+                  {stepType === 'video' && s?.video_url && (
+                    <div style={{ marginTop: 8 }}>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 800, color: 'var(--w-muted)', marginBottom: 4 }}>
+                        <Video size={13} /> Video proof
+                      </div>
+                      <video
+                        src={s.video_url}
+                        controls
+                        playsInline
+                        style={{ width: '100%', maxWidth: 260, maxHeight: 180, borderRadius: 12, background: '#000', display: 'block' }}
+                      />
+                    </div>
+                  )}
+
+                  {/* File / Document Evidence */}
+                  {stepType === 'file' && s?.file_url && (
+                    <div style={{ marginTop: 8 }}>
+                      <a
+                        href={s.file_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          padding: '7px 11px',
+                          borderRadius: 10,
+                          background: '#ffffff',
+                          border: '1px solid #e2e8f0',
+                          fontSize: 13,
+                          fontWeight: 800,
+                          color: '#4c43d6',
+                          textDecoration: 'none',
+                        }}
+                      >
+                        <FileText size={15} />
+                        <span>{s.file_name || 'Open document'}</span>
+                      </a>
+                    </div>
+                  )}
+
+                  {/* Signature / Acknowledgement */}
+                  {stepType === 'signature' && (s?.signature_data || s?.signed_name) && (
+                    <div
+                      style={{
+                        marginTop: 8,
+                        padding: '8px 11px',
+                        borderRadius: 12,
+                        background: '#ffffff',
+                        border: '1px solid #e2e8f0',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 6,
+                      }}
+                    >
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 800, color: 'var(--w-muted)' }}>
+                        <PenTool size={13} /> Signed acknowledgement
+                      </span>
+                      {s.signature_data && (
+                        <img
+                          src={s.signature_data}
+                          alt="Signature"
+                          style={{
+                            maxWidth: 220,
+                            height: 70,
+                            objectFit: 'contain',
+                            borderRadius: 8,
+                            border: '1px solid #f1f5f9',
+                            background: '#fff',
+                          }}
+                        />
+                      )}
+                      {s.signed_name && (
+                        <span style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--w-ink)' }}>
+                          {s.signed_name}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Timer Task */}
+                  {stepType === 'timer' && (s?.elapsed_sec || s?.timer_done) && (
+                    <div
+                      className="w-num"
+                      style={{
+                        marginTop: 8,
+                        padding: '7px 11px',
+                        borderRadius: 10,
+                        background: '#ffffff',
+                        border: '1px solid #d1fae5',
+                        fontSize: 13,
+                        fontWeight: 800,
+                        color: '#065f46',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                      }}
+                    >
+                      <Clock size={14} />
+                      <span>
+                        Timer completed ({Math.round(Number(s.elapsed_sec || step.durationSec || 0))}s)
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Approval Step */}
+                  {stepType === 'approval' && (s?.approval_requested || s?.approval_status || s?.done) && (
+                    <div
+                      style={{
+                        marginTop: 8,
+                        padding: '7px 11px',
+                        borderRadius: 10,
+                        background: '#ffffff',
+                        border: '1px solid #e2e8f0',
+                        fontSize: 13,
+                        fontWeight: 800,
+                        color: s.approval_status === 'approved' ? '#065f46' : '#4c43d6',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                      }}
+                    >
+                      <ShieldCheck size={14} />
+                      <span>
+                        {s.approval_status === 'approved' ? 'Manager approved' : 'Approval requested'}
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Date & Time Input */}
+                  {stepType === 'datetime' && s?.datetime_value && (
+                    <div
+                      className="w-num"
+                      style={{
+                        marginTop: 8,
+                        padding: '7px 11px',
+                        borderRadius: 10,
+                        background: '#ffffff',
+                        border: '1px solid #e2e8f0',
+                        fontSize: 13,
+                        fontWeight: 800,
+                        color: 'var(--w-ink)',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                      }}
+                    >
+                      <Clock size={14} style={{ color: 'var(--w-muted)' }} />
+                      <span>
+                        {new Date(s.datetime_value).toLocaleString([], {
+                          month: 'short',
+                          day: 'numeric',
+                          hour: 'numeric',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Rating / Score */}
+                  {stepType === 'rating' && Number(s?.rating_value) > 0 && (
+                    <div
+                      style={{
+                        marginTop: 8,
+                        padding: '8px 11px',
+                        borderRadius: 12,
+                        background: '#ffffff',
+                        border: '1px solid #e2e8f0',
+                        fontSize: 13.5,
+                        fontWeight: 900,
+                        color: '#4c43d6',
+                      }}
+                    >
+                      <span className="w-num" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                        <Star size={14} />
+                        {s.rating_value} / {Number(step.ratingScale) === 10 ? 10 : 5}
+                      </span>
+                      {s.note && (
+                        <div style={{ marginTop: 3, fontSize: 12.5, fontWeight: 600, color: 'var(--w-muted)' }}>
+                          {s.note}
+                        </div>
+                      )}
                     </div>
                   )}
 
