@@ -17,6 +17,7 @@ import {
   Package,
   Thermometer,
   Calendar,
+  BarChart3,
 } from 'lucide-react';
 import { todayKey, dayKeyFor, computeProgress } from '../lib/api.js';
 import { formatDueTime, getSopDueTime, isTaskOverdue } from '../lib/dueTime.js';
@@ -56,12 +57,37 @@ export default function TodayProgress({
   const [viewOrigin, setViewOrigin] = useState(null);
   const [viewClosing, setViewClosing] = useState(false);
   const [activePhoto, setActivePhoto] = useState(null);
+  const [showReport, setShowReport] = useState(false);
+  const [reportOrigin, setReportOrigin] = useState(null);
+  const [reportClosing, setReportClosing] = useState(false);
   const closeTimerRef = useRef(null);
+  const reportCloseTimerRef = useRef(null);
   const listRef = useRef(null);
   const today = todayKey();
 
+  const openReport = (e) => {
+    if (reportCloseTimerRef.current) {
+      window.clearTimeout(reportCloseTimerRef.current);
+      reportCloseTimerRef.current = null;
+    }
+    setReportOrigin(getOriginFromEvent(e));
+    setReportClosing(false);
+    setShowReport(true);
+  };
+
+  const closeReport = () => {
+    if (reportCloseTimerRef.current) window.clearTimeout(reportCloseTimerRef.current);
+    setReportClosing(true);
+    reportCloseTimerRef.current = window.setTimeout(() => {
+      setShowReport(false);
+      setReportClosing(false);
+      reportCloseTimerRef.current = null;
+    }, 220);
+  };
+
   const jumpToFilter = (nextFilter) => {
     setTaskFilter(nextFilter);
+    if (showReport) closeReport();
     window.setTimeout(() => {
       listRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 30);
@@ -70,6 +96,7 @@ export default function TodayProgress({
   useEffect(() => {
     return () => {
       if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
+      if (reportCloseTimerRef.current) window.clearTimeout(reportCloseTimerRef.current);
     };
   }, []);
 
@@ -224,197 +251,375 @@ export default function TodayProgress({
         <p className="w-greeting-sub">{formattedDate}</p>
       </section>
 
-      {/* At-a-glance Today's Report Box */}
-      <section className="w-card m-report-card" aria-label="Today's report">
+      {/* Pending / Review / Approved Filters + Right-Edge Today's Report Icon Button */}
+      <div className="w-filter-bar" ref={listRef} style={{ scrollMarginTop: 72 }}>
         <div
-          style={{
-            display: 'flex',
-            alignItems: 'baseline',
-            justifyContent: 'space-between',
-            gap: 10,
-            marginBottom: 14,
-          }}
+          className="w-filter-row"
+          role="tablist"
+          aria-label="Task filter"
+          style={{ gap: 4, padding: 4, flex: 1, minWidth: 0, justifyContent: 'space-between' }}
         >
-          <div style={{ fontSize: 18, fontWeight: 900, color: 'var(--w-ink)' }}>
-            Today’s report
-          </div>
-          <div className="w-num" style={{ fontSize: 14.5, fontWeight: 900, color: 'var(--w-green-ink)' }}>
-            {taskDonePct}% done
-          </div>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={taskFilter === 'pending'}
+            className={`w-filter-btn w-num ${taskFilter === 'pending' ? 'active' : ''}`}
+            style={{ fontSize: 12.5, padding: '8px 8px', flex: 1 }}
+            onClick={() => setTaskFilter('pending')}
+          >
+            Pending ({pendingRows.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={taskFilter === 'completed'}
+            className={`w-filter-btn w-num ${taskFilter === 'completed' ? 'active' : ''}`}
+            style={{ fontSize: 12.5, padding: '8px 8px', flex: 1 }}
+            onClick={() => setTaskFilter('completed')}
+          >
+            Review ({completedRows.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={taskFilter === 'approved'}
+            className={`w-filter-btn w-num ${taskFilter === 'approved' ? 'active' : ''}`}
+            style={{ fontSize: 12.5, padding: '8px 8px', flex: 1 }}
+            onClick={() => setTaskFilter('approved')}
+          >
+            Approved ({approvedRows.length})
+          </button>
         </div>
 
-        {/* 4 Clear Glanceable Tiles: Approved · Needs review · Not done · Delayed / Issues */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 10 }}>
-          <button
-            type="button"
-            className={`m-report-tile-btn ${taskFilter === 'approved' ? 'is-selected-green' : ''}`}
-            onClick={() => jumpToFilter('approved')}
-            style={{
-              background: 'rgba(209, 250, 229, 0.85)',
-              borderRadius: 16,
-              padding: '13px 12px',
-              textAlign: 'center',
-            }}
-            aria-label={`View ${approvedRows.length} approved tasks`}
-          >
-            <div className="w-num" style={{ fontSize: 26, fontWeight: 900, color: '#0b5d40', lineHeight: 1.05 }}>
-              {approvedRows.length}
-            </div>
-            <div style={{ fontSize: 12.5, fontWeight: 800, color: '#0b5d40', marginTop: 4 }}>
-              Approved
-            </div>
-          </button>
-
-          <button
-            type="button"
-            className={`m-report-tile-btn ${taskFilter === 'completed' ? 'is-selected' : ''}`}
-            onClick={() => jumpToFilter('completed')}
-            style={{
-              background: completedRows.length > 0 ? 'var(--w-tab-soft)' : 'rgba(255, 255, 255, 0.6)',
-              borderRadius: 16,
-              padding: '13px 12px',
-              textAlign: 'center',
-            }}
-            aria-label={`View ${completedRows.length} tasks needing review`}
-          >
-            <div
-              className="w-num"
-              style={{
-                fontSize: 26,
-                fontWeight: 900,
-                color: completedRows.length > 0 ? 'var(--w-tab-accent)' : 'var(--w-muted)',
-                lineHeight: 1.05,
-              }}
-            >
-              {completedRows.length}
-            </div>
-            <div
-              style={{
-                fontSize: 12.5,
-                fontWeight: 800,
-                color: completedRows.length > 0 ? 'var(--w-tab-accent)' : 'var(--w-muted)',
-                marginTop: 4,
-              }}
-            >
-              Needs review
-            </div>
-          </button>
-
-          <button
-            type="button"
-            className={`m-report-tile-btn ${taskFilter === 'pending' ? 'is-selected-ink' : ''}`}
-            onClick={() => jumpToFilter('pending')}
-            style={{
-              background: 'rgba(255, 255, 255, 0.72)',
-              borderRadius: 16,
-              padding: '13px 12px',
-              textAlign: 'center',
-            }}
-            aria-label={`View ${pendingRows.length} pending tasks`}
-          >
-            <div className="w-num" style={{ fontSize: 26, fontWeight: 900, color: 'var(--w-ink)', lineHeight: 1.05 }}>
-              {pendingRows.length}
-            </div>
-            <div style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--w-muted)', marginTop: 4 }}>
-              Not done
-            </div>
-          </button>
-
-          <div
-            style={{
-              background: attentionCount > 0 ? 'rgba(254, 226, 226, 0.9)' : 'rgba(255, 255, 255, 0.52)',
-              borderRadius: 16,
-              padding: '13px 12px',
-              textAlign: 'center',
-            }}
-          >
-            <div
-              className="w-num"
-              style={{
-                fontSize: 26,
-                fontWeight: 900,
-                color: attentionCount > 0 ? '#b91c1c' : 'var(--w-muted)',
-                lineHeight: 1.05,
-              }}
-            >
+        <button
+          type="button"
+          className="w-checkin-icon-btn w-report-icon-btn"
+          onClick={openReport}
+          aria-label={`Open today's report (${taskDonePct}% done${attentionCount > 0 ? `, ${attentionCount} needing attention` : ''})`}
+          title={`Today’s report · ${taskDonePct}% done`}
+        >
+          <BarChart3 size={20} strokeWidth={2.4} />
+          {attentionCount > 0 && (
+            <span className="w-icon-badge w-num" aria-hidden="true">
               {attentionCount}
-            </div>
-            <div
-              style={{
-                fontSize: 12.5,
-                fontWeight: 800,
-                color: attentionCount > 0 ? '#b91c1c' : 'var(--w-muted)',
-                marginTop: 4,
-              }}
-            >
-              Delayed / Issues
-            </div>
-          </div>
-        </div>
+            </span>
+          )}
+        </button>
+      </div>
 
-        {/* Stacked Progress Bar: Approved (green) + Needs review (blue) */}
+      {/* Today's Report Pop-up Modal */}
+      {showReport && (
         <div
-          style={{
-            marginTop: 14,
-            height: 12,
-            borderRadius: 999,
-            background: 'rgba(255, 255, 255, 0.65)',
-            overflow: 'hidden',
-            display: 'flex',
-          }}
-          aria-label={`${approvedRows.length} approved, ${completedRows.length} awaiting review of ${totalAssigned}`}
+          className={`w-modal-backdrop ${reportClosing ? 'closing' : ''}`}
+          onClick={closeReport}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Today's report"
         >
           <div
+            className={`w-modal-sheet ${reportClosing ? 'closing' : ''}`}
             style={{
-              height: '100%',
-              width: `${approvedPct}%`,
-              background: '#0f8a5f',
-              transition: 'width 0.35s cubic-bezier(0.22,1,0.36,1)',
+              maxWidth: 480,
+              '--pop-dx': `${reportOrigin ? Math.round(reportOrigin.x - (typeof window !== 'undefined' ? window.innerWidth : 400) / 2) : 0}px`,
+              '--pop-dy': `${reportOrigin ? Math.round(reportOrigin.y - (typeof window !== 'undefined' ? window.innerHeight : 800) / 2) : 40}px`,
             }}
-          />
-          <div
-            style={{
-              height: '100%',
-              width: `${completedOnlyPct}%`,
-              background: '#3b82f6',
-              transition: 'width 0.35s cubic-bezier(0.22,1,0.36,1)',
-            }}
-          />
-        </div>
-        <div className="w-num m-meta-line" style={{ marginTop: 6 }}>
-          {approvedRows.length} approved · {completedRows.length} submitted · {pendingRows.length} pending
-        </div>
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-modal-head">
+              <div>
+                <h2 className="w-modal-title">Today’s report</h2>
+                <div className="w-modal-sub w-num">{taskDonePct}% done · {formattedDate}</div>
+              </div>
+              <button type="button" className="w-icon-btn" onClick={closeReport} aria-label="Close report">
+                <X size={22} />
+              </button>
+            </div>
 
-        {/* Delayed Tasks, Redo Requests, Issues & Notices inside the report box */}
-        {(overdueRows.length > 0 || rejectedRows.length > 0 || manualIssues.length > 0) && (
-          <>
-            <div className="m-report-divider" />
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {/* 4 Clear Glanceable Tiles: Approved · Needs review · Not done · Delayed / Issues */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 10 }}>
+              <button
+                type="button"
+                className={`m-report-tile-btn ${taskFilter === 'approved' ? 'is-selected-green' : ''}`}
+                onClick={() => jumpToFilter('approved')}
+                style={{
+                  background: 'rgba(209, 250, 229, 0.85)',
+                  borderRadius: 16,
+                  padding: '13px 12px',
+                  textAlign: 'center',
+                }}
+                aria-label={`View ${approvedRows.length} approved tasks`}
+              >
+                <div className="w-num" style={{ fontSize: 26, fontWeight: 900, color: '#0b5d40', lineHeight: 1.05 }}>
+                  {approvedRows.length}
+                </div>
+                <div style={{ fontSize: 12.5, fontWeight: 800, color: '#0b5d40', marginTop: 4 }}>
+                  Approved
+                </div>
+              </button>
+
+              <button
+                type="button"
+                className={`m-report-tile-btn ${taskFilter === 'completed' ? 'is-selected' : ''}`}
+                onClick={() => jumpToFilter('completed')}
+                style={{
+                  background: completedRows.length > 0 ? 'var(--w-tab-soft)' : '#f1f5f9',
+                  borderRadius: 16,
+                  padding: '13px 12px',
+                  textAlign: 'center',
+                }}
+                aria-label={`View ${completedRows.length} tasks needing review`}
+              >
+                <div
+                  className="w-num"
+                  style={{
+                    fontSize: 26,
+                    fontWeight: 900,
+                    color: completedRows.length > 0 ? 'var(--w-tab-accent)' : 'var(--w-muted)',
+                    lineHeight: 1.05,
+                  }}
+                >
+                  {completedRows.length}
+                </div>
+                <div
+                  style={{
+                    fontSize: 12.5,
+                    fontWeight: 800,
+                    color: completedRows.length > 0 ? 'var(--w-tab-accent)' : 'var(--w-muted)',
+                    marginTop: 4,
+                  }}
+                >
+                  Needs review
+                </div>
+              </button>
+
+              <button
+                type="button"
+                className={`m-report-tile-btn ${taskFilter === 'pending' ? 'is-selected-ink' : ''}`}
+                onClick={() => jumpToFilter('pending')}
+                style={{
+                  background: '#f8fafc',
+                  borderRadius: 16,
+                  padding: '13px 12px',
+                  textAlign: 'center',
+                }}
+                aria-label={`View ${pendingRows.length} pending tasks`}
+              >
+                <div className="w-num" style={{ fontSize: 26, fontWeight: 900, color: 'var(--w-ink)', lineHeight: 1.05 }}>
+                  {pendingRows.length}
+                </div>
+                <div style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--w-muted)', marginTop: 4 }}>
+                  Not done
+                </div>
+              </button>
+
               <div
                 style={{
+                  background: attentionCount > 0 ? 'rgba(254, 226, 226, 0.9)' : '#f8fafc',
+                  borderRadius: 16,
+                  padding: '13px 12px',
+                  textAlign: 'center',
+                }}
+              >
+                <div
+                  className="w-num"
+                  style={{
+                    fontSize: 26,
+                    fontWeight: 900,
+                    color: attentionCount > 0 ? '#b91c1c' : 'var(--w-muted)',
+                    lineHeight: 1.05,
+                  }}
+                >
+                  {attentionCount}
+                </div>
+                <div
+                  style={{
+                    fontSize: 12.5,
+                    fontWeight: 800,
+                    color: attentionCount > 0 ? '#b91c1c' : 'var(--w-muted)',
+                    marginTop: 4,
+                  }}
+                >
+                  Delayed / Issues
+                </div>
+              </div>
+            </div>
+
+            {/* Stacked Progress Bar: Approved (green) + Needs review (indigo) */}
+            <div
+              style={{
+                marginTop: 14,
+                height: 12,
+                borderRadius: 999,
+                background: '#e2e8f0',
+                overflow: 'hidden',
+                display: 'flex',
+              }}
+              aria-label={`${approvedRows.length} approved, ${completedRows.length} awaiting review of ${totalAssigned}`}
+            >
+              <div
+                style={{
+                  height: '100%',
+                  width: `${approvedPct}%`,
+                  background: '#0f8a5f',
+                  transition: 'width 0.35s cubic-bezier(0.22,1,0.36,1)',
+                }}
+              />
+              <div
+                style={{
+                  height: '100%',
+                  width: `${completedOnlyPct}%`,
+                  background: '#4c43d6',
+                  transition: 'width 0.35s cubic-bezier(0.22,1,0.36,1)',
+                }}
+              />
+            </div>
+            <div className="w-num m-meta-line" style={{ marginTop: 6 }}>
+              {approvedRows.length} approved · {completedRows.length} submitted · {pendingRows.length} pending
+            </div>
+
+            {/* Delayed Tasks, Redo Requests, Issues & Notices inside the report modal */}
+            {(overdueRows.length > 0 || rejectedRows.length > 0 || manualIssues.length > 0) && (
+              <>
+                <div className="m-report-divider" />
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                    }}
+                  >
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        fontSize: 13.5,
+                        fontWeight: 900,
+                        color: '#b91c1c',
+                      }}
+                    >
+                      <AlertTriangle size={15} />
+                      <span>Needs attention</span>
+                    </span>
+                    {onOpenInbox && manualIssues.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          closeReport();
+                          onOpenInbox();
+                        }}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          padding: 0,
+                          fontFamily: 'inherit',
+                          fontSize: 13,
+                          fontWeight: 800,
+                          color: 'var(--w-tab-accent)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 2,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <span>Open Inbox</span>
+                        <ChevronRight size={14} />
+                      </button>
+                    )}
+                  </div>
+
+                  {overdueRows.map((r) => (
+                    <div
+                      key={`od-${r.id}`}
+                      style={{
+                        background: 'rgba(254, 242, 242, 0.9)',
+                        borderRadius: 12,
+                        padding: '9px 12px',
+                        fontSize: 13.5,
+                        fontWeight: 700,
+                        color: 'var(--w-ink)',
+                      }}
+                    >
+                      <strong style={{ color: '#b91c1c' }}>Delayed:</strong> {r.sop.title} · {r.worker.full_name} (due{' '}
+                      {formatDueTime(r.dueTime)})
+                    </div>
+                  ))}
+
+                  {rejectedRows.map((r) => (
+                    <div
+                      key={`rej-${r.id}`}
+                      style={{
+                        background: 'rgba(254, 242, 242, 0.9)',
+                        borderRadius: 12,
+                        padding: '9px 12px',
+                        fontSize: 13.5,
+                        fontWeight: 700,
+                        color: 'var(--w-ink)',
+                      }}
+                    >
+                      <strong style={{ color: '#b91c1c' }}>Redo sent:</strong> {r.sop.title} · {r.worker.full_name}
+                      {r.review?.reason ? ` — ${r.review.reason}` : ''}
+                    </div>
+                  ))}
+
+                  {manualIssues.map((q) => {
+                    const w = workers.find((x) => x.id === q.worker_id);
+                    return (
+                      <div
+                        key={`iss-${q.id}`}
+                        style={{
+                          background: 'rgba(255, 247, 237, 0.92)',
+                          borderRadius: 12,
+                          padding: '9px 12px',
+                          fontSize: 13.5,
+                          fontWeight: 700,
+                          color: 'var(--w-ink)',
+                        }}
+                      >
+                        <strong style={{ color: '#b8540b' }}>
+                          {q.category === 'issue' ? 'Issue' : 'Query'}:
+                        </strong>{' '}
+                        {q.message}
+                        {w ? ` — ${w.full_name}` : ''}
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+
+            {/* Active Notices quick indicator */}
+            {notices.length > 0 && (
+              <div
+                style={{
+                  marginTop: 12,
+                  padding: '9px 12px',
+                  borderRadius: 12,
+                  background: '#f8fafc',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   gap: 8,
+                  fontSize: 13.5,
+                  fontWeight: 800,
+                  color: 'var(--w-ink)',
                 }}
               >
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    fontSize: 13.5,
-                    fontWeight: 900,
-                    color: '#b91c1c',
-                  }}
-                >
-                  <AlertTriangle size={15} />
-                  <span>Needs attention</span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <Megaphone size={14} color="var(--w-tab-accent)" />
+                  <span>
+                    {notices.length} active {notices.length === 1 ? 'notice' : 'notices'}
+                  </span>
                 </span>
-                {onOpenInbox && manualIssues.length > 0 && (
+                {onOpenInbox && (
                   <button
                     type="button"
-                    onClick={onOpenInbox}
+                    onClick={() => {
+                      closeReport();
+                      onOpenInbox();
+                    }}
                     style={{
                       background: 'none',
                       border: 'none',
@@ -423,190 +628,45 @@ export default function TodayProgress({
                       fontSize: 13,
                       fontWeight: 800,
                       color: 'var(--w-tab-accent)',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 2,
                       cursor: 'pointer',
                     }}
                   >
-                    <span>Open Inbox</span>
-                    <ChevronRight size={14} />
+                    Manage
                   </button>
                 )}
               </div>
+            )}
 
-              {overdueRows.map((r) => (
-                <div
-                  key={`od-${r.id}`}
-                  style={{
-                    background: 'rgba(254, 242, 242, 0.9)',
-                    borderRadius: 12,
-                    padding: '9px 12px',
-                    fontSize: 13.5,
-                    fontWeight: 700,
-                    color: 'var(--w-ink)',
-                  }}
-                >
-                  <strong style={{ color: '#b91c1c' }}>Delayed:</strong> {r.sop.title} · {r.worker.full_name} (due{' '}
-                  {formatDueTime(r.dueTime)})
+            {/* Simple Department Breakdown */}
+            {deptBreakdown.length > 0 && (
+              <>
+                <div className="m-report-divider" />
+                <div className="m-dept-bars">
+                  {deptBreakdown.map((dept) => (
+                    <div key={dept.name} className="m-dept-bar-row" style={{ gridTemplateColumns: '96px 1fr 56px' }}>
+                      <div className="m-dept-bar-name" title={dept.name}>
+                        {dept.name}
+                      </div>
+                      <div className="m-dept-bar-track">
+                        <div
+                          className="m-dept-bar-fill"
+                          style={{
+                            width: `${dept.pct}%`,
+                            background: dept.done === dept.total ? '#0f8a5f' : 'var(--w-tab-accent)',
+                          }}
+                        />
+                      </div>
+                      <div className="m-dept-bar-pct w-num">
+                        {dept.done}/{dept.total} done
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              ))}
-
-              {rejectedRows.map((r) => (
-                <div
-                  key={`rej-${r.id}`}
-                  style={{
-                    background: 'rgba(254, 242, 242, 0.9)',
-                    borderRadius: 12,
-                    padding: '9px 12px',
-                    fontSize: 13.5,
-                    fontWeight: 700,
-                    color: 'var(--w-ink)',
-                  }}
-                >
-                  <strong style={{ color: '#b91c1c' }}>Redo sent:</strong> {r.sop.title} · {r.worker.full_name}
-                  {r.review?.reason ? ` — ${r.review.reason}` : ''}
-                </div>
-              ))}
-
-              {manualIssues.map((q) => {
-                const w = workers.find((x) => x.id === q.worker_id);
-                return (
-                  <div
-                    key={`iss-${q.id}`}
-                    style={{
-                      background: 'rgba(255, 247, 237, 0.92)',
-                      borderRadius: 12,
-                      padding: '9px 12px',
-                      fontSize: 13.5,
-                      fontWeight: 700,
-                      color: 'var(--w-ink)',
-                    }}
-                  >
-                    <strong style={{ color: '#b8540b' }}>
-                      {q.category === 'issue' ? 'Issue' : 'Query'}:
-                    </strong>{' '}
-                    {q.message}
-                    {w ? ` — ${w.full_name}` : ''}
-                  </div>
-                );
-              })}
-            </div>
-          </>
-        )}
-
-        {/* Active Notices quick indicator */}
-        {notices.length > 0 && (
-          <div
-            style={{
-              marginTop: 12,
-              padding: '9px 12px',
-              borderRadius: 12,
-              background: 'rgba(255, 255, 255, 0.56)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 8,
-              fontSize: 13.5,
-              fontWeight: 800,
-              color: 'var(--w-ink)',
-            }}
-          >
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <Megaphone size={14} color="#b8540b" />
-              <span>
-                {notices.length} active {notices.length === 1 ? 'notice' : 'notices'}
-              </span>
-            </span>
-            {onOpenInbox && (
-              <button
-                type="button"
-                onClick={onOpenInbox}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  padding: 0,
-                  fontFamily: 'inherit',
-                  fontSize: 13,
-                  fontWeight: 800,
-                  color: 'var(--w-tab-accent)',
-                  cursor: 'pointer',
-                }}
-              >
-                Manage
-              </button>
+              </>
             )}
           </div>
-        )}
-
-        {/* Simple Department Breakdown */}
-        {deptBreakdown.length > 0 && (
-          <>
-            <div className="m-report-divider" />
-            <div className="m-dept-bars">
-              {deptBreakdown.map((dept) => (
-                <div key={dept.name} className="m-dept-bar-row" style={{ gridTemplateColumns: '96px 1fr 56px' }}>
-                  <div className="m-dept-bar-name" title={dept.name}>
-                    {dept.name}
-                  </div>
-                  <div className="m-dept-bar-track">
-                    <div
-                      className="m-dept-bar-fill"
-                      style={{
-                        width: `${dept.pct}%`,
-                        background: dept.done === dept.total ? '#0f8a5f' : 'var(--w-tab-accent)',
-                      }}
-                    />
-                  </div>
-                  <div className="m-dept-bar-pct w-num">
-                    {dept.done}/{dept.total} done
-                  </div>
-                </div>
-              ))}
-            </div>
-          </>
-        )}
-      </section>
-
-      {/* Pending / Needs review / Approved Filter Buttons */}
-      <div
-        ref={listRef}
-        className="w-filter-row"
-        role="tablist"
-        aria-label="Task filter"
-        style={{ scrollMarginTop: 72 }}
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={taskFilter === 'pending'}
-          className={`w-filter-btn w-num ${taskFilter === 'pending' ? 'active' : ''}`}
-          style={{ fontSize: 13.5, padding: '10px 6px' }}
-          onClick={() => setTaskFilter('pending')}
-        >
-          Pending ({pendingRows.length})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={taskFilter === 'completed'}
-          className={`w-filter-btn w-num ${taskFilter === 'completed' ? 'active' : ''}`}
-          style={{ fontSize: 13.5, padding: '10px 6px' }}
-          onClick={() => setTaskFilter('completed')}
-        >
-          Review ({completedRows.length})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={taskFilter === 'approved'}
-          className={`w-filter-btn w-num ${taskFilter === 'approved' ? 'active' : ''}`}
-          style={{ fontSize: 13.5, padding: '10px 6px' }}
-          onClick={() => setTaskFilter('approved')}
-        >
-          Approved ({approvedRows.length})
-        </button>
-      </div>
+        </div>
+      )}
 
       {/* Filtered Task List */}
       {rows.length === 0 ? (
