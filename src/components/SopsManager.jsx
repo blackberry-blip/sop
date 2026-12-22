@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Plus, Trash2, X, Camera, Calendar, Clock } from 'lucide-react';
+import { useState, useMemo, useRef, useEffect } from 'react';
+import { Plus, Trash2, X, Camera, Clock, Activity, Check, Edit3 } from 'lucide-react';
 import { supabase } from '../lib/supabase.js';
 import { uid } from '../lib/api.js';
 import {
@@ -9,266 +9,827 @@ import {
   deleteSopDueTimeFallback,
   isMissingDueTimeColumnError,
 } from '../lib/dueTime.js';
+import {
+  getSopDepartment,
+  getKnownDepartments,
+  normalizeDepartment,
+  saveSopDepartmentFallback,
+  deleteSopDepartmentFallback,
+  isMissingDepartmentColumnError,
+  addCustomDepartment,
+} from '../lib/departments.js';
 
-export default function SopsManager({ sops, workers, restaurantId, onChange }) {
+function getOriginFromEvent(e) {
+  const rect = e?.currentTarget?.getBoundingClientRect?.();
+  if (!rect) return null;
+  return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+}
+
+export default function SopsManager({ sops, workers, completions = [], restaurantId, onChange }) {
+  const [selectedDept, setSelectedDept] = useState('All');
   const [editing, setEditing] = useState(null);
+  const [editOrigin, setEditOrigin] = useState(null);
+  const [editClosing, setEditClosing] = useState(false);
+  const [showActivity, setShowActivity] = useState(false);
+  const [activityOrigin, setActivityOrigin] = useState(null);
+  const [activityClosing, setActivityClosing] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [saveError, setSaveError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const editTimerRef = useRef(null);
+  const activityTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (editTimerRef.current) window.clearTimeout(editTimerRef.current);
+      if (activityTimerRef.current) window.clearTimeout(activityTimerRef.current);
+    };
+  }, []);
+
+  const departments = useMemo(() => {
+    const active = new Set();
+    sops.forEach((s) => active.add(getSopDepartment(s)));
+    return Array.from(active).sort((a, b) => a.localeCompare(b));
+  }, [sops]);
+
+  const knownDepartments = useMemo(() => getKnownDepartments(sops), [sops]);
+
+  const filteredSops = useMemo(() => {
+    if (selectedDept === 'All') return sops;
+    return sops.filter((s) => getSopDepartment(s) === selectedDept);
+  }, [sops, selectedDept]);
+
+  const groupedByDept = useMemo(() => {
+    const groups = new Map();
+    filteredSops.forEach((sop) => {
+      const dept = getSopDepartment(sop);
+      if (!groups.has(dept)) groups.set(dept, []);
+      groups.get(dept).push(sop);
+    });
+    return Array.from(groups.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+  }, [filteredSops]);
+
+  // Live activity feed (moved from Today tab to a button right here in SOPs tab)
+  const feedEvents = useMemo(() => {
+    const events = [];
+    completions.forEach((comp) => {
+      const sop = sops.find((s) => s.id === comp.sop_id);
+      const worker = workers.find((w) => w.id === comp.worker_id);
+      if (!sop || !worker) return;
+      const stepCs = comp.step_completions || {};
+      Object.entries(stepCs).forEach(([stepId, sc]) => {
+        if (sc.done && sc.ts) {
+          const step = sop.steps.find((s) => s.id === stepId);
+          events.push({
+            ts: sc.ts,
+            type: 'step',
+            workerName: worker.full_name,
+            sopTitle: sop.title,
+            department: getSopDepartment(sop),
+            stepText: step?.text || '',
+          });
+        }
+      });
+      if (comp.completed_at) {
+        events.push({
+          ts: new Date(comp.completed_at).getTime(),
+          type: 'complete',
+          workerName: worker.full_name,
+          sopTitle: sop.title,
+          department: getSopDepartment(sop),
+        });
+      }
+    });
+    return events.sort((a, b) => b.ts - a.ts).slice(0, 30);
+  }, [completions, sops, workers]);
 
   const blank = () => ({
     id: null,
     restaurant_id: restaurantId,
     title: '',
     description: '',
+    department: selectedDept !== 'All' ? selectedDept : 'Kitchen',
     type: 'recurring',
     due_time: '',
     steps: [{ id: uid(), text: '', requirePhoto: false }],
-    assigned_to: []
+    assigned_to: [],
   });
 
+  const openEditor = (sopObj, e) => {
+    if (editTimerRef.current) window.clearTimeout(editTimerRef.current);
+    setSaveError('');
+    setEditOrigin(getOriginFromEvent(e));
+    setEditClosing(false);
+    setEditing(sopObj);
+  };
+
+  const closeEditor = () => {
+    if (editTimerRef.current) window.clearTimeout(editTimerRef.current);
+    setEditClosing(true);
+    editTimerRef.current = window.setTimeout(() => {
+      setEditing(null);
+      setEditClosing(false);
+      setSaveError('');
+      editTimerRef.current = null;
+    }, 220);
+  };
+
+  const openActivity = (e) => {
+    if (activityTimerRef.current) window.clearTimeout(activityTimerRef.current);
+    setActivityOrigin(getOriginFromEvent(e));
+    setActivityClosing(false);
+    setShowActivity(true);
+  };
+
+  const closeActivity = () => {
+    if (activityTimerRef.current) window.clearTimeout(activityTimerRef.current);
+    setActivityClosing(true);
+    activityTimerRef.current = window.setTimeout(() => {
+      setShowActivity(false);
+      setActivityClosing(false);
+      activityTimerRef.current = null;
+    }, 220);
+  };
+
   const save = async (sop) => {
-    if (!sop.title || sop.steps.some(s => !s.text)) return;
-
-    const cleanDue = sop.due_time && /^\d{2}:\d{2}$/.test(sop.due_time) ? sop.due_time : null;
-
-    if (sop.id) {
-      // Update existing (retry without due_time if remote DB hasn't run migration yet)
-      let { error } = await supabase
-        .from('sops')
-        .update({
-          title: sop.title,
-          description: sop.description,
-          type: sop.type,
-          due_time: cleanDue,
-          steps: sop.steps
-        })
-        .eq('id', sop.id);
-      if (error && isMissingDueTimeColumnError(error)) {
-        const retry = await supabase
-          .from('sops')
-          .update({
-            title: sop.title,
-            description: sop.description,
-            type: sop.type,
-            steps: sop.steps
-          })
-          .eq('id', sop.id);
-        error = retry.error;
-        if (!error) saveSopDueTimeFallback(sop.id, cleanDue);
-      } else if (!error) {
-        saveSopDueTimeFallback(sop.id, cleanDue);
-      }
-      if (error) { alert(error.message); return; }
-
-      // Replace assignments
-      await supabase.from('sop_assignments').delete().eq('sop_id', sop.id);
-      if (sop.assigned_to.length > 0) {
-        await supabase.from('sop_assignments').insert(
-          sop.assigned_to.map(workerId => ({ sop_id: sop.id, worker_id: workerId }))
-        );
-      }
-    } else {
-      // Create new
-      let { data, error } = await supabase
-        .from('sops')
-        .insert({
-          restaurant_id: restaurantId,
-          title: sop.title,
-          description: sop.description,
-          type: sop.type,
-          due_time: cleanDue,
-          steps: sop.steps
-        })
-        .select()
-        .single();
-      if (error && isMissingDueTimeColumnError(error)) {
-        const retry = await supabase
-          .from('sops')
-          .insert({
-            restaurant_id: restaurantId,
-            title: sop.title,
-            description: sop.description,
-            type: sop.type,
-            steps: sop.steps
-          })
-          .select()
-          .single();
-        data = retry.data;
-        error = retry.error;
-        if (!error && data?.id) saveSopDueTimeFallback(data.id, cleanDue);
-      } else if (!error && data?.id) {
-        saveSopDueTimeFallback(data.id, cleanDue);
-      }
-      if (error) { alert(error.message); return; }
-      if (sop.assigned_to.length > 0) {
-        await supabase.from('sop_assignments').insert(
-          sop.assigned_to.map(workerId => ({ sop_id: data.id, worker_id: workerId }))
-        );
-      }
+    if (!sop.title.trim()) {
+      setSaveError('Please enter a title for this SOP.');
+      return;
+    }
+    if (sop.steps.some((s) => !s.text.trim())) {
+      setSaveError('Please fill in every step or remove empty ones.');
+      return;
     }
 
-    setEditing(null);
-    onChange();
+    const cleanDue = sop.due_time && /^\d{2}:\d{2}$/.test(sop.due_time) ? sop.due_time : null;
+    const cleanDept = normalizeDepartment(sop.department);
+    addCustomDepartment(cleanDept);
+
+    const basePayload = {
+      title: sop.title.trim(),
+      description: sop.description?.trim() || '',
+      type: sop.type,
+      steps: sop.steps.map((s) => ({ ...s, text: s.text.trim() })),
+    };
+
+    const attemptWrite = async (isUpdate) => {
+      const fullPayload = { ...basePayload, due_time: cleanDue, department: cleanDept };
+      const run = (payload) =>
+        isUpdate
+          ? supabase.from('sops').update(payload).eq('id', sop.id)
+          : supabase
+              .from('sops')
+              .insert({ ...payload, restaurant_id: restaurantId })
+              .select()
+              .single();
+
+      let res = await run(fullPayload);
+      if (res.error && (isMissingDueTimeColumnError(res.error) || isMissingDepartmentColumnError(res.error))) {
+        res = await run({ ...basePayload, due_time: cleanDue });
+      }
+      if (res.error && isMissingDueTimeColumnError(res.error)) {
+        res = await run({ ...basePayload, department: cleanDept });
+      }
+      if (res.error && (isMissingDueTimeColumnError(res.error) || isMissingDepartmentColumnError(res.error))) {
+        res = await run(basePayload);
+      }
+      return res;
+    };
+
+    setSaving(true);
+    setSaveError('');
+    try {
+      if (sop.id) {
+        const { error } = await attemptWrite(true);
+        if (error) {
+          setSaveError(error.message || 'Could not update SOP.');
+          setSaving(false);
+          return;
+        }
+        saveSopDueTimeFallback(sop.id, cleanDue);
+        saveSopDepartmentFallback(sop.id, cleanDept);
+
+        await supabase.from('sop_assignments').delete().eq('sop_id', sop.id);
+        if (sop.assigned_to.length > 0) {
+          await supabase
+            .from('sop_assignments')
+            .insert(sop.assigned_to.map((workerId) => ({ sop_id: sop.id, worker_id: workerId })));
+        }
+      } else {
+        const { data, error } = await attemptWrite(false);
+        if (error) {
+          setSaveError(error.message || 'Could not create SOP.');
+          setSaving(false);
+          return;
+        }
+        if (data?.id) {
+          saveSopDueTimeFallback(data.id, cleanDue);
+          saveSopDepartmentFallback(data.id, cleanDept);
+          if (sop.assigned_to.length > 0) {
+            await supabase
+              .from('sop_assignments')
+              .insert(sop.assigned_to.map((workerId) => ({ sop_id: data.id, worker_id: workerId })));
+          }
+        }
+      }
+      setSaving(false);
+      closeEditor();
+      onChange();
+    } catch (err) {
+      setSaving(false);
+      setSaveError(err.message || 'Could not save SOP.');
+    }
   };
 
   const remove = async (id) => {
-    if (!confirm('Delete this SOP?')) return;
     const { error } = await supabase.from('sops').delete().eq('id', id);
-    if (error) { alert(error.message); return; }
+    if (error) {
+      setSaveError(error.message || 'Could not delete SOP.');
+      return;
+    }
     deleteSopDueTimeFallback(id);
+    deleteSopDepartmentFallback(id);
+    setConfirmDeleteId(null);
     onChange();
   };
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-        <h2 className="display" style={{ fontSize: 24, margin: 0 }}>{sops.length} SOPs</h2>
-        <button className="btn btn-accent" onClick={() => setEditing(blank())}><Plus size={16} /> New SOP</button>
+      {/* Solid Sky-Blue Header Box matching Worker greeting box */}
+      <section
+        className="w-greeting-box"
+        style={{ boxShadow: '0 12px 28px rgba(29, 78, 216, 0.2), inset 0 1px 0 rgba(255,255,255,0.24)' }}
+      >
+        <h1 className="w-greeting-title">SOPs</h1>
+        <p className="w-greeting-sub w-num">
+          {sops.length} {sops.length === 1 ? 'checklist' : 'checklists'} across {departments.length || 1}{' '}
+          {departments.length === 1 ? 'department' : 'departments'}
+        </p>
+      </section>
+
+      {/* Toolbar: Live activity button + New SOP */}
+      <div className="m-toolbar">
+        <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--w-muted)' }}>
+          Manage by department
+        </div>
+        <div className="m-toolbar-actions">
+          <button
+            type="button"
+            className="w-btn w-btn-subtle w-btn-sm"
+            onClick={openActivity}
+          >
+            <Activity size={16} />
+            <span>Live activity</span>
+          </button>
+          <button
+            type="button"
+            className="w-btn w-btn-primary w-btn-sm"
+            onClick={(e) => openEditor(blank(), e)}
+          >
+            <Plus size={16} />
+            <span>New SOP</span>
+          </button>
+        </div>
       </div>
-      <div className="grid-2">
-        {sops.map(sop => {
-          const due = getSopDueTime(sop);
-          return (
-            <div key={sop.id} className="card">
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-                <span className={`pill pill-${sop.type}`}>
-                  {sop.type === 'recurring' ? <><Calendar size={10} /> Recurring</> : <><Clock size={10} /> One-time</>}
-                </span>
-                {due && (
-                  <span className="pill" style={{ background: 'var(--warn-soft)', color: 'var(--warn)' }}>
-                    <Clock size={10} /> Due by {formatDueTime(due)}
-                  </span>
-                )}
-              </div>
-              <div className="display" style={{ fontSize: 18, marginTop: 8 }}>{sop.title}</div>
-              <div style={{ fontSize: 13, color: 'var(--ink-mute)', marginTop: 3 }}>{sop.description}</div>
-              <div className="divider" />
-              <div className="mono" style={{ marginBottom: 4 }}>
-                {sop.steps.length} steps · {sop.steps.filter(s => s.requirePhoto).length} photo proofs
-              </div>
-              <div style={{ fontSize: 13, color: 'var(--ink-soft)', marginBottom: 14 }}>
-                Assigned to: {sop.assigned_to.length === 0
-                  ? <em style={{ color: 'var(--ink-mute)' }}>nobody</em>
-                  : sop.assigned_to.map(id => workers.find(w => w.id === id)?.full_name).filter(Boolean).join(', ')}
-              </div>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button
-                  className="btn btn-ghost"
-                  onClick={() => setEditing({ ...sop, due_time: due, steps: sop.steps.map(s => ({ ...s })) })}
-                >
-                  Edit
-                </button>
-                <button className="btn btn-danger" onClick={() => remove(sop.id)}><Trash2 size={14} /></button>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-      {sops.length === 0 && (
-        <div className="card" style={{ textAlign: 'center', padding: 50, color: 'var(--ink-mute)' }}>
-          No SOPs yet. Click <strong>New SOP</strong> to create your first one.
+
+      {/* Department Filter Bar */}
+      {departments.length > 0 && (
+        <div className="m-filter-scroll" role="tablist" aria-label="Filter by department">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={selectedDept === 'All'}
+            className={`m-chip-btn w-num ${selectedDept === 'All' ? 'active' : ''}`}
+            onClick={() => setSelectedDept('All')}
+          >
+            All ({sops.length})
+          </button>
+          {departments.map((dept) => {
+            const count = sops.filter((s) => getSopDepartment(s) === dept).length;
+            return (
+              <button
+                key={dept}
+                type="button"
+                role="tab"
+                aria-selected={selectedDept === dept}
+                className={`m-chip-btn w-num ${selectedDept === dept ? 'active' : ''}`}
+                onClick={() => setSelectedDept(dept)}
+              >
+                {dept} ({count})
+              </button>
+            );
+          })}
         </div>
       )}
-      {editing && <SopEditor sop={editing} setSop={setEditing} onSave={save} onCancel={() => setEditing(null)} workers={workers} />}
+
+      {/* SOP Cards grouped cleanly by Department */}
+      {sops.length === 0 ? (
+        <div className="w-card" style={{ textAlign: 'center', padding: '44px 20px' }}>
+          <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 4 }}>No SOPs yet</div>
+          <div style={{ fontSize: 15, color: 'var(--w-muted)', fontWeight: 600 }}>
+            Tap New SOP to create your first department checklist.
+          </div>
+        </div>
+      ) : (
+        groupedByDept.map(([deptName, items]) => (
+          <div key={deptName}>
+            <div className="m-dept-heading w-num">
+              <span>{deptName}</span>
+              <span>
+                {items.length} {items.length === 1 ? 'task' : 'tasks'}
+              </span>
+            </div>
+            <div className="m-grid-2">
+              {items.map((sop) => {
+                const due = getSopDueTime(sop);
+                const photoCount = (sop.steps || []).filter((s) => s.requirePhoto).length;
+                const assignedNames = (sop.assigned_to || [])
+                  .map((id) => workers.find((w) => w.id === id)?.full_name)
+                  .filter(Boolean);
+
+                return (
+                  <div key={sop.id} className="w-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <div style={{ fontSize: 17.5, fontWeight: 900, color: 'var(--w-ink)' }}>
+                      {sop.title}
+                    </div>
+                    {sop.description && (
+                      <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--w-muted)', lineHeight: 1.4 }}>
+                        {sop.description}
+                      </div>
+                    )}
+                    <div className="m-meta-line w-num">
+                      {sop.type === 'recurring' ? 'Daily' : 'One-time'} · {sop.steps.length} steps
+                      {photoCount > 0 ? ` · ${photoCount} photo` : ''}
+                      {due ? ` · Due ${formatDueTime(due)}` : ''}
+                    </div>
+                    <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--w-ink)' }}>
+                      {assignedNames.length === 0 ? (
+                        <span style={{ color: 'var(--w-muted)' }}>Unassigned</span>
+                      ) : (
+                        assignedNames.join(', ')
+                      )}
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 'auto', paddingTop: 6 }}>
+                      <button
+                        type="button"
+                        className="w-btn w-btn-subtle w-btn-sm"
+                        style={{ flex: 1 }}
+                        onClick={(e) =>
+                          openEditor(
+                            {
+                              ...sop,
+                              department: deptName,
+                              due_time: due,
+                              steps: sop.steps.map((s) => ({ ...s })),
+                            },
+                            e
+                          )
+                        }
+                      >
+                        <Edit3 size={14} />
+                        <span>Edit</span>
+                      </button>
+
+                      {confirmDeleteId === sop.id ? (
+                        <div className="m-confirm-bar">
+                          <button
+                            type="button"
+                            className="w-btn w-btn-danger w-btn-sm"
+                            onClick={() => remove(sop.id)}
+                          >
+                            Delete
+                          </button>
+                          <button
+                            type="button"
+                            className="w-btn w-btn-subtle w-btn-sm"
+                            onClick={() => setConfirmDeleteId(null)}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          className="w-btn w-btn-danger w-btn-sm"
+                          onClick={() => setConfirmDeleteId(sop.id)}
+                          aria-label={`Delete ${sop.title}`}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ))
+      )}
+
+      {/* SOP Editor Modal with Pop-out / Pop-in Animation */}
+      {editing && (
+        <SopEditorModal
+          sop={editing}
+          setSop={setEditing}
+          departments={knownDepartments}
+          workers={workers}
+          onSave={save}
+          onCancel={closeEditor}
+          origin={editOrigin}
+          closing={editClosing}
+          saving={saving}
+          error={saveError}
+        />
+      )}
+
+      {/* Live Activity Modal (moved from Today tab) */}
+      {showActivity && (
+        <LiveActivityModal
+          events={feedEvents}
+          origin={activityOrigin}
+          closing={activityClosing}
+          onClose={closeActivity}
+        />
+      )}
     </div>
   );
 }
 
-function SopEditor({ sop, setSop, onSave, onCancel, workers }) {
+function SopEditorModal({
+  sop,
+  setSop,
+  departments,
+  workers,
+  onSave,
+  onCancel,
+  origin,
+  closing,
+  saving,
+  error,
+}) {
+  const [addingCustomDept, setAddingCustomDept] = useState(false);
+  const [customDept, setCustomDept] = useState('');
+
   const update = (patch) => setSop({ ...sop, ...patch });
-  const updateStep = (id, patch) => setSop({ ...sop, steps: sop.steps.map(s => s.id === id ? { ...s, ...patch } : s) });
-  const addStep = () => setSop({ ...sop, steps: [...sop.steps, { id: uid(), text: '', requirePhoto: false }] });
-  const removeStep = (id) => setSop({ ...sop, steps: sop.steps.filter(s => s.id !== id) });
+  const updateStep = (id, patch) =>
+    setSop({ ...sop, steps: sop.steps.map((s) => (s.id === id ? { ...s, ...patch } : s)) });
+  const addStep = () =>
+    setSop({ ...sop, steps: [...sop.steps, { id: uid(), text: '', requirePhoto: false }] });
+  const removeStep = (id) =>
+    setSop({ ...sop, steps: sop.steps.filter((s) => s.id !== id) });
   const toggleAssign = (wid) => {
     const has = sop.assigned_to.includes(wid);
-    update({ assigned_to: has ? sop.assigned_to.filter(x => x !== wid) : [...sop.assigned_to, wid] });
+    update({
+      assigned_to: has ? sop.assigned_to.filter((x) => x !== wid) : [...sop.assigned_to, wid],
+    });
   };
 
+  const applyCustomDept = () => {
+    const clean = customDept.trim();
+    if (!clean) return;
+    addCustomDepartment(clean);
+    update({ department: clean });
+    setCustomDept('');
+    setAddingCustomDept(false);
+  };
+
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 400;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+  const sheetStyle = {
+    maxWidth: 620,
+    '--pop-dx': `${origin ? Math.round(origin.x - vw / 2) : 0}px`,
+    '--pop-dy': `${origin ? Math.round(origin.y - vh / 2) : 40}px`,
+  };
+
+  const allDeptOptions = Array.from(
+    new Set([...departments, sop.department].filter(Boolean))
+  );
+
   return (
-    <div className="modal-backdrop" onClick={onCancel}>
-      <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 680 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-          <h2 className="display" style={{ fontSize: 24, margin: 0 }}>{sop.title || 'New SOP'}</h2>
-          <button className="btn btn-ghost" onClick={onCancel} style={{ padding: 6 }}><X size={16} /></button>
-        </div>
-        <label className="label">Title</label>
-        <input className="input" value={sop.title} onChange={e => update({ title: e.target.value })} placeholder="e.g. Closing Cleanup" />
-        <div style={{ height: 12 }} />
-        <label className="label">Description</label>
-        <textarea className="textarea input" rows={2} value={sop.description || ''} onChange={e => update({ description: e.target.value })} />
-        <div style={{ height: 12 }} />
-        <div className="grid-2">
+    <div
+      className={`w-modal-backdrop ${closing ? 'closing' : ''}`}
+      onClick={onCancel}
+      role="dialog"
+      aria-modal="true"
+      aria-label={sop.id ? 'Edit SOP' : 'New SOP'}
+    >
+      <div
+        className={`w-modal-sheet ${closing ? 'closing' : ''}`}
+        style={sheetStyle}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="w-modal-head">
           <div>
-            <label className="label">Type</label>
-            <select className="select" value={sop.type} onChange={e => update({ type: e.target.value })}>
-              <option value="recurring">Recurring (every day)</option>
+            <h2 className="w-modal-title">{sop.id ? 'Edit SOP' : 'New SOP'}</h2>
+            <div className="w-modal-sub">Organize steps, department, and deadline</div>
+          </div>
+          <button type="button" className="w-icon-btn" onClick={onCancel} aria-label="Close">
+            <X size={22} />
+          </button>
+        </div>
+
+        <label className="w-label" htmlFor="sop-title">Title</label>
+        <input
+          id="sop-title"
+          className="w-input"
+          value={sop.title}
+          onChange={(e) => update({ title: e.target.value })}
+          placeholder="e.g. Closing Cleanup"
+        />
+
+        <div style={{ height: 12 }} />
+        <label className="w-label" htmlFor="sop-desc">Description (optional)</label>
+        <textarea
+          id="sop-desc"
+          className="w-textarea"
+          rows={2}
+          value={sop.description || ''}
+          onChange={(e) => update({ description: e.target.value })}
+          placeholder="Short note for staff"
+        />
+
+        <div style={{ height: 12 }} />
+        <div className="m-grid-2">
+          <div>
+            <label className="w-label" htmlFor="sop-dept">Department</label>
+            {addingCustomDept ? (
+              <div style={{ display: 'flex', gap: 6 }}>
+                <input
+                  id="sop-dept"
+                  className="w-input"
+                  value={customDept}
+                  onChange={(e) => setCustomDept(e.target.value)}
+                  placeholder="e.g. Bakery"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      applyCustomDept();
+                    }
+                  }}
+                />
+                <button type="button" className="w-btn w-btn-primary w-btn-sm" onClick={applyCustomDept}>
+                  Add
+                </button>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', gap: 6 }}>
+                <select
+                  id="sop-dept"
+                  className="m-select"
+                  value={sop.department || 'General'}
+                  onChange={(e) => update({ department: e.target.value })}
+                >
+                  {allDeptOptions.map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="w-btn w-btn-subtle w-btn-sm"
+                  style={{ minHeight: 48 }}
+                  onClick={() => setAddingCustomDept(true)}
+                  title="Add custom department"
+                >
+                  <Plus size={16} />
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div>
+            <label className="w-label" htmlFor="sop-type">Schedule</label>
+            <select
+              id="sop-type"
+              className="m-select"
+              value={sop.type}
+              onChange={(e) => update({ type: e.target.value })}
+            >
+              <option value="recurring">Daily (recurring)</option>
               <option value="onetime">One-time</option>
             </select>
           </div>
-          <div>
-            <label className="label" htmlFor="sop-due-time">Due by time (optional)</label>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <input
-                id="sop-due-time"
-                type="time"
-                className="input"
-                value={sop.due_time || ''}
-                onChange={e => update({ due_time: e.target.value })}
-              />
-              {sop.due_time && (
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  style={{ padding: '8px 12px', fontSize: 12 }}
-                  onClick={() => update({ due_time: '' })}
-                >
-                  Clear
-                </button>
-              )}
-            </div>
-            <div style={{ fontSize: 11.5, color: 'var(--ink-mute)', marginTop: 4 }}>
-              If unfinished past this time, it is reported to the manager.
-            </div>
-          </div>
         </div>
+
         <div style={{ height: 12 }} />
-        <div>
-          <label className="label">Assign to workers</label>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-            {workers.map(w => (
+        <label className="w-label" htmlFor="sop-due-time">Due by time (optional)</label>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <input
+            id="sop-due-time"
+            type="time"
+            className="w-input"
+            value={sop.due_time || ''}
+            onChange={(e) => update({ due_time: e.target.value })}
+          />
+          {sop.due_time && (
+            <button
+              type="button"
+              className="w-btn w-btn-subtle w-btn-sm"
+              style={{ minHeight: 48 }}
+              onClick={() => update({ due_time: '' })}
+            >
+              Clear
+            </button>
+          )}
+        </div>
+        <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--w-muted)', marginTop: 4 }}>
+          Unfinished tasks past this time are automatically reported to your Inbox.
+        </div>
+
+        <div style={{ height: 14 }} />
+        <label className="w-label">Assign to staff</label>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          {workers.map((w) => {
+            const active = sop.assigned_to.includes(w.id);
+            return (
               <button
                 key={w.id}
                 type="button"
+                className={`m-chip-btn ${active ? 'active' : ''}`}
+                style={{ borderColor: active ? undefined : '#e2e8f0', background: active ? undefined : '#f1f5f9' }}
                 onClick={() => toggleAssign(w.id)}
-                style={{
-                  padding: '6px 10px', border: '1px solid var(--line)', borderRadius: 999,
-                  fontSize: 12, cursor: 'pointer', fontFamily: 'inherit',
-                  background: sop.assigned_to.includes(w.id) ? 'var(--ink)' : 'var(--bg-card)',
-                  color: sop.assigned_to.includes(w.id) ? 'var(--bg)' : 'var(--ink-soft)'
-                }}
-              >{w.full_name}</button>
-            ))}
-            {workers.length === 0 && <span style={{ fontSize: 12, color: 'var(--ink-mute)' }}>Add workers first</span>}
-          </div>
+              >
+                {active ? '✓ ' : ''}
+                {w.full_name}
+              </button>
+            );
+          })}
+          {workers.length === 0 && (
+            <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--w-muted)' }}>
+              Add staff in the Team tab first.
+            </span>
+          )}
         </div>
-        <div className="divider" />
-        <div className="mono" style={{ marginBottom: 8 }}>Steps</div>
-        {sop.steps.map((step, i) => (
-          <div key={step.id} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginBottom: 8 }}>
-            <div className="mono" style={{ paddingTop: 12, minWidth: 24 }}>{i + 1}</div>
-            <div style={{ flex: 1 }}>
-              <input className="input" value={step.text} onChange={e => updateStep(step.id, { text: e.target.value })} placeholder="Describe the step" />
-              <label style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6, fontSize: 12, color: 'var(--ink-soft)', cursor: 'pointer' }}>
-                <input type="checkbox" checked={step.requirePhoto} onChange={e => updateStep(step.id, { requirePhoto: e.target.checked })} />
-                <Camera size={12} /> Require photo proof
-              </label>
+
+        <div style={{ height: 16 }} />
+        <div className="w-label">Steps</div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {sop.steps.map((step, i) => (
+            <div key={step.id} style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+              <div className="w-num" style={{ paddingTop: 13, minWidth: 22, fontWeight: 800, color: 'var(--w-muted)' }}>
+                {i + 1}.
+              </div>
+              <div style={{ flex: 1 }}>
+                <input
+                  className="w-input"
+                  value={step.text}
+                  onChange={(e) => updateStep(step.id, { text: e.target.value })}
+                  placeholder="Describe the step"
+                />
+                <label
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    marginTop: 6,
+                    fontSize: 13,
+                    fontWeight: 700,
+                    color: 'var(--w-muted)',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={step.requirePhoto}
+                    onChange={(e) => updateStep(step.id, { requirePhoto: e.target.checked })}
+                  />
+                  <Camera size={13} />
+                  <span>Require photo proof</span>
+                </label>
+              </div>
+              {sop.steps.length > 1 && (
+                <button
+                  type="button"
+                  className="w-btn w-btn-danger w-btn-sm"
+                  style={{ minHeight: 46 }}
+                  onClick={() => removeStep(step.id)}
+                  aria-label="Remove step"
+                >
+                  <Trash2 size={15} />
+                </button>
+              )}
             </div>
-            {sop.steps.length > 1 && <button className="btn btn-danger" onClick={() => removeStep(step.id)} style={{ padding: 8 }}><Trash2 size={14} /></button>}
-          </div>
-        ))}
-        <button className="btn btn-ghost" onClick={addStep} style={{ marginTop: 8 }}><Plus size={14} /> Add step</button>
-        <div style={{ display: 'flex', gap: 10, marginTop: 24, justifyContent: 'flex-end' }}>
-          <button className="btn btn-ghost" onClick={onCancel}>Cancel</button>
-          <button className="btn btn-accent" onClick={() => onSave(sop)}>Save SOP</button>
+          ))}
         </div>
+
+        <button
+          type="button"
+          className="w-btn w-btn-subtle w-btn-sm"
+          style={{ marginTop: 12 }}
+          onClick={addStep}
+        >
+          <Plus size={15} />
+          <span>Add step</span>
+        </button>
+
+        {error && (
+          <div
+            role="alert"
+            style={{
+              marginTop: 14,
+              padding: '10px 14px',
+              borderRadius: 12,
+              background: 'var(--w-red-soft)',
+              color: 'var(--w-red)',
+              fontSize: 13.5,
+              fontWeight: 700,
+            }}
+          >
+            {error}
+          </div>
+        )}
+
+        <div style={{ display: 'flex', gap: 10, marginTop: 20, justifyContent: 'flex-end' }}>
+          <button type="button" className="w-btn w-btn-subtle" onClick={onCancel} disabled={saving}>
+            Cancel
+          </button>
+          <button type="button" className="w-btn w-btn-primary" onClick={() => onSave(sop)} disabled={saving}>
+            <Check size={16} />
+            <span>{saving ? 'Saving...' : 'Save SOP'}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function LiveActivityModal({ events, origin, closing, onClose }) {
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 400;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+  const sheetStyle = {
+    '--pop-dx': `${origin ? Math.round(origin.x - vw / 2) : 0}px`,
+    '--pop-dy': `${origin ? Math.round(origin.y - vh / 2) : 40}px`,
+  };
+
+  return (
+    <div
+      className={`w-modal-backdrop ${closing ? 'closing' : ''}`}
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Live activity"
+    >
+      <div
+        className={`w-modal-sheet ${closing ? 'closing' : ''}`}
+        style={sheetStyle}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="w-modal-head">
+          <div>
+            <h2 className="w-modal-title">Live activity</h2>
+            <div className="w-modal-sub w-num">{events.length} recent updates</div>
+          </div>
+          <button type="button" className="w-icon-btn" onClick={onClose} aria-label="Close">
+            <X size={22} />
+          </button>
+        </div>
+
+        {events.length === 0 ? (
+          <div style={{ padding: '32px 12px', textAlign: 'center', color: 'var(--w-muted)', fontWeight: 700 }}>
+            No updates yet. Activity will appear here as staff complete steps.
+          </div>
+        ) : (
+          <div>
+            {events.map((ev, i) => (
+              <div key={i} className="m-activity-row">
+                <div
+                  style={{
+                    width: 28,
+                    height: 28,
+                    borderRadius: 999,
+                    background: ev.type === 'complete' ? '#dcfce7' : '#dbeafe',
+                    color: ev.type === 'complete' ? '#15803d' : '#1d4ed8',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                    marginTop: 2,
+                  }}
+                >
+                  {ev.type === 'complete' ? <Check size={15} strokeWidth={3} /> : <Clock size={14} />}
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 14.5, fontWeight: 700, color: 'var(--w-ink)' }}>
+                    <strong>{ev.workerName}</strong>{' '}
+                    {ev.type === 'complete' ? 'finished' : 'checked a step in'}{' '}
+                    <span>{ev.sopTitle}</span>
+                  </div>
+                  {ev.type === 'step' && ev.stepText && (
+                    <div style={{ fontSize: 13.5, color: 'var(--w-muted)', fontWeight: 600, marginTop: 2 }}>
+                      {ev.stepText}
+                    </div>
+                  )}
+                  <div className="w-num" style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--w-muted)', marginTop: 3 }}>
+                    {ev.department} · {new Date(ev.ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

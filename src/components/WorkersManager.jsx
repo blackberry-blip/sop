@@ -1,101 +1,289 @@
-import { useState } from 'react';
-import { Plus, Trash2, X } from 'lucide-react';
+import { useState, useRef, useEffect } from 'react';
+import { Plus, Trash2, X, Check } from 'lucide-react';
 import { supabase } from '../lib/supabase.js';
 import { createWorker } from '../lib/api.js';
 
-export default function WorkersManager({ workers, restaurantId, onChange }) {
+function getOriginFromEvent(e) {
+  const rect = e?.currentTarget?.getBoundingClientRect?.();
+  if (!rect) return null;
+  return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+}
+
+export default function WorkersManager({ workers, onChange }) {
   const [showAdd, setShowAdd] = useState(false);
+  const [addOrigin, setAddOrigin] = useState(null);
+  const [addClosing, setAddClosing] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [form, setForm] = useState({ name: '', phone: '', password: '', workerRole: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [listError, setListError] = useState('');
+  const closeTimerRef = useRef(null);
 
-  const add = async () => {
-    if (!form.name || !form.phone || !form.password) {
-      setError('Name, phone and password are required');
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
+    };
+  }, []);
+
+  const openAdd = (e) => {
+    if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
+    setError('');
+    setAddOrigin(getOriginFromEvent(e));
+    setAddClosing(false);
+    setShowAdd(true);
+  };
+
+  const closeAdd = () => {
+    if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
+    setAddClosing(true);
+    closeTimerRef.current = window.setTimeout(() => {
+      setShowAdd(false);
+      setAddClosing(false);
+      setError('');
+      closeTimerRef.current = null;
+    }, 220);
+  };
+
+  const add = async (e) => {
+    e.preventDefault();
+    if (!form.name.trim() || !form.phone.trim() || !form.password) {
+      setError('Name, phone, and password are required.');
       return;
     }
     if (form.password.length < 6) {
-      setError('Password must be at least 6 characters');
+      setError('Password must be at least 6 characters.');
       return;
     }
     setBusy(true);
     setError('');
-    const { error } = await createWorker({ ...form });
+    const { error: createErr } = await createWorker({
+      name: form.name.trim(),
+      phone: form.phone.trim(),
+      password: form.password,
+      workerRole: form.workerRole.trim(),
+    });
     setBusy(false);
-    if (error) {
-      setError(error.message);
+    if (createErr) {
+      setError(createErr.message || 'Could not add staff member.');
       return;
     }
     setForm({ name: '', phone: '', password: '', workerRole: '' });
-    setShowAdd(false);
+    closeAdd();
     onChange();
   };
 
   const remove = async (id) => {
-    if (!confirm('Remove this worker? Their auth account will remain in Supabase but they will no longer have access.')) return;
-    // Note: this only deletes the profile row. The auth.users row remains
-    // (deleting it requires the service role key). RLS will block them
-    // from accessing anything because they no longer have a profile.
-    const { error } = await supabase.from('profiles').delete().eq('id', id);
-    if (error) { alert(error.message); return; }
+    setListError('');
+    const { error: delErr } = await supabase.from('profiles').delete().eq('id', id);
+    if (delErr) {
+      setListError(delErr.message || 'Could not remove worker.');
+      return;
+    }
+    setConfirmDeleteId(null);
     onChange();
+  };
+
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 400;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+  const sheetStyle = {
+    '--pop-dx': `${addOrigin ? Math.round(addOrigin.x - vw / 2) : 0}px`,
+    '--pop-dy': `${addOrigin ? Math.round(addOrigin.y - vh / 2) : 40}px`,
   };
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-        <h2 className="display" style={{ fontSize: 24, margin: 0 }}>{workers.length} workers</h2>
-        <button className="btn btn-accent" onClick={() => setShowAdd(true)}><Plus size={16} /> New worker</button>
+      {/* Lavender-Indigo Header Box matching Worker Profile tab */}
+      <section
+        className="w-greeting-box"
+        style={{ boxShadow: '0 12px 28px rgba(76, 67, 214, 0.2), inset 0 1px 0 rgba(255,255,255,0.24)' }}
+      >
+        <h1 className="w-greeting-title">Team</h1>
+        <p className="w-greeting-sub w-num">
+          {workers.length} {workers.length === 1 ? 'staff member' : 'staff members'}
+        </p>
+      </section>
+
+      <div className="m-toolbar">
+        <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--w-muted)' }}>
+          Manage staff accounts
+        </div>
+        <button type="button" className="w-btn w-btn-primary w-btn-sm" onClick={openAdd}>
+          <Plus size={16} />
+          <span>Add staff</span>
+        </button>
       </div>
-      <div className="card" style={{ padding: 0 }}>
-        {workers.map(w => (
-          <div key={w.id} className="row">
-            <div style={{
-              width: 36, height: 36, background: 'var(--bg-deep)', borderRadius: 999,
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontWeight: 600, color: 'var(--ink-soft)'
-            }}>
-              {w.full_name[0]}
-            </div>
-            <div style={{ flex: 1 }}>
-              <div style={{ fontWeight: 500 }}>{w.full_name}</div>
-              <div style={{ fontSize: 12, color: 'var(--ink-mute)' }}>{w.phone} · {w.worker_role || '—'}</div>
-            </div>
-            <button className="btn btn-danger" onClick={() => remove(w.id)} style={{ padding: 8 }}><Trash2 size={14} /></button>
+
+      {listError && (
+        <div
+          role="alert"
+          style={{
+            marginBottom: 12,
+            padding: '10px 14px',
+            borderRadius: 12,
+            background: 'var(--w-red-soft)',
+            color: 'var(--w-red)',
+            fontSize: 13.5,
+            fontWeight: 700,
+          }}
+        >
+          {listError}
+        </div>
+      )}
+
+      {workers.length === 0 ? (
+        <div className="w-card" style={{ textAlign: 'center', padding: '44px 20px' }}>
+          <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 4 }}>No staff yet</div>
+          <div style={{ fontSize: 15, color: 'var(--w-muted)', fontWeight: 600 }}>
+            Tap Add staff to create their login credentials.
           </div>
-        ))}
-        {workers.length === 0 && (
-          <div style={{ padding: 40, textAlign: 'center', color: 'var(--ink-mute)' }}>No workers yet.</div>
-        )}
-      </div>
-      {showAdd && (
-        <div className="modal-backdrop" onClick={() => setShowAdd(false)}>
-          <div className="modal" onClick={e => e.stopPropagation()}>
-            <h2 className="display" style={{ fontSize: 24, margin: '0 0 16px' }}>New worker</h2>
-            <label className="label">Name</label>
-            <input className="input" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
-            <div style={{ height: 12 }} />
-            <div className="grid-2">
-              <div>
-                <label className="label">Phone (login ID)</label>
-                <input className="input" value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} />
+        </div>
+      ) : (
+        <div className="m-grid-2">
+          {workers.map((w) => (
+            <div key={w.id} className="w-card" style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+              <div
+                style={{
+                  width: 48,
+                  height: 48,
+                  borderRadius: 999,
+                  background: 'var(--w-tab-soft)',
+                  color: 'var(--w-tab-accent)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontSize: 20,
+                  fontWeight: 900,
+                  flexShrink: 0,
+                }}
+              >
+                {w.full_name?.[0] || 'E'}
               </div>
-              <div>
-                <label className="label">Password (min 6 chars)</label>
-                <input className="input" value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 16.5, fontWeight: 900, color: 'var(--w-ink)' }}>
+                  {w.full_name}
+                </div>
+                <div className="m-meta-line w-num">
+                  {w.worker_role || 'Staff'} · {w.phone}
+                </div>
               </div>
+
+              {confirmDeleteId === w.id ? (
+                <div className="m-confirm-bar">
+                  <button
+                    type="button"
+                    className="w-btn w-btn-danger w-btn-sm"
+                    onClick={() => remove(w.id)}
+                  >
+                    Remove
+                  </button>
+                  <button
+                    type="button"
+                    className="w-btn w-btn-subtle w-btn-sm"
+                    onClick={() => setConfirmDeleteId(null)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="w-btn w-btn-danger w-btn-sm"
+                  onClick={() => setConfirmDeleteId(w.id)}
+                  aria-label={`Remove ${w.full_name}`}
+                >
+                  <Trash2 size={15} />
+                </button>
+              )}
             </div>
-            <div style={{ height: 12 }} />
-            <label className="label">Role (optional)</label>
-            <input className="input" value={form.workerRole} onChange={e => setForm({ ...form, workerRole: e.target.value })} placeholder="e.g. Line cook" />
-            {error && <div style={{ color: 'var(--accent)', fontSize: 13, marginTop: 12 }}>{error}</div>}
-            <div style={{ display: 'flex', gap: 10, marginTop: 24, justifyContent: 'flex-end' }}>
-              <button className="btn btn-ghost" onClick={() => setShowAdd(false)} disabled={busy}>Cancel</button>
-              <button className="btn btn-accent" onClick={add} disabled={busy}>
-                {busy ? 'Creating...' : 'Add worker'}
+          ))}
+        </div>
+      )}
+
+      {showAdd && (
+        <div
+          className={`w-modal-backdrop ${addClosing ? 'closing' : ''}`}
+          onClick={closeAdd}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Add staff member"
+        >
+          <form
+            className={`w-modal-sheet ${addClosing ? 'closing' : ''}`}
+            style={sheetStyle}
+            onSubmit={add}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-modal-head">
+              <div>
+                <h2 className="w-modal-title">Add staff</h2>
+                <div className="w-modal-sub">Create a phone login for your team member</div>
+              </div>
+              <button type="button" className="w-icon-btn" onClick={closeAdd} aria-label="Close">
+                <X size={22} />
               </button>
             </div>
-          </div>
+
+            <label className="w-label" htmlFor="worker-name">Full name</label>
+            <input
+              id="worker-name"
+              className="w-input"
+              value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              placeholder="e.g. Priya Sharma"
+            />
+
+            <div style={{ height: 12 }} />
+            <div className="m-grid-2">
+              <div>
+                <label className="w-label" htmlFor="worker-phone">Phone (login ID)</label>
+                <input
+                  id="worker-phone"
+                  className="w-input"
+                  value={form.phone}
+                  onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                  placeholder="9876543210"
+                />
+              </div>
+              <div>
+                <label className="w-label" htmlFor="worker-password">Password (min 6)</label>
+                <input
+                  id="worker-password"
+                  type="password"
+                  className="w-input"
+                  value={form.password}
+                  onChange={(e) => setForm({ ...form, password: e.target.value })}
+                  placeholder="••••••"
+                />
+              </div>
+            </div>
+
+            <div style={{ height: 12 }} />
+            <label className="w-label" htmlFor="worker-role">Role (optional)</label>
+            <input
+              id="worker-role"
+              className="w-input"
+              value={form.workerRole}
+              onChange={(e) => setForm({ ...form, workerRole: e.target.value })}
+              placeholder="e.g. Line cook"
+            />
+
+            {error && (
+              <div style={{ color: 'var(--w-red)', fontSize: 13.5, fontWeight: 700, marginTop: 10 }}>
+                {error}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', gap: 10, marginTop: 20, justifyContent: 'flex-end' }}>
+              <button type="button" className="w-btn w-btn-subtle" onClick={closeAdd} disabled={busy}>
+                Cancel
+              </button>
+              <button type="submit" className="w-btn w-btn-primary" disabled={busy}>
+                <Check size={16} />
+                <span>{busy ? 'Creating...' : 'Add staff'}</span>
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

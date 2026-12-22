@@ -83,6 +83,7 @@ function createSeedState() {
         title: 'Morning Temp Check',
         description: 'Verify fridge, chiller, and freezer logs before prep.',
         type: 'recurring',
+        department: 'Kitchen',
         due_time: '09:30',
         steps: [
           { id: 't1', text: 'Log walk-in chiller temperature (below 4°C)', requirePhoto: false },
@@ -98,6 +99,7 @@ function createSeedState() {
         title: 'Opening Kitchen Checklist',
         description: 'Complete all prep and hygiene checks before doors open at 11:00 AM.',
         type: 'recurring',
+        department: 'Kitchen',
         due_time: '11:00',
         steps: [
           { id: 's1', text: 'Check gas lines and hood ventilation switch', requirePhoto: false },
@@ -114,6 +116,7 @@ function createSeedState() {
         title: 'Lunch Service Prep',
         description: 'Restock sauces, garnishes, and backup pans before rush hour.',
         type: 'recurring',
+        department: 'Kitchen',
         due_time: '12:30',
         steps: [
           { id: 'l1', text: 'Fill squeeze bottles and label prep dates', requirePhoto: false },
@@ -130,6 +133,7 @@ function createSeedState() {
         title: 'Spice Rack Reset',
         description: 'One-time organization and label replacement for dry storage.',
         type: 'onetime',
+        department: 'Storage',
         due_time: '18:00',
         steps: [
           { id: 'r1', text: 'Check expiry dates on all open dry goods', requirePhoto: false },
@@ -145,6 +149,7 @@ function createSeedState() {
         title: 'Weekly Deep Clean — Dining Area',
         description: 'One-time setup and floor hygiene inspection.',
         type: 'onetime',
+        department: 'Service',
         steps: [
           { id: 's4', text: 'Wipe down menu cards and condiment racks', requirePhoto: false },
           { id: 's5', text: 'Mop dining floor with disinfectant', requirePhoto: false },

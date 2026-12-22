@@ -1514,5 +1514,362 @@ body {
   }
 }
 
+/* ================================================================
+   MANAGER APP — Same Frosted Glass UI & UX as Worker App
+   ================================================================ */
+.w-app.w-theme-today {
+  --w-bg: #c9ece0;
+  --w-bg-grad:
+    radial-gradient(circle at 12% 8%, rgba(255, 255, 255, 0.42), transparent 42%),
+    radial-gradient(circle at 88% 82%, rgba(74, 222, 178, 0.24), transparent 48%),
+    linear-gradient(155deg, #c9eedf 0%, #bfe6dc 52%, #daf3ec 100%);
+  --w-bg-soft: #b2e2d2;
+  --w-tab-accent: #0f7655;
+  --w-tab-soft: #bde8d8;
+  --w-tab-border: #8ecfb7;
+}
+
+.w-app.w-theme-sops {
+  --w-bg: #dcebfa;
+  --w-bg-grad:
+    radial-gradient(circle at 16% 10%, rgba(255, 255, 255, 0.48), transparent 44%),
+    radial-gradient(circle at 85% 84%, rgba(96, 165, 250, 0.22), transparent 48%),
+    linear-gradient(155deg, #dcebfa 0%, #cfe4fb 52%, #e6f2fe 100%);
+  --w-bg-soft: #c4defa;
+  --w-tab-accent: #1d4ed8;
+  --w-tab-soft: #cde1fc;
+  --w-tab-border: #9ec2f7;
+}
+
+.w-app.w-theme-team {
+  --w-bg: #e1e2fb;
+  --w-bg-grad:
+    radial-gradient(circle at 18% 12%, rgba(255, 255, 255, 0.45), transparent 42%),
+    radial-gradient(circle at 82% 80%, rgba(167, 139, 250, 0.22), transparent 48%),
+    linear-gradient(155deg, #e5e3fc 0%, #d8defa 52%, #f1e3f8 100%);
+  --w-bg-soft: #cfd0f6;
+  --w-tab-accent: #4c43d6;
+  --w-tab-soft: #d3d3fa;
+  --w-tab-border: #b8b6ee;
+}
+
+.w-app.w-theme-inbox {
+  --w-bg: #ffe9bf;
+  --w-bg-grad:
+    radial-gradient(circle at 85% 10%, rgba(255, 255, 255, 0.45), transparent 42%),
+    radial-gradient(circle at 15% 85%, rgba(251, 191, 36, 0.22), transparent 46%),
+    linear-gradient(155deg, #ffefd0 0%, #ffe1ae 52%, #fff3d8 100%);
+  --w-bg-soft: #f9d89c;
+  --w-tab-accent: #b8540b;
+  --w-tab-soft: #ffdc9e;
+  --w-tab-border: #f2c478;
+}
+
+.w-bottom-nav.is-manager {
+  gap: 14px;
+  padding: 8px 18px;
+}
+.w-bottom-nav.is-manager .w-nav-item {
+  min-width: 58px;
+  padding: 4px 8px;
+}
+
+.w-main.m-main,
+.w-topbar.m-topbar {
+  max-width: 920px;
+}
+
+.m-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+@media (min-width: 680px) {
+  .m-grid-2 {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 14px;
+  }
+}
+
+.m-select {
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1.5px solid rgba(255, 255, 255, 0.85);
+  background: rgba(255, 255, 255, 0.72);
+  font-family: inherit;
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--w-ink);
+  cursor: pointer;
+}
+.m-select:focus {
+  outline: none;
+  background: rgba(255, 255, 255, 0.9);
+  border-color: var(--w-tab-accent);
+}
+
+/* Manager Today's Visual Report Box */
+.m-report-card {
+  padding: 20px;
+  margin-bottom: 18px;
+}
+.m-report-top {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+.m-ring-wrap {
+  position: relative;
+  width: 108px;
+  height: 108px;
+  flex-shrink: 0;
+}
+.m-ring-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  pointer-events: none;
+}
+.m-ring-pct {
+  font-size: 26px;
+  font-weight: 900;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  color: var(--w-ink);
+}
+.m-ring-sub {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--w-muted);
+  margin-top: 3px;
+}
+.m-report-stats {
+  flex: 1;
+  min-width: 190px;
+}
+.m-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px 18px;
+  margin-top: 12px;
+}
+.m-stat-item {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.m-stat-label {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--w-muted);
+}
+.m-stat-val {
+  font-size: 22px;
+  font-weight: 900;
+  line-height: 1.15;
+  color: var(--w-ink);
+}
+
+.m-stacked-bar {
+  display: flex;
+  width: 100%;
+  height: 12px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.65);
+  margin-top: 16px;
+  gap: 2px;
+}
+.m-stacked-seg {
+  height: 100%;
+  transition: width 0.35s var(--w-ease);
+}
+
+.m-report-divider {
+  height: 1px;
+  background: rgba(15, 28, 24, 0.08);
+  margin: 18px 0 14px;
+}
+.m-dept-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.m-dept-bar-row {
+  display: grid;
+  grid-template-columns: 96px 1fr 44px;
+  align-items: center;
+  gap: 12px;
+}
+.m-dept-bar-name {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--w-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.m-dept-bar-track {
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.65);
+  overflow: hidden;
+}
+.m-dept-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--w-tab-accent);
+  transition: width 0.35s var(--w-ease);
+}
+.m-dept-bar-pct {
+  font-size: 13px;
+  font-weight: 800;
+  text-align: right;
+  color: var(--w-muted);
+}
+
+/* Overdue compact banner inside glass UI */
+.m-overdue-banner {
+  background: rgba(254, 236, 236, 0.85);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1.5px solid rgba(220, 38, 38, 0.34);
+  border-radius: 20px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+}
+
+/* Horizontal scrollable department / filter pills */
+.m-filter-scroll {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding-bottom: 4px;
+  margin-bottom: 14px;
+}
+.m-filter-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.m-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.m-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.m-dept-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 18px 4px 10px;
+  font-size: 14.5px;
+  font-weight: 900;
+  color: var(--w-muted);
+}
+.m-dept-heading:first-child {
+  margin-top: 2px;
+}
+
+.m-chip-btn {
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.85);
+  background: rgba(255, 255, 255, 0.62);
+  color: var(--w-ink);
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.m-chip-btn.active {
+  background: var(--w-tab-accent);
+  border-color: var(--w-tab-accent);
+  color: #ffffff;
+}
+
+.m-meta-line {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--w-muted);
+  margin-top: 3px;
+}
+
+.m-nav-badge {
+  position: absolute;
+  top: 2px;
+  right: 8px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+.m-activity-row {
+  display: flex;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid rgba(15, 28, 24, 0.08);
+}
+.m-activity-row:last-child {
+  border-bottom: none;
+}
+
+.m-reply-box {
+  background: rgba(255, 255, 255, 0.62);
+  border: 1.5px solid rgba(255, 255, 255, 0.85);
+  border-radius: 14px;
+  padding: 12px 14px;
+  margin-top: 10px;
+}
+.m-msg-box {
+  background: rgba(255, 255, 255, 0.44);
+  border-radius: 14px;
+  padding: 12px 14px;
+  font-size: 14.5px;
+  font-weight: 700;
+  line-height: 1.48;
+  color: var(--w-ink);
+  margin-top: 8px;
+}
+
+/* Inline confirmation row (avoids browser confirm()) */
+.m-confirm-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+
 
 

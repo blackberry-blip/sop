@@ -1,5 +1,5 @@
-import { useEffect, useState, useCallback } from 'react';
-import { LogOut, BarChart3, ClipboardList, Users, Inbox, Megaphone } from 'lucide-react';
+import { useEffect, useState, useCallback, useRef } from 'react';
+import { LogOut, BarChart3, ClipboardList, Users, Inbox } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
 import { supabase } from '../lib/supabase.js';
 import { dayKeyFor } from '../lib/api.js';
@@ -11,12 +11,14 @@ import { applyThemeColor, TAB_THEME_COLORS } from '../lib/themeColor.js';
 import TodayProgress from '../components/TodayProgress.jsx';
 import SopsManager from '../components/SopsManager.jsx';
 import WorkersManager from '../components/WorkersManager.jsx';
-import ManagerInbox from '../components/ManagerInbox.jsx';
-import ManagerNotices from '../components/ManagerNotices.jsx';
+import ManagerUpdatesTab from '../components/ManagerUpdatesTab.jsx';
+
+const TAB_ORDER = ['today', 'sops', 'inbox', 'team'];
 
 export default function ManagerView() {
   const { profile, signOut } = useAuth();
   const [tab, setTab] = useState('today');
+  const [slideDir, setSlideDir] = useState('');
   const [restaurant, setRestaurant] = useState(null);
   const [workers, setWorkers] = useState([]);
   const [sops, setSops] = useState([]);
@@ -25,14 +27,72 @@ export default function ManagerView() {
   const [notices, setNotices] = useState([]);
   const [noticeAcks, setNoticeAcks] = useState([]);
   const [holidays, setHolidays] = useState([]);
+  const touchStartRef = useRef(null);
 
+  // Sync browser/PWA header & footer color with the active tab
   useEffect(() => {
-    applyThemeColor(TAB_THEME_COLORS.manager);
-  }, []);
+    applyThemeColor(TAB_THEME_COLORS[tab] || TAB_THEME_COLORS.today);
+  }, [tab]);
+
+  const switchTab = useCallback(
+    (nextTab) => {
+      if (nextTab === tab) return;
+      const prevIdx = TAB_ORDER.indexOf(tab);
+      const nextIdx = TAB_ORDER.indexOf(nextTab);
+      if (prevIdx !== -1 && nextIdx !== -1) {
+        setSlideDir(nextIdx > prevIdx ? 'slide-left' : 'slide-right');
+      } else {
+        setSlideDir('');
+      }
+      setTab(nextTab);
+    },
+    [tab]
+  );
+
+  const handleTouchStart = (e) => {
+    const tag = e.target?.tagName?.toLowerCase();
+    if (
+      tag === 'textarea' ||
+      tag === 'input' ||
+      tag === 'select' ||
+      e.target?.closest?.('.m-filter-scroll')
+    ) {
+      touchStartRef.current = null;
+      return;
+    }
+    const touch = e.touches?.[0];
+    if (!touch) return;
+    touchStartRef.current = { x: touch.clientX, y: touch.clientY };
+  };
+
+  const handleTouchEnd = (e) => {
+    if (!touchStartRef.current) return;
+    const touch = e.changedTouches?.[0];
+    if (!touch) {
+      touchStartRef.current = null;
+      return;
+    }
+    const dx = touch.clientX - touchStartRef.current.x;
+    const dy = touch.clientY - touchStartRef.current.y;
+    touchStartRef.current = null;
+
+    if (Math.abs(dx) < 52 || Math.abs(dx) < Math.abs(dy) * 1.35) return;
+
+    const currentIdx = TAB_ORDER.indexOf(tab);
+    if (dx < 0 && currentIdx < TAB_ORDER.length - 1) {
+      switchTab(TAB_ORDER[currentIdx + 1]);
+    } else if (dx > 0 && currentIdx > 0) {
+      switchTab(TAB_ORDER[currentIdx - 1]);
+    }
+  };
 
   // Load restaurant
   useEffect(() => {
-    supabase.from('restaurants').select('*').eq('id', profile.restaurant_id).single()
+    supabase
+      .from('restaurants')
+      .select('*')
+      .eq('id', profile.restaurant_id)
+      .single()
       .then(({ data }) => setRestaurant(data));
   }, [profile.restaurant_id]);
 
@@ -47,7 +107,7 @@ export default function ManagerView() {
     setWorkers(data || []);
   }, [profile.restaurant_id]);
 
-  // Load SOPs (with their assignments via a join)
+  // Load SOPs with assignments
   const loadSops = useCallback(async () => {
     const { data } = await supabase
       .from('sops')
@@ -55,10 +115,9 @@ export default function ManagerView() {
       .eq('restaurant_id', profile.restaurant_id)
       .eq('archived', false)
       .order('created_at', { ascending: false });
-    // Flatten assignments to a worker_id array per SOP
-    const flat = (data || []).map(s => ({
+    const flat = (data || []).map((s) => ({
       ...s,
-      assigned_to: (s.sop_assignments || []).map(a => a.worker_id)
+      assigned_to: (s.sop_assignments || []).map((a) => a.worker_id),
     }));
     setSops(flat);
   }, [profile.restaurant_id]);
@@ -73,7 +132,7 @@ export default function ManagerView() {
     setCompletions(data || []);
   }, []);
 
-  // Load queries (falls back gracefully if public.queries is not yet migrated)
+  // Load queries
   const loadQueries = useCallback(async () => {
     const { data } = await listRestaurantQueries(profile.restaurant_id);
     setQueries(data || []);
@@ -132,31 +191,29 @@ export default function ManagerView() {
     return () => window.clearInterval(timer);
   }, [sops, workers, completions, queries, profile.restaurant_id, loadQueries]);
 
-  // Real-time subscription on completions, queries, notices, and holidays
+  // Realtime sync on completions, queries, notices, holidays
   useEffect(() => {
     const channel = supabase
       .channel('manager-completions')
-      .on('postgres_changes',
-        { event: '*', schema: 'public', table: 'completions' },
-        () => loadCompletions()
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'completions' }, () =>
+        loadCompletions()
       )
-      .on('postgres_changes',
-        { event: '*', schema: 'public', table: 'queries' },
-        () => loadQueries()
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'queries' }, () =>
+        loadQueries()
       )
-      .on('postgres_changes',
-        { event: '*', schema: 'public', table: 'notices' },
-        () => loadNotices()
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'notices' }, () =>
+        loadNotices()
       )
-      .on('postgres_changes',
+      .on(
+        'postgres_changes',
         { event: '*', schema: 'public', table: 'notice_acknowledgements' },
         () => loadNotices()
       )
-      .on('postgres_changes',
-        { event: '*', schema: 'public', table: 'holidays' },
-        () => loadHolidays()
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'holidays' }, () =>
+        loadHolidays()
       )
       .subscribe();
+
     const onLocalQueries = () => loadQueries();
     const onLocalNotices = () => loadNotices();
     const onLocalHolidays = () => loadHolidays();
@@ -166,6 +223,7 @@ export default function ManagerView() {
     window.addEventListener('storage', onLocalQueries);
     window.addEventListener('storage', onLocalNotices);
     window.addEventListener('storage', onLocalHolidays);
+
     return () => {
       supabase.removeChannel(channel);
       window.removeEventListener(QUERIES_CHANGED_EVENT, onLocalQueries);
@@ -179,84 +237,141 @@ export default function ManagerView() {
 
   const openQueryCount = queries.filter((q) => q.status === 'open').length;
 
+  const navItems = [
+    { id: 'today', label: 'Today', icon: BarChart3 },
+    { id: 'sops', label: 'SOPs', icon: ClipboardList },
+    { id: 'inbox', label: 'Inbox', icon: Inbox, badge: openQueryCount },
+    { id: 'team', label: 'Team', icon: Users },
+  ];
+
   return (
-    <div>
-      <div className="topbar">
-        <div className="topbar-brand">
-          <div className="brand-mark">S</div>
-          <div>
-            <div className="display" style={{ fontSize: 20 }}>{restaurant?.name || '...'}</div>
-            <div className="mono">Manager · {profile.full_name}</div>
+    <div className={`w-app w-theme-${tab}`}>
+      <div className="w-shell">
+        {/* Desktop Sidebar matching Worker app */}
+        <aside className="w-sidebar" aria-label="Manager navigation">
+          <div className="w-brand" style={{ padding: '4px 15px 18px' }}>
+            {restaurant?.name || 'SOP-Fast'}
           </div>
-        </div>
-        <button className="btn btn-ghost" onClick={signOut}><LogOut size={14} /> Sign out</button>
-      </div>
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className={`w-side-btn ${tab === item.id ? 'active' : ''}`}
+                style={{ justifyContent: 'space-between' }}
+                onClick={() => switchTab(item.id)}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 12 }}>
+                  <Icon size={21} />
+                  <span>{item.label}</span>
+                </span>
+                {item.badge > 0 && (
+                  <span
+                    className="w-num"
+                    style={{
+                      minWidth: 22,
+                      height: 22,
+                      padding: '0 6px',
+                      borderRadius: 999,
+                      background: '#dc2626',
+                      color: '#ffffff',
+                      fontSize: 12,
+                      fontWeight: 900,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    {item.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+          <div style={{ flex: 1 }} />
+        </aside>
 
-      <div className="container">
-        {/* Desktop top tabs / Mobile bottom nav bar */}
-        <div className="tabs">
-          <div className={`tab ${tab === 'today' ? 'active' : ''}`} onClick={() => setTab('today')}>
-            <BarChart3 size={18} className="tab-icon" />
-            <span className="tab-label">Today's progress</span>
-          </div>
-          <div className={`tab ${tab === 'sops' ? 'active' : ''}`} onClick={() => setTab('sops')}>
-            <ClipboardList size={18} className="tab-icon" />
-            <span className="tab-label">SOPs</span>
-          </div>
-          <div className={`tab ${tab === 'workers' ? 'active' : ''}`} onClick={() => setTab('workers')}>
-            <Users size={18} className="tab-icon" />
-            <span className="tab-label">Workers</span>
-          </div>
-          <div className={`tab ${tab === 'notices' ? 'active' : ''}`} onClick={() => setTab('notices')}>
-            <Megaphone size={18} className="tab-icon" />
-            <span className="tab-label">Notices</span>
-          </div>
-          <div className={`tab ${tab === 'inbox' ? 'active' : ''}`} onClick={() => setTab('inbox')}>
-            <Inbox size={18} className="tab-icon" />
-            <span className="tab-label">
-              Inbox{openQueryCount > 0 ? ` (${openQueryCount})` : ''}
-            </span>
-          </div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          {/* Minimal Frosted Top Bar */}
+          <header className="w-topbar m-topbar">
+            <span className="w-brand">{restaurant?.name || 'SOP-Fast'}</span>
+            <button
+              type="button"
+              className="w-attendance-strip w-signout-icon-btn"
+              onClick={signOut}
+              aria-label="Sign out"
+              title="Sign out"
+            >
+              <LogOut size={19} color="var(--w-red)" />
+            </button>
+          </header>
+
+          {/* Swipeable Animated Content */}
+          <main
+            className="w-main m-main"
+            onTouchStart={handleTouchStart}
+            onTouchEnd={handleTouchEnd}
+          >
+            <div key={tab} className={`w-tab-panel ${slideDir}`}>
+              {tab === 'today' && (
+                <TodayProgress
+                  sops={sops}
+                  workers={workers}
+                  completions={completions}
+                  managerName={profile.full_name}
+                />
+              )}
+              {tab === 'sops' && (
+                <SopsManager
+                  sops={sops}
+                  workers={workers}
+                  completions={completions}
+                  restaurantId={profile.restaurant_id}
+                  onChange={loadSops}
+                />
+              )}
+              {tab === 'inbox' && (
+                <ManagerUpdatesTab
+                  queries={queries}
+                  notices={notices}
+                  acks={noticeAcks}
+                  holidays={holidays}
+                  workers={workers}
+                  restaurantId={profile.restaurant_id}
+                  managerId={profile.id}
+                  onQueriesChange={loadQueries}
+                  onNoticesChange={loadNotices}
+                  onHolidaysChange={loadHolidays}
+                />
+              )}
+              {tab === 'team' && (
+                <WorkersManager workers={workers} onChange={loadWorkers} />
+              )}
+            </div>
+          </main>
         </div>
 
-        {tab === 'today' && (
-          <TodayProgress sops={sops} workers={workers} completions={completions} />
-        )}
-        {tab === 'sops' && (
-          <SopsManager
-            sops={sops}
-            workers={workers}
-            restaurantId={profile.restaurant_id}
-            onChange={loadSops}
-          />
-        )}
-        {tab === 'workers' && (
-          <WorkersManager
-            workers={workers}
-            restaurantId={profile.restaurant_id}
-            onChange={loadWorkers}
-          />
-        )}
-        {tab === 'notices' && (
-          <ManagerNotices
-            notices={notices}
-            acks={noticeAcks}
-            holidays={holidays}
-            workers={workers}
-            restaurantId={profile.restaurant_id}
-            managerId={profile.id}
-            onChange={loadNotices}
-            onHolidaysChange={loadHolidays}
-          />
-        )}
-        {tab === 'inbox' && (
-          <ManagerInbox
-            queries={queries}
-            workers={workers}
-            managerId={profile.id}
-            onChange={loadQueries}
-          />
-        )}
+        {/* Rounded Floating Frosted Glass Bottom Nav matching Worker app */}
+        <nav className="w-bottom-nav is-manager" aria-label="Manager bottom navigation">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className={`w-nav-item ${active ? 'active' : ''}`}
+                onClick={() => switchTab(item.id)}
+              >
+                <Icon size={23} strokeWidth={active ? 2.5 : 2} />
+                <span>{item.label}</span>
+                {item.badge > 0 && <span className="m-nav-badge w-num">{item.badge}</span>}
+                <span className="w-nav-indicator" aria-hidden="true" />
+              </button>
+            );
+          })}
+        </nav>
       </div>
     </div>
   );

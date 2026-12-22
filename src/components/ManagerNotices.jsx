@@ -12,16 +12,7 @@ const formatWhen = (iso) => {
   })}`;
 };
 
-export default function ManagerNotices({
-  notices,
-  acks,
-  holidays = [],
-  workers,
-  restaurantId,
-  managerId,
-  onChange,
-  onHolidaysChange,
-}) {
+export function NoticesSection({ notices, acks, workers, restaurantId, managerId, onChange }) {
   const [title, setTitle] = useState('');
   const [message, setMessage] = useState('');
   const [audience, setAudience] = useState('all'); // 'all' | 'selected'
@@ -29,13 +20,7 @@ export default function ManagerNotices({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [sentNotice, setSentNotice] = useState(false);
-
-  const [holTitle, setHolTitle] = useState('');
-  const [holDate, setHolDate] = useState('');
-  const [holDetails, setHolDetails] = useState('');
-  const [holBusy, setHolBusy] = useState(false);
-  const [holError, setHolError] = useState('');
-  const [holSaved, setHolSaved] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
 
   const toggleWorker = (id) => {
     setSelectedIds((prev) =>
@@ -79,14 +64,203 @@ export default function ManagerNotices({
     setSelectedIds([]);
     setSentNotice(true);
     onChange();
-    setTimeout(() => setSentNotice(false), 2600);
+    window.setTimeout(() => setSentNotice(false), 2600);
   };
 
   const handleDelete = async (id) => {
-    if (!confirm('Remove this notice?')) return;
     await deleteNotice(id);
+    setConfirmDeleteId(null);
     onChange();
   };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <form className="w-card" onSubmit={handleSend}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+          <Megaphone size={19} color="var(--w-tab-accent)" />
+          <h2 style={{ fontSize: 19, fontWeight: 900, margin: 0 }}>Send announcement</h2>
+        </div>
+        <div className="m-meta-line" style={{ marginBottom: 14 }}>
+          Replaces the greeting box on selected staff screens until acknowledged.
+        </div>
+
+        <label className="w-label" htmlFor="notice-title">Title (optional)</label>
+        <input
+          id="notice-title"
+          className="w-input"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="e.g. Shift briefing at 4 PM"
+        />
+
+        <div style={{ height: 12 }} />
+        <label className="w-label" htmlFor="notice-message">Message</label>
+        <textarea
+          id="notice-message"
+          className="w-textarea"
+          rows={3}
+          value={message}
+          onChange={(e) => {
+            setMessage(e.target.value);
+            if (error) setError('');
+          }}
+          placeholder="Write the announcement clearly..."
+        />
+
+        <div style={{ height: 14 }} />
+        <label className="w-label">Send to</label>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+          <button
+            type="button"
+            className={`m-chip-btn ${audience === 'all' ? 'active' : ''}`}
+            onClick={() => setAudience('all')}
+          >
+            <Users size={14} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 5 }} />
+            All staff ({workers.length})
+          </button>
+          <button
+            type="button"
+            className={`m-chip-btn ${audience === 'selected' ? 'active' : ''}`}
+            onClick={() => setAudience('selected')}
+          >
+            Select employees
+          </button>
+        </div>
+
+        {audience === 'selected' && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+            {workers.map((w) => {
+              const active = selectedIds.includes(w.id);
+              return (
+                <button
+                  key={w.id}
+                  type="button"
+                  className={`m-chip-btn ${active ? 'active' : ''}`}
+                  onClick={() => toggleWorker(w.id)}
+                >
+                  {active ? '✓ ' : ''}
+                  {w.full_name}
+                </button>
+              );
+            })}
+            {workers.length === 0 && (
+              <span className="m-meta-line">Add staff in the Team tab first.</span>
+            )}
+          </div>
+        )}
+
+        {error && (
+          <div style={{ color: 'var(--w-red)', fontSize: 13.5, fontWeight: 700, marginTop: 8 }}>
+            {error}
+          </div>
+        )}
+        {sentNotice && (
+          <div style={{ color: 'var(--w-green-ink)', fontSize: 13.5, fontWeight: 800, marginTop: 8 }}>
+            Announcement sent.
+          </div>
+        )}
+
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 14 }}>
+          <button type="submit" className="w-btn w-btn-primary w-btn-sm" disabled={busy}>
+            <Send size={15} />
+            <span>{busy ? 'Sending...' : 'Send notice'}</span>
+          </button>
+        </div>
+      </form>
+
+      <div>
+        <div className="m-dept-heading w-num">
+          <span>Sent announcements</span>
+          <span>{notices.length}</span>
+        </div>
+        {notices.length === 0 ? (
+          <div className="w-card" style={{ textAlign: 'center', padding: '36px 20px', color: 'var(--w-muted)', fontWeight: 700 }}>
+            No announcements sent yet.
+          </div>
+        ) : (
+          <div className="w-task-list">
+            {notices.map((n) => {
+              const targetWorkers =
+                n.audience === 'all'
+                  ? workers
+                  : workers.filter((w) => (n.target_worker_ids || []).includes(w.id));
+              const noticeAcks = acks.filter((a) => a.notice_id === n.id);
+              const ackIds = new Set(noticeAcks.map((a) => a.worker_id));
+              const ackedCount = targetWorkers.filter((w) => ackIds.has(w.id)).length;
+              const pendingNames = targetWorkers
+                .filter((w) => !ackIds.has(w.id))
+                .map((w) => w.full_name);
+
+              const audienceLabel =
+                n.audience === 'all'
+                  ? 'All staff'
+                  : targetWorkers.map((w) => w.full_name).join(', ') || 'Selected staff';
+
+              return (
+                <div key={n.id} className="w-card">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div className="m-meta-line w-num" style={{ marginTop: 0 }}>
+                        {audienceLabel} · {ackedCount}/{targetWorkers.length} acknowledged
+                      </div>
+                      {n.title && (
+                        <div style={{ fontWeight: 900, fontSize: 16.5, marginTop: 4 }}>{n.title}</div>
+                      )}
+                      <div style={{ fontSize: 14.5, fontWeight: 700, lineHeight: 1.45, marginTop: 4 }}>
+                        {n.message}
+                      </div>
+                      <div className="m-meta-line w-num" style={{ marginTop: 6 }}>
+                        {formatWhen(n.created_at)}
+                        {pendingNames.length > 0 ? ` · Waiting: ${pendingNames.join(', ')}` : ' · Everyone acknowledged'}
+                      </div>
+                    </div>
+
+                    {confirmDeleteId === n.id ? (
+                      <div className="m-confirm-bar">
+                        <button
+                          type="button"
+                          className="w-btn w-btn-danger w-btn-sm"
+                          onClick={() => handleDelete(n.id)}
+                        >
+                          Remove
+                        </button>
+                        <button
+                          type="button"
+                          className="w-btn w-btn-subtle w-btn-sm"
+                          onClick={() => setConfirmDeleteId(null)}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="w-btn w-btn-danger w-btn-sm"
+                        onClick={() => setConfirmDeleteId(n.id)}
+                        aria-label="Delete notice"
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function HolidaysSection({ holidays = [], restaurantId, managerId, onHolidaysChange }) {
+  const [holTitle, setHolTitle] = useState('');
+  const [holDate, setHolDate] = useState('');
+  const [holDetails, setHolDetails] = useState('');
+  const [holBusy, setHolBusy] = useState(false);
+  const [holError, setHolError] = useState('');
+  const [holSaved, setHolSaved] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
 
   const handleAddHoliday = async (e) => {
     e.preventDefault();
@@ -114,206 +288,32 @@ export default function ManagerNotices({
     setHolDetails('');
     setHolSaved(true);
     if (onHolidaysChange) onHolidaysChange();
-    setTimeout(() => setHolSaved(false), 2600);
+    window.setTimeout(() => setHolSaved(false), 2600);
   };
 
   const handleDeleteHoliday = async (id) => {
-    if (!confirm('Remove this holiday?')) return;
     await deleteHoliday(id);
+    setConfirmDeleteId(null);
     if (onHolidaysChange) onHolidaysChange();
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <form className="card" onSubmit={handleSend}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <form className="w-card" onSubmit={handleAddHoliday}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-          <Megaphone size={20} />
-          <h2 className="display" style={{ fontSize: 22, margin: 0 }}>
-            Send notice or announcement
-          </h2>
+          <Calendar size={19} color="#1d4ed8" />
+          <h2 style={{ fontSize: 19, fontWeight: 900, margin: 0 }}>Post a holiday</h2>
         </div>
-        <p style={{ fontSize: 13.5, color: 'var(--ink-mute)', margin: '0 0 16px' }}>
-          Replaces the greeting box on selected staff screens until they tap Acknowledge.
-        </p>
-
-        <label className="label" htmlFor="notice-title">Title (optional)</label>
-        <input
-          id="notice-title"
-          className="input"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          placeholder="e.g. Shift briefing at 4 PM"
-        />
-
-        <div style={{ height: 12 }} />
-        <label className="label" htmlFor="notice-message">Message</label>
-        <textarea
-          id="notice-message"
-          className="textarea input"
-          rows={3}
-          value={message}
-          onChange={(e) => {
-            setMessage(e.target.value);
-            if (error) setError('');
-          }}
-          placeholder="Write the announcement clearly..."
-        />
-
-        <div style={{ height: 14 }} />
-        <label className="label">Send to</label>
-        <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
-          <button
-            type="button"
-            className={`btn ${audience === 'all' ? 'btn-primary' : 'btn-ghost'}`}
-            style={{ padding: '7px 14px', fontSize: 13 }}
-            onClick={() => setAudience('all')}
-          >
-            <Users size={14} /> All staff ({workers.length})
-          </button>
-          <button
-            type="button"
-            className={`btn ${audience === 'selected' ? 'btn-primary' : 'btn-ghost'}`}
-            style={{ padding: '7px 14px', fontSize: 13 }}
-            onClick={() => setAudience('selected')}
-          >
-            Select employees
-          </button>
+        <div className="m-meta-line" style={{ marginBottom: 14 }}>
+          Appears as a blue calendar card below all tasks on every worker’s screen.
         </div>
 
-        {audience === 'selected' && (
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
-            {workers.map((w) => {
-              const active = selectedIds.includes(w.id);
-              return (
-                <button
-                  key={w.id}
-                  type="button"
-                  onClick={() => toggleWorker(w.id)}
-                  style={{
-                    padding: '7px 12px',
-                    borderRadius: 999,
-                    border: '1px solid var(--line)',
-                    fontSize: 13,
-                    cursor: 'pointer',
-                    fontFamily: 'inherit',
-                    background: active ? 'var(--ink)' : 'var(--bg-card)',
-                    color: active ? 'var(--bg)' : 'var(--ink-soft)',
-                  }}
-                >
-                  {active ? '✓ ' : ''}{w.full_name}
-                </button>
-              );
-            })}
-            {workers.length === 0 && (
-              <span style={{ fontSize: 12.5, color: 'var(--ink-mute)' }}>Add workers first.</span>
-            )}
-          </div>
-        )}
-
-        {error && (
-          <div style={{ color: 'var(--bad)', fontSize: 13, marginTop: 8 }}>{error}</div>
-        )}
-        {sentNotice && (
-          <div style={{ color: 'var(--green)', fontSize: 13, fontWeight: 600, marginTop: 8 }}>
-            Notice sent.
-          </div>
-        )}
-
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 14 }}>
-          <button type="submit" className="btn btn-accent" disabled={busy}>
-            <Send size={14} /> {busy ? 'Sending...' : 'Send notice'}
-          </button>
-        </div>
-      </form>
-
-      <div>
-        <h3 className="display" style={{ fontSize: 20, margin: '0 0 12px' }}>
-          Sent notices ({notices.length})
-        </h3>
-        {notices.length === 0 ? (
-          <div className="card" style={{ textAlign: 'center', padding: 40, color: 'var(--ink-mute)' }}>
-            No notices sent yet.
-          </div>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            {notices.map((n) => {
-              const targetWorkers =
-                n.audience === 'all'
-                  ? workers
-                  : workers.filter((w) => (n.target_worker_ids || []).includes(w.id));
-              const noticeAcks = acks.filter((a) => a.notice_id === n.id);
-              const ackIds = new Set(noticeAcks.map((a) => a.worker_id));
-              const ackedCount = targetWorkers.filter((w) => ackIds.has(w.id)).length;
-              const pendingNames = targetWorkers
-                .filter((w) => !ackIds.has(w.id))
-                .map((w) => w.full_name);
-
-              return (
-                <div key={n.id} className="card">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
-                    <div style={{ flex: 1 }}>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginBottom: 6 }}>
-                        <span className="pill pill-recurring">
-                          {n.audience === 'all'
-                            ? 'All staff'
-                            : targetWorkers.map((w) => w.full_name).join(', ') || 'Selected staff'}
-                        </span>
-                        <span
-                          className={`pill ${
-                            targetWorkers.length > 0 && ackedCount === targetWorkers.length
-                              ? 'pill-done'
-                              : 'pill-pending'
-                          }`}
-                        >
-                          <Check size={11} /> {ackedCount}/{targetWorkers.length} acknowledged
-                        </span>
-                      </div>
-                      {n.title && (
-                        <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 2 }}>{n.title}</div>
-                      )}
-                      <div style={{ fontSize: 14.5, lineHeight: 1.5, color: 'var(--ink)' }}>
-                        {n.message}
-                      </div>
-                      <div className="mono" style={{ marginTop: 8 }}>
-                        {formatWhen(n.created_at)}
-                        {pendingNames.length > 0 ? ` · Waiting: ${pendingNames.join(', ')}` : ''}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      className="btn btn-danger"
-                      style={{ padding: 8 }}
-                      onClick={() => handleDelete(n.id)}
-                      title="Delete notice"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      {/* Holidays Section */}
-      <form className="card" onSubmit={handleAddHoliday} style={{ marginTop: 8 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-          <Calendar size={20} color="#1d4ed8" />
-          <h2 className="display" style={{ fontSize: 22, margin: 0 }}>
-            Post a holiday
-          </h2>
-        </div>
-        <p style={{ fontSize: 13.5, color: 'var(--ink-mute)', margin: '0 0 16px' }}>
-          Shown as a blue card below all tasks on every worker’s screen.
-        </p>
-
-        <div className="grid-2">
+        <div className="m-grid-2">
           <div>
-            <label className="label" htmlFor="holiday-title">Holiday name</label>
+            <label className="w-label" htmlFor="holiday-title">Holiday name</label>
             <input
               id="holiday-title"
-              className="input"
+              className="w-input"
               value={holTitle}
               onChange={(e) => {
                 setHolTitle(e.target.value);
@@ -323,11 +323,11 @@ export default function ManagerNotices({
             />
           </div>
           <div>
-            <label className="label" htmlFor="holiday-date">Date</label>
+            <label className="w-label" htmlFor="holiday-date">Date</label>
             <input
               id="holiday-date"
               type="date"
-              className="input"
+              className="w-input"
               value={holDate}
               onChange={(e) => {
                 setHolDate(e.target.value);
@@ -338,10 +338,10 @@ export default function ManagerNotices({
         </div>
 
         <div style={{ height: 12 }} />
-        <label className="label" htmlFor="holiday-details">Details (optional)</label>
+        <label className="w-label" htmlFor="holiday-details">Details (optional)</label>
         <textarea
           id="holiday-details"
-          className="textarea input"
+          className="w-textarea"
           rows={2}
           value={holDetails}
           onChange={(e) => setHolDetails(e.target.value)}
@@ -349,57 +349,102 @@ export default function ManagerNotices({
         />
 
         {holError && (
-          <div style={{ color: 'var(--bad)', fontSize: 13, marginTop: 8 }}>{holError}</div>
+          <div style={{ color: 'var(--w-red)', fontSize: 13.5, fontWeight: 700, marginTop: 8 }}>
+            {holError}
+          </div>
         )}
         {holSaved && (
-          <div style={{ color: 'var(--green)', fontSize: 13, fontWeight: 600, marginTop: 8 }}>
+          <div style={{ color: 'var(--w-green-ink)', fontSize: 13.5, fontWeight: 800, marginTop: 8 }}>
+            <Check size={14} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 4 }} />
             Holiday added.
           </div>
         )}
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 14 }}>
-          <button type="submit" className="btn btn-primary" disabled={holBusy}>
-            <Calendar size={14} /> {holBusy ? 'Saving...' : 'Add holiday'}
+          <button type="submit" className="w-btn w-btn-primary w-btn-sm" disabled={holBusy}>
+            <Calendar size={15} />
+            <span>{holBusy ? 'Saving...' : 'Add holiday'}</span>
           </button>
         </div>
       </form>
 
-      {holidays.length > 0 && (
-        <div>
-          <h3 className="display" style={{ fontSize: 20, margin: '0 0 12px' }}>
-            Upcoming holidays ({holidays.length})
-          </h3>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div>
+        <div className="m-dept-heading w-num">
+          <span>Upcoming holidays</span>
+          <span>{holidays.length}</span>
+        </div>
+        {holidays.length === 0 ? (
+          <div className="w-card" style={{ textAlign: 'center', padding: '36px 20px', color: 'var(--w-muted)', fontWeight: 700 }}>
+            No holidays posted yet.
+          </div>
+        ) : (
+          <div className="w-task-list">
             {holidays.map((h) => (
-              <div key={h.id} className="card" style={{ borderColor: '#bfdbfe', background: '#eff6ff' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#1d4ed8', fontWeight: 700, fontSize: 13, marginBottom: 4 }}>
-                      <Calendar size={14} />
-                      <span>{formatHolidayDate(h.holiday_date)}</span>
-                    </div>
-                    <div style={{ fontWeight: 700, fontSize: 16 }}>{h.title}</div>
-                    {h.details && (
-                      <div style={{ fontSize: 13.5, color: 'var(--ink-soft)', marginTop: 3 }}>
-                        {h.details}
-                      </div>
-                    )}
+              <div key={h.id} className="w-holiday-box" style={{ alignItems: 'center' }}>
+                <div className="w-holiday-icon" aria-hidden="true">
+                  <Calendar size={22} />
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div className="w-holiday-kicker">{formatHolidayDate(h.holiday_date)}</div>
+                  <div className="w-holiday-title">{h.title}</div>
+                  {h.details && <div className="w-holiday-details">{h.details}</div>}
+                </div>
+                {confirmDeleteId === h.id ? (
+                  <div className="m-confirm-bar">
+                    <button
+                      type="button"
+                      className="w-btn w-btn-sm"
+                      style={{ background: '#ffffff', color: '#dc2626' }}
+                      onClick={() => handleDeleteHoliday(h.id)}
+                    >
+                      Remove
+                    </button>
+                    <button
+                      type="button"
+                      className="w-btn w-btn-sm"
+                      style={{ background: 'rgba(255,255,255,0.2)', color: '#ffffff' }}
+                      onClick={() => setConfirmDeleteId(null)}
+                    >
+                      Cancel
+                    </button>
                   </div>
+                ) : (
                   <button
                     type="button"
-                    className="btn btn-danger"
-                    style={{ padding: 8 }}
-                    onClick={() => handleDeleteHoliday(h.id)}
-                    title="Delete holiday"
+                    className="w-btn w-btn-sm"
+                    style={{ background: 'rgba(255,255,255,0.2)', color: '#ffffff' }}
+                    onClick={() => setConfirmDeleteId(h.id)}
+                    aria-label={`Delete ${h.title}`}
                   >
-                    <Trash2 size={14} />
+                    <Trash2 size={15} />
                   </button>
-                </div>
+                )}
               </div>
             ))}
           </div>
-        </div>
-      )}
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default function ManagerNotices(props) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
+      <NoticesSection
+        notices={props.notices}
+        acks={props.acks}
+        workers={props.workers}
+        restaurantId={props.restaurantId}
+        managerId={props.managerId}
+        onChange={props.onChange}
+      />
+      <HolidaysSection
+        holidays={props.holidays}
+        restaurantId={props.restaurantId}
+        managerId={props.managerId}
+        onHolidaysChange={props.onHolidaysChange}
+      />
     </div>
   );
 }
