@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
 import { isMockSupabase } from '../lib/supabase.js';
@@ -107,6 +108,18 @@ export default function Login() {
               <strong style={{ color: 'var(--w-ink)' }}>password</strong>)
             </div>
           )}
+          <div style={{ marginTop: 12 }}>
+            <Link
+              to="/privacy"
+              style={{
+                color: 'var(--w-tab-accent)',
+                fontWeight: 800,
+                textDecoration: 'none',
+              }}
+            >
+              Privacy Policy
+            </Link>
+          </div>
         </div>
       </div>
     </div>

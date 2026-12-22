@@ -1,0 +1,432 @@
+import { useEffect, useState } from 'react';
+import { X, Bell, BellOff, Check, Send, Smartphone } from 'lucide-react';
+import {
+  DEFAULT_NOTIFICATION_PREFS,
+  detectDeviceTimezone,
+  isPushSupported,
+  isIosBrowserTab,
+  getNotificationPermission,
+  getCurrentPushSubscription,
+  fetchPushServerStatus,
+  loadNotificationPreferences,
+  saveNotificationPreferences,
+  enableDevicePush,
+  disableDevicePush,
+  sendTestPush,
+} from '../lib/pushNotifications.js';
+
+const REMINDER_OPTIONS = [10, 15, 30, 60];
+
+export default function PushNotificationsModal({ open, onClose, userId, restaurantId, role = 'worker' }) {
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [prefs, setPrefs] = useState({ ...DEFAULT_NOTIFICATION_PREFS });
+  const [serverStatus, setServerStatus] = useState({ configured: false, publicKey: null, activeDevices: 0, reachable: false });
+  const [subscribed, setSubscribed] = useState(false);
+  const [permission, setPermission] = useState(() => getNotificationPermission());
+  const [message, setMessage] = useState(null); // { tone: 'ok' | 'info' | 'warn', text }
+
+  const supported = isPushSupported();
+  const iosNeedsInstall = isIosBrowserTab();
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    setLoading(true);
+    setMessage(null);
+    Promise.all([
+      loadNotificationPreferences(userId),
+      fetchPushServerStatus(),
+      getCurrentPushSubscription(),
+    ]).then(([loadedPrefs, status, sub]) => {
+      if (!active) return;
+      setPrefs(loadedPrefs);
+      setServerStatus(status);
+      setSubscribed(Boolean(sub));
+      setPermission(getNotificationPermission());
+      setLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [open, userId]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  const updatePref = async (patch) => {
+    const next = { ...prefs, ...patch };
+    setPrefs(next);
+    const res = await saveNotificationPreferences(userId, restaurantId, patch);
+    if (res?.error) {
+      setMessage({ tone: 'warn', text: res.error.message || 'Could not save preference.' });
+    }
+  };
+
+  const handleToggleDevice = async () => {
+    setBusy(true);
+    setMessage(null);
+
+    if (subscribed) {
+      const res = await disableDevicePush();
+      setBusy(false);
+      if (!res.ok) {
+        setMessage({ tone: 'warn', text: res.error });
+        return;
+      }
+      setSubscribed(false);
+      await updatePref({ push_enabled: false });
+      setMessage({ tone: 'info', text: 'Push alerts turned off for this device.' });
+      return;
+    }
+
+    const res = await enableDevicePush({
+      publicKey: serverStatus.publicKey,
+      timezone: prefs.timezone || detectDeviceTimezone(),
+    });
+    setBusy(false);
+    setPermission(getNotificationPermission());
+    if (!res.ok) {
+      setMessage({ tone: 'warn', text: res.error });
+      return;
+    }
+    setSubscribed(true);
+    await updatePref({ push_enabled: true });
+    setMessage({ tone: 'ok', text: 'Push alerts enabled for this device.' });
+  };
+
+  const handleTest = async () => {
+    setTesting(true);
+    setMessage(null);
+    const res = await sendTestPush();
+    setTesting(false);
+    if (!res.ok) {
+      setMessage({ tone: 'warn', text: res.error });
+      return;
+    }
+    if (res.delivered > 0) {
+      setMessage({ tone: 'ok', text: `Test alert sent to ${res.delivered} device${res.delivered === 1 ? '' : 's'}.` });
+    } else {
+      setMessage({ tone: 'info', text: 'No active device accepted the test push yet.' });
+    }
+  };
+
+  const isManager = role === 'owner' || role === 'manager';
+
+  return (
+    <div
+      className="w-modal-backdrop"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Notification alerts"
+    >
+      <div
+        className="w-modal-sheet"
+        style={{ maxWidth: 420 }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="w-modal-head">
+          <div>
+            <h2 className="w-modal-title">Alerts &amp; reminders</h2>
+            <div className="w-modal-sub">
+              Get notified even when SOP-Fast is closed
+            </div>
+          </div>
+          <button type="button" className="w-icon-btn" onClick={onClose} aria-label="Close">
+            <X size={22} />
+          </button>
+        </div>
+
+        {loading ? (
+          <div className="spinner" />
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            {iosNeedsInstall && (
+              <div
+                style={{
+                  background: '#eff6ff',
+                  border: '1px solid #bfdbfe',
+                  color: '#1d4ed8',
+                  borderRadius: 12,
+                  padding: '10px 12px',
+                  fontSize: 13,
+                  fontWeight: 700,
+                  display: 'flex',
+                  gap: 9,
+                  alignItems: 'flex-start',
+                }}
+              >
+                <Smartphone size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+                <span>
+                  On iPhone/iPad, tap <strong>Share &rarr; Add to Home Screen</strong> first, then
+                  open SOP-Fast from your Home Screen to turn on push alerts.
+                </span>
+              </div>
+            )}
+
+            {!supported && !iosNeedsInstall && (
+              <div
+                style={{
+                  background: '#eff6ff',
+                  border: '1px solid #bfdbfe',
+                  color: '#1d4ed8',
+                  borderRadius: 12,
+                  padding: '10px 12px',
+                  fontSize: 13,
+                  fontWeight: 700,
+                }}
+              >
+                This browser does not support Web Push notifications. Use Chrome, Edge, Firefox, or
+                an installed mobile PWA.
+              </div>
+            )}
+
+            {supported && !serverStatus.configured && (
+              <div
+                style={{
+                  background: '#eff6ff',
+                  border: '1px solid #bfdbfe',
+                  color: '#1d4ed8',
+                  borderRadius: 12,
+                  padding: '10px 12px',
+                  fontSize: 12.5,
+                  fontWeight: 700,
+                  lineHeight: 1.5,
+                }}
+              >
+                Backend push keys aren&apos;t added yet. Deploy the{' '}
+                <code>push-subscribe</code> &amp; <code>run-notifications</code> functions with{' '}
+                <code>VAPID_PUBLIC_KEY</code>, <code>VAPID_PRIVATE_KEY</code>, and{' '}
+                <code>CRON_SECRET</code> to activate live delivery.
+              </div>
+            )}
+
+            {/* Main device toggle */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                padding: '12px 14px',
+                borderRadius: 14,
+                background: subscribed ? 'rgba(16, 185, 129, 0.1)' : 'rgba(229, 227, 252, 0.45)',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                {subscribed ? (
+                  <Bell size={20} color="#0f8a5f" />
+                ) : (
+                  <BellOff size={20} color="var(--w-muted)" />
+                )}
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 14.5, fontWeight: 900, color: 'var(--w-ink)' }}>
+                    {subscribed ? 'Enabled on this device' : 'Off on this device'}
+                  </div>
+                  <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--w-muted)' }}>
+                    {permission === 'denied'
+                      ? 'Blocked in browser settings'
+                      : `${serverStatus.activeDevices || (subscribed ? 1 : 0)} active device${
+                          (serverStatus.activeDevices || (subscribed ? 1 : 0)) === 1 ? '' : 's'
+                        }`}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                className={`w-btn w-btn-sm ${subscribed ? 'w-btn-subtle' : 'w-btn-primary'}`}
+                disabled={busy || !supported || (!subscribed && !serverStatus.configured)}
+                onClick={handleToggleDevice}
+              >
+                {busy ? 'Saving...' : subscribed ? 'Turn off' : 'Turn on'}
+              </button>
+            </div>
+
+            {/* Alert categories */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {!isManager && (
+                <ToggleRow
+                  label="Upcoming task reminders"
+                  desc="Alert before a checklist due time"
+                  checked={prefs.task_reminders !== false}
+                  onChange={(val) => updatePref({ task_reminders: val })}
+                />
+              )}
+
+              {!isManager && prefs.task_reminders !== false && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    paddingLeft: 4,
+                  }}
+                >
+                  <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--w-muted)' }}>
+                    Remind me before due time
+                  </span>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    {REMINDER_OPTIONS.map((mins) => {
+                      const active = Number(prefs.reminder_minutes_before) === mins;
+                      return (
+                        <button
+                          key={mins}
+                          type="button"
+                          className={`m-chip-btn w-num ${active ? 'active' : ''}`}
+                          style={{ minHeight: 30, padding: '0 9px', fontSize: 12 }}
+                          onClick={() => updatePref({ reminder_minutes_before: mins })}
+                        >
+                          {mins}m
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <ToggleRow
+                label="Overdue task alerts"
+                desc={isManager ? 'Alert when a staff task passes due time' : 'Alert when your task is past due'}
+                checked={prefs.overdue_alerts !== false}
+                onChange={(val) => updatePref({ overdue_alerts: val })}
+              />
+
+              {!isManager && (
+                <ToggleRow
+                  label="Manager notices"
+                  desc="Alert when a new notice is posted"
+                  checked={prefs.notice_alerts !== false}
+                  onChange={(val) => updatePref({ notice_alerts: val })}
+                />
+              )}
+            </div>
+
+            {/* Timezone display */}
+            <div
+              style={{
+                fontSize: 12.5,
+                fontWeight: 700,
+                color: 'var(--w-muted)',
+                paddingTop: 4,
+                borderTop: '1px solid rgba(15, 28, 24, 0.08)',
+              }}
+            >
+              Reminder timezone:{' '}
+              <strong style={{ color: 'var(--w-ink)' }}>
+                {prefs.timezone || detectDeviceTimezone()}
+              </strong>
+            </div>
+
+            {message && (
+              <div
+                style={{
+                  fontSize: 13,
+                  fontWeight: 700,
+                  padding: '9px 12px',
+                  borderRadius: 10,
+                  background:
+                    message.tone === 'ok'
+                      ? '#ecfdf5'
+                      : message.tone === 'warn'
+                      ? '#fef3c7'
+                      : '#eff6ff',
+                  color:
+                    message.tone === 'ok'
+                      ? '#0f8a5f'
+                      : message.tone === 'warn'
+                      ? '#b45309'
+                      : '#1d4ed8',
+                }}
+                role="status"
+              >
+                {message.text}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, marginTop: 4 }}>
+              <button
+                type="button"
+                className="w-btn w-btn-subtle w-btn-sm"
+                disabled={testing || !subscribed || !serverStatus.configured}
+                onClick={handleTest}
+              >
+                <Send size={14} />
+                <span>{testing ? 'Sending...' : 'Send test'}</span>
+              </button>
+              <button type="button" className="w-btn w-btn-primary w-btn-sm" onClick={onClose}>
+                <Check size={15} />
+                <span>Done</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ToggleRow({ label, desc, checked, onChange }) {
+  return (
+    <button
+      type="button"
+      onClick={() => onChange(!checked)}
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 12,
+        width: '100%',
+        textAlign: 'left',
+        padding: '10px 12px',
+        borderRadius: 12,
+        border: '1px solid rgba(15, 28, 24, 0.08)',
+        background: 'rgba(255, 255, 255, 0.72)',
+        cursor: 'pointer',
+      }}
+      aria-pressed={checked}
+    >
+      <div style={{ minWidth: 0 }}>
+        <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--w-ink)' }}>{label}</div>
+        <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--w-muted)', marginTop: 1 }}>
+          {desc}
+        </div>
+      </div>
+      <span
+        style={{
+          width: 40,
+          height: 24,
+          borderRadius: 999,
+          background: checked ? 'var(--w-tab-accent, #4c43d6)' : 'rgba(15, 28, 24, 0.16)',
+          position: 'relative',
+          flexShrink: 0,
+          transition: 'background 160ms ease',
+        }}
+        aria-hidden="true"
+      >
+        <span
+          style={{
+            position: 'absolute',
+            top: 3,
+            left: checked ? 19 : 3,
+            width: 18,
+            height: 18,
+            borderRadius: 999,
+            background: '#fff',
+            transition: 'left 160ms ease',
+          }}
+        />
+      </span>
+    </button>
+  );
+}

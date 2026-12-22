@@ -14,6 +14,7 @@ import {
   Calendar,
   QrCode,
   ShieldCheck,
+  Bell,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
 import { supabase } from '../lib/supabase.js';
@@ -45,6 +46,7 @@ import WorkerSopRunner from '../components/WorkerSopRunner.jsx';
 import WorkerQueryTab from '../components/WorkerQueryTab.jsx';
 import AttendanceReportModal from '../components/AttendanceReportModal.jsx';
 import WorkerCheckInModal from '../components/WorkerCheckInModal.jsx';
+import PushNotificationsModal from '../components/PushNotificationsModal.jsx';
 
 const TAB_ORDER = ['tasks', 'query', 'profile'];
 
@@ -73,6 +75,7 @@ export default function WorkerView() {
   const [sopClosing, setSopClosing] = useState(false);
   const [showAttendance, setShowAttendance] = useState(false);
   const [attendanceOrigin, setAttendanceOrigin] = useState(null);
+  const [showAlerts, setShowAlerts] = useState(false);
   const [loadingData, setLoadingData] = useState(true);
 
   // Brief opening animation with the staff member's real name (plays once on mount)
@@ -1076,6 +1079,48 @@ export default function WorkerView() {
                       </div>
                     </div>
                   </div>
+
+                  {/* Push Alerts & Reminders Settings */}
+                  <button
+                    type="button"
+                    className="w-card w-week-card"
+                    style={{
+                      padding: '16px 20px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 12,
+                      textAlign: 'left',
+                    }}
+                    onClick={() => setShowAlerts(true)}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+                      <div
+                        style={{
+                          width: 40,
+                          height: 40,
+                          borderRadius: 12,
+                          background: 'var(--w-tab-soft)',
+                          color: 'var(--w-tab-accent)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flexShrink: 0,
+                        }}
+                      >
+                        <Bell size={20} />
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: 15.5, fontWeight: 800, color: 'var(--w-ink)' }}>
+                          Alerts &amp; reminders
+                        </div>
+                        <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--w-muted)' }}>
+                          Task reminders, overdue alerts &amp; notices
+                        </div>
+                      </div>
+                    </div>
+                    <ChevronRight size={18} color="var(--w-muted)" />
+                  </button>
                 </div>
               )}
             </div>
@@ -1139,6 +1184,14 @@ export default function WorkerView() {
           loadTodayAttendance();
         }}
         origin={checkInOrigin}
+      />
+
+      <PushNotificationsModal
+        open={showAlerts}
+        onClose={() => setShowAlerts(false)}
+        userId={profile.id}
+        restaurantId={profile.restaurant_id}
+        role="worker"
       />
     </div>
   );

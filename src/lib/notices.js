@@ -1,4 +1,5 @@
 import { supabase } from './supabase.js';
+import { notifyNoticePush } from './pushNotifications.js';
 
 const NOTICES_LOCAL_KEY = 'sop_fast_notices_local_v1';
 const ACKS_LOCAL_KEY = 'sop_fast_notice_acks_local_v1';
@@ -119,7 +120,10 @@ export async function createNotice({
   };
 
   const { data, error } = await supabase.from('notices').insert(payload).select().single();
-  if (!error) return { data, error: null };
+  if (!error) {
+    if (data?.id) notifyNoticePush(data.id);
+    return { data, error: null };
+  }
   if (!isMissingNoticesTableError(error)) return { data: null, error };
 
   const newRow = {

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sop-fast-pwa-v4';
+const CACHE_NAME = 'sop-fast-pwa-v5';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -93,6 +93,78 @@ self.addEventListener('fetch', (event) => {
         });
         return networkResponse;
       });
+    })
+  );
+});
+
+// Web Push event: display OS-level notification even when app is closed
+self.addEventListener('push', (event) => {
+  let payload = {
+    title: 'SOP-Fast',
+    body: 'You have an operational update waiting.',
+    url: '/',
+    tag: 'sop-fast',
+    renotify: false,
+  };
+
+  if (event.data) {
+    try {
+      const parsed = event.data.json();
+      if (parsed && typeof parsed === 'object') {
+        payload = {
+          title: typeof parsed.title === 'string' ? parsed.title.slice(0, 120) : payload.title,
+          body: typeof parsed.body === 'string' ? parsed.body.slice(0, 320) : payload.body,
+          url: typeof parsed.url === 'string' ? parsed.url : '/',
+          tag: typeof parsed.tag === 'string' ? parsed.tag.slice(0, 80) : payload.tag,
+          renotify: Boolean(parsed.renotify),
+        };
+      }
+    } catch {
+      const text = event.data.text();
+      if (text) payload.body = text.slice(0, 320);
+    }
+  }
+
+  const safeUrl =
+    typeof payload.url === 'string' && payload.url.startsWith('/') && !payload.url.startsWith('//')
+      ? payload.url
+      : '/';
+
+  event.waitUntil(
+    self.registration.showNotification(payload.title, {
+      body: payload.body,
+      icon: '/favicon.svg',
+      badge: '/favicon.svg',
+      tag: payload.tag,
+      renotify: payload.renotify,
+      data: { url: safeUrl },
+    })
+  );
+});
+
+// Notification click event: focus existing app tab or open same-origin path
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const rawUrl = event.notification?.data?.url;
+  const safePath =
+    typeof rawUrl === 'string' && rawUrl.startsWith('/') && !rawUrl.startsWith('//') ? rawUrl : '/';
+  const targetUrl = new URL(safePath, self.location.origin).href;
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+      for (const client of windowClients) {
+        if (client.url.startsWith(self.location.origin) && 'focus' in client) {
+          client.focus();
+          if ('navigate' in client && client.url !== targetUrl) {
+            return client.navigate(targetUrl).catch(() => client);
+          }
+          return client;
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+      return undefined;
     })
   );
 });
