@@ -1,103 +1,113 @@
 import { todayKey } from './api.js';
 
-export const XP_PER_STEP = 10;
-export const XP_PER_SOP = 25;
-
 const toLocalKey = (date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 
 const DAY_LABELS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
-export function computeWorkerStats(sops = [], completions = []) {
+/**
+ * Computes real attendance and work rating metrics from actual SOP assignments
+ * and completion rows (zero gamification / XP / streaks).
+ */
+export function computeWorkerMetrics(sops = [], completions = [], profile = null) {
   const today = todayKey();
-  const completedDates = new Set();
-  let totalXp = 0;
-  let todayXp = 0;
-  let completedAllTimeCount = 0;
-  let photosTakenCount = 0;
+  const presentDates = new Set();
+  const leaveDates = new Set(Array.isArray(profile?.leave_dates) ? profile.leave_dates : []);
 
   completions.forEach((comp) => {
     const stepCs = comp.step_completions || {};
-    const stepEntries = Object.values(stepCs);
-    const doneSteps = stepEntries.filter((s) => s?.done).length;
-    const photos = stepEntries.filter((s) => Boolean(s?.photo_url)).length;
-    photosTakenCount += photos;
+    const hasActivity =
+      Boolean(comp.completed_at) || Object.values(stepCs).some((s) => Boolean(s?.done));
+    if (!hasActivity) return;
 
-    const stepXp = doneSteps * XP_PER_STEP;
-    const bonusXp = comp.completed_at ? XP_PER_SOP : 0;
-    totalXp += stepXp + bonusXp;
-
-    if (comp.day_key === today) {
-      todayXp += stepXp + bonusXp;
-    } else if (comp.completed_at && toLocalKey(new Date(comp.completed_at)) === today) {
-      todayXp += bonusXp;
-    }
-
-    if (comp.completed_at) {
-      completedAllTimeCount += 1;
-      const doneDate = comp.day_key && /^\d{4}-\d{2}-\d{2}$/.test(comp.day_key)
+    const dateKey =
+      comp.day_key && /^\d{4}-\d{2}-\d{2}$/.test(comp.day_key)
         ? comp.day_key
-        : toLocalKey(new Date(comp.completed_at));
-      completedDates.add(doneDate);
-    }
+        : comp.completed_at
+        ? toLocalKey(new Date(comp.completed_at))
+        : today;
+    presentDates.add(dateKey);
   });
 
-  // Compute consecutive day streak ending today (or yesterday if not completed yet today)
-  let streak = 0;
-  const cursor = new Date();
-  cursor.setHours(12, 0, 0, 0);
-  if (!completedDates.has(toLocalKey(cursor))) {
-    cursor.setDate(cursor.getDate() - 1);
-  }
-  while (completedDates.has(toLocalKey(cursor))) {
-    streak += 1;
-    cursor.setDate(cursor.getDate() - 1);
-  }
+  // Fallback leave count if stored as a numeric column on profile
+  const numericLeave = Number(profile?.leave_days || 0);
+  const leaveDays = Math.max(leaveDates.size, Number.isFinite(numericLeave) ? numericLeave : 0);
+  const presentDays = presentDates.size;
 
-  // Last 7 days strip (oldest -> today)
-  const last7Days = [];
+  // Last 7 days attendance strip (oldest -> today)
+  const weekAttendance = [];
   for (let offset = 6; offset >= 0; offset--) {
     const d = new Date();
     d.setHours(12, 0, 0, 0);
     d.setDate(d.getDate() - offset);
     const key = toLocalKey(d);
-    last7Days.push({
+    const status = leaveDates.has(key)
+      ? 'leave'
+      : presentDates.has(key)
+      ? 'present'
+      : 'none';
+    weekAttendance.push({
       key,
       label: DAY_LABELS[d.getDay()],
       dayNum: d.getDate(),
-      done: completedDates.has(key),
+      status,
       isToday: offset === 0,
     });
   }
 
-  const completedTodayCount = sops.filter((sop) => {
-    if (sop.type === 'recurring') {
-      return completions.some((c) => c.sop_id === sop.id && c.day_key === today && c.completed_at);
-    }
-    return completions.some(
-      (c) =>
-        c.sop_id === sop.id &&
-        c.completed_at &&
-        toLocalKey(new Date(c.completed_at)) === today
-    );
-  }).length;
+  // Real work rating derived from actual step completion across assigned SOPs
+  let totalSteps = 0;
+  let doneSteps = 0;
+  let completedTodayCount = 0;
 
-  const activeTodayCount = sops.filter((sop) => {
-    if (sop.type === 'onetime') {
-      return !completions.some((c) => c.sop_id === sop.id && c.completed_at);
+  sops.forEach((sop) => {
+    const steps = sop.steps || [];
+    totalSteps += steps.length;
+
+    const comp =
+      sop.type === 'onetime'
+        ? completions.find((c) => c.sop_id === sop.id && c.completed_at) ||
+          completions.find((c) => c.sop_id === sop.id && c.day_key === 'once')
+        : completions.find((c) => c.sop_id === sop.id && c.day_key === today);
+
+    if (comp?.completed_at) {
+      doneSteps += steps.length;
+      if (
+        sop.type === 'recurring' ||
+        toLocalKey(new Date(comp.completed_at)) === today
+      ) {
+        completedTodayCount += 1;
+      }
+    } else if (comp?.step_completions) {
+      doneSteps += steps.filter((s) => comp.step_completions[s.id]?.done).length;
     }
-    return !completions.some((c) => c.sop_id === sop.id && c.day_key === today && c.completed_at);
-  }).length;
+  });
+
+  const completionPct = totalSteps ? Math.round((doneSteps / totalSteps) * 100) : 0;
+
+  let ratingLabel = 'No tasks';
+  let ratingTone = 'neutral';
+  if (totalSteps > 0) {
+    if (completionPct >= 80) {
+      ratingLabel = 'Good';
+      ratingTone = 'good';
+    } else if (completionPct >= 45) {
+      ratingLabel = 'Okay';
+      ratingTone = 'warn';
+    } else {
+      ratingLabel = 'Needs work';
+      ratingTone = 'bad';
+    }
+  }
 
   return {
-    totalXp,
-    todayXp,
-    streak,
+    presentDays,
+    leaveDays,
+    weekAttendance,
     completedTodayCount,
-    totalTasksToday: completedTodayCount + activeTodayCount,
-    activeTodayCount,
-    completedAllTimeCount,
-    photosTakenCount,
-    last7Days,
+    totalTasks: sops.length,
+    completionPct,
+    ratingLabel,
+    ratingTone,
   };
 }

@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
 import { isMockSupabase } from '../lib/supabase.js';
-import chefMascotImg from '../assets/images/sop_chef_mascot_1797962249430.jpg';
 
 export default function Login() {
   const { signIn } = useAuth();
@@ -25,7 +24,7 @@ export default function Login() {
 
   return (
     <div
-      className="duo-app"
+      className="w-app"
       style={{
         display: 'flex',
         alignItems: 'center',
@@ -33,35 +32,24 @@ export default function Login() {
         padding: 20,
       }}
     >
-      <div style={{ maxWidth: 420, width: '100%' }}>
+      <div style={{ maxWidth: 400, width: '100%' }}>
         <div style={{ textAlign: 'center', marginBottom: 24 }}>
-          <img
-            src={chefMascotImg}
-            alt="SOP-Fast mascot"
-            className="duo-mascot"
-            style={{ width: 120, height: 120, margin: '0 auto 6px', display: 'block' }}
-          />
-          <h1
-            style={{
-              fontSize: 34,
-              fontWeight: 900,
-              margin: '0 0 4px',
-              color: 'var(--duo-green-dark)',
-              letterSpacing: '-0.03em',
-            }}
-          >
+          <div className="brand-mark" style={{ width: 52, height: 52, fontSize: 26, margin: '0 auto 14px' }}>
+            S
+          </div>
+          <h1 style={{ fontSize: 28, fontWeight: 900, margin: '0 0 4px', letterSpacing: '-0.02em' }}>
             SOP-Fast
           </h1>
-          <p style={{ color: 'var(--duo-muted)', margin: 0, fontSize: 15, fontWeight: 700 }}>
-            Daily checklists that keep your kitchen sharp
+          <p style={{ color: 'var(--w-muted)', margin: 0, fontSize: 14, fontWeight: 600 }}>
+            Daily checklists for your team
           </p>
         </div>
 
-        <div className="duo-card" style={{ padding: 24 }}>
-          <label className="duo-label" htmlFor="login-phone">Phone number</label>
+        <div className="w-card" style={{ padding: 22 }}>
+          <label className="w-label" htmlFor="login-phone">Phone number</label>
           <input
             id="login-phone"
-            className="duo-input"
+            className="w-input"
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             placeholder="9000000010"
@@ -69,40 +57,40 @@ export default function Login() {
             autoComplete="tel"
           />
           <div style={{ height: 14 }} />
-          <label className="duo-label" htmlFor="login-password">Password</label>
+          <label className="w-label" htmlFor="login-password">Password</label>
           <input
             id="login-password"
-            className="duo-input"
+            className="w-input"
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && submit()}
-            placeholder="Enter password"
+            placeholder="Password"
             autoComplete="current-password"
           />
           {error && (
-            <div style={{ color: 'var(--duo-red-ink)', fontSize: 13.5, fontWeight: 800, marginTop: 12 }}>
+            <div style={{ color: 'var(--w-red)', fontSize: 13, fontWeight: 700, marginTop: 12 }}>
               {error}
             </div>
           )}
           <button
             type="button"
-            className="duo-btn duo-btn-green duo-btn-full"
+            className="w-btn w-btn-primary w-btn-full"
             onClick={submit}
             disabled={busy}
-            style={{ marginTop: 20 }}
+            style={{ marginTop: 18 }}
           >
             <span>{busy ? 'Signing in...' : 'Sign in'}</span>
-            <ChevronRight size={18} strokeWidth={2.8} />
+            <ChevronRight size={16} />
           </button>
         </div>
 
         <div
           style={{
             marginTop: 18,
-            fontSize: 13,
-            color: 'var(--duo-muted)',
-            fontWeight: 700,
+            fontSize: 12.5,
+            color: 'var(--w-muted)',
+            fontWeight: 600,
             lineHeight: 1.6,
             textAlign: 'center',
           }}
@@ -110,9 +98,9 @@ export default function Login() {
           Forgot your password? Ask your manager to reset it.
           {isMockSupabase && (
             <div style={{ marginTop: 8 }}>
-              Local demo — Worker: <strong style={{ color: 'var(--duo-ink)' }}>9000000010</strong> / Manager:{' '}
-              <strong style={{ color: 'var(--duo-ink)' }}>9000000005</strong> (password:{' '}
-              <strong style={{ color: 'var(--duo-ink)' }}>password</strong>)
+              Demo — Worker: <strong style={{ color: 'var(--w-ink)' }}>9000000010</strong> / Manager:{' '}
+              <strong style={{ color: 'var(--w-ink)' }}>9000000005</strong> (password:{' '}
+              <strong style={{ color: 'var(--w-ink)' }}>password</strong>)
             </div>
           )}
         </div>
