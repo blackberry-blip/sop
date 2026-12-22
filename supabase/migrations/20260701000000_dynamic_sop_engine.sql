@@ -50,12 +50,15 @@ create table if not exists public.attendance_logs (
   worker_id uuid not null references public.profiles(id) on delete cascade,
   day_key text not null,
   checked_in_at timestamptz not null default now(),
+  checked_out_at timestamptz,
   lat double precision,
   lng double precision,
   distance_meters integer,
   method text not null default 'qr',
   unique (worker_id, day_key)
 );
+
+alter table public.attendance_logs add column if not exists checked_out_at timestamptz;
 
 alter table public.profiles add column if not exists outlet_id uuid references public.outlets(id) on delete set null;
 alter table public.sops add column if not exists outlet_id uuid references public.outlets(id) on delete set null;
@@ -113,6 +116,11 @@ create policy "attendance_read_restaurant" on public.attendance_logs
 drop policy if exists "attendance_insert_self" on public.attendance_logs;
 create policy "attendance_insert_self" on public.attendance_logs
   for insert with check (worker_id = auth.uid());
+
+drop policy if exists "attendance_update_self" on public.attendance_logs;
+create policy "attendance_update_self" on public.attendance_logs
+  for update using (worker_id = auth.uid())
+  with check (worker_id = auth.uid());
 
 -- 1. Expand profile roles to support distinct 'owner', 'manager', and 'worker' tiers
 do $$

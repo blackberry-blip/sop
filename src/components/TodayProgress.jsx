@@ -1467,6 +1467,44 @@ function CompletionViewer({
                     </div>
                   )}
 
+                  {Array.isArray(s?.history) && s.history.length > 0 && (
+                    <div
+                      style={{
+                        marginTop: 8,
+                        padding: '8px 11px',
+                        borderRadius: 12,
+                        background: '#ffffff',
+                        border: '1px solid #d6d2fa',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 4,
+                      }}
+                    >
+                      <div style={{ fontSize: 12, fontWeight: 800, color: '#4c43d6' }}>
+                        Repeat checks ({s.history.length})
+                      </div>
+                      {s.history.map((h, hIdx) => (
+                        <div
+                          key={`${h.ts}-${hIdx}`}
+                          className="w-num"
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            gap: 8,
+                            fontSize: 12.5,
+                            fontWeight: 700,
+                            color: 'var(--w-ink)',
+                          }}
+                        >
+                          <span>{h.summary || 'Checked'}</span>
+                          <span style={{ color: 'var(--w-muted)' }}>
+                            {new Date(h.ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
                   {s?.ts && (
                     <div className="w-num" style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--w-muted)', marginTop: 4 }}>
                       Completed {new Date(s.ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}

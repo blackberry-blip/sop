@@ -2,6 +2,7 @@ import { supabase } from './supabase.js';
 import { todayKey } from './api.js';
 
 const ATTENDANCE_LOCAL_KEY = 'sop_fast_attendance_logs_v1';
+const CHECKOUT_LOCAL_KEY = 'sop_fast_attendance_checkouts_v1';
 export const ATTENDANCE_CHANGED_EVENT = 'sop-fast-attendance-changed';
 
 const makeId = () =>
@@ -22,6 +23,50 @@ function isMissingAttendanceTableError(error) {
     code === '42P01' ||
     /schema cache|could not find the table|relation .*attendance_logs.* does not exist/i.test(msg)
   );
+}
+
+function isMissingCheckOutColumnError(error) {
+  if (!error) return false;
+  const code = String(error.code || '');
+  const msg = String(error.message || '');
+  return (
+    code === 'PGRST204' ||
+    code === '42703' ||
+    /checked_out_at|schema cache|column .* does not exist/i.test(msg)
+  );
+}
+
+function readCheckOutMap() {
+  try {
+    const raw = localStorage.getItem(CHECKOUT_LOCAL_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveCheckOutFallback(workerId, dayKey, checkedOutAt) {
+  if (!workerId || !dayKey) return;
+  try {
+    const map = readCheckOutMap();
+    map[`${workerId}:${dayKey}`] = checkedOutAt;
+    localStorage.setItem(CHECKOUT_LOCAL_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(ATTENDANCE_CHANGED_EVENT));
+  }
+}
+
+function mergeCheckOuts(rows = []) {
+  const map = readCheckOutMap();
+  return rows.map((row) => {
+    if (row.checked_out_at) return row;
+    const localOut = map[`${row.worker_id}:${row.day_key}`];
+    return localOut ? { ...row, checked_out_at: localOut } : row;
+  });
 }
 
 function readLocal() {
@@ -164,7 +209,7 @@ export async function listAttendanceLogs({ restaurantId, workerId, dayKey } = {}
   if (dayKey) query = query.eq('day_key', dayKey);
 
   const { data, error } = await query;
-  if (!error) return { data: data || [], error: null };
+  if (!error) return { data: mergeCheckOuts(data || []), error: null };
   if (!isMissingAttendanceTableError(error)) return { data: [], error };
 
   let rows = readLocal();
@@ -172,7 +217,7 @@ export async function listAttendanceLogs({ restaurantId, workerId, dayKey } = {}
   if (workerId) rows = rows.filter((r) => r.worker_id === workerId);
   if (dayKey) rows = rows.filter((r) => r.day_key === dayKey);
   rows.sort((a, b) => String(b.checked_in_at || '').localeCompare(String(a.checked_in_at || '')));
-  return { data: rows, error: null };
+  return { data: mergeCheckOuts(rows), error: null };
 }
 
 export async function recordAttendanceCheckIn({
@@ -217,4 +262,39 @@ export async function recordAttendanceCheckIn({
   const newRow = { id: makeId(), ...payload };
   writeLocal([newRow, ...rows]);
   return { data: newRow, error: null };
+}
+
+export async function recordAttendanceCheckOut({ log, workerId, dayKey = todayKey() }) {
+  const targetWorkerId = workerId || log?.worker_id;
+  const targetDayKey = dayKey || log?.day_key || todayKey();
+  const checkedOutAt = new Date().toISOString();
+
+  // Always update local fallback immediately so UI stays consistent even before migration
+  if (log?.id) {
+    const { data, error } = await supabase
+      .from('attendance_logs')
+      .update({ checked_out_at: checkedOutAt })
+      .eq('id', log.id)
+      .select()
+      .single();
+    if (!error && data) {
+      saveCheckOutFallback(targetWorkerId, targetDayKey, data.checked_out_at || checkedOutAt);
+      return { data, error: null };
+    }
+    if (error && !isMissingAttendanceTableError(error) && !isMissingCheckOutColumnError(error)) {
+      // RLS might block update before migration — store locally and return soft success
+      saveCheckOutFallback(targetWorkerId, targetDayKey, checkedOutAt);
+      return { data: { ...log, checked_out_at: checkedOutAt }, error: null };
+    }
+  }
+
+  saveCheckOutFallback(targetWorkerId, targetDayKey, checkedOutAt);
+  const rows = readLocal();
+  const nextRows = rows.map((r) =>
+    r.worker_id === targetWorkerId && r.day_key === targetDayKey
+      ? { ...r, checked_out_at: checkedOutAt }
+      : r
+  );
+  writeLocal(nextRows);
+  return { data: { ...(log || { worker_id: targetWorkerId, day_key: targetDayKey }), checked_out_at: checkedOutAt }, error: null };
 }

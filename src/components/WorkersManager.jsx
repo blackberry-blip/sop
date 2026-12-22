@@ -79,8 +79,16 @@ export default function WorkersManager({
     return map;
   }, [attendanceLogs, todayStr]);
 
-  const checkedInTodayCount = useMemo(
-    () => workers.filter((w) => checkedInTodayMap.has(w.id)).length,
+  const activeCheckedInCount = useMemo(
+    () => workers.filter((w) => {
+      const log = checkedInTodayMap.get(w.id);
+      return Boolean(log && !log.checked_out_at);
+    }).length,
+    [workers, checkedInTodayMap]
+  );
+
+  const checkedOutCount = useMemo(
+    () => workers.filter((w) => Boolean(checkedInTodayMap.get(w.id)?.checked_out_at)).length,
     [workers, checkedInTodayMap]
   );
 
@@ -277,7 +285,11 @@ export default function WorkersManager({
           </h1>
           <div className="m-meta-line w-num">
             {workers.length} {workers.length === 1 ? 'staff member' : 'staff members'}
-            {workers.length > 0 ? ` · ${checkedInTodayCount}/${workers.length} checked in today` : ''}
+            {workers.length > 0
+              ? checkedOutCount > 0
+                ? ` · ${activeCheckedInCount} in · ${checkedOutCount} out`
+                : ` · ${activeCheckedInCount}/${workers.length} checked in today`
+              : ''}
           </div>
         </div>
         <div className="m-toolbar-actions">
@@ -360,9 +372,13 @@ export default function WorkersManager({
                       </div>
                       {todayLog && (
                         <span
-                          className="m-avatar-tick"
-                          title={`Checked in today at ${new Date(todayLog.checked_in_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`}
-                          aria-label="Checked in today"
+                          className={`m-avatar-tick ${todayLog.checked_out_at ? 'is-out' : ''}`}
+                          title={
+                            todayLog.checked_out_at
+                              ? `In ${new Date(todayLog.checked_in_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} · Out ${new Date(todayLog.checked_out_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+                              : `Checked in today at ${new Date(todayLog.checked_in_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+                          }
+                          aria-label={todayLog.checked_out_at ? 'Checked out today' : 'Checked in today'}
                         >
                           <Check size={11} strokeWidth={3.5} />
                         </span>
@@ -374,6 +390,9 @@ export default function WorkersManager({
                       </div>
                       <div className="m-meta-line w-num">
                         {w.worker_role || 'Staff'} · {w.phone}
+                        {todayLog?.checked_out_at
+                          ? ` · Out ${new Date(todayLog.checked_out_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+                          : ''}
                       </div>
                     </div>
                     <button

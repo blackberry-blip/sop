@@ -1673,6 +1673,24 @@ body {
   color: #ffffff;
   box-shadow: 0 6px 16px rgba(15, 138, 95, 0.24);
 }
+.w-checkin-icon-btn.is-checked-in {
+  background: #dc2626;
+  border-color: rgba(255, 255, 255, 0.92);
+  color: #ffffff;
+  box-shadow: 0 6px 16px rgba(220, 38, 38, 0.25);
+}
+.w-checkin-icon-btn.is-out {
+  background: #64748b;
+  border-color: rgba(255, 255, 255, 0.9);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(100, 116, 139, 0.22);
+  cursor: default;
+}
+.w-greeting-checkin-btn.is-checkout {
+  background: rgba(254, 242, 242, 0.96);
+  color: #b91c1c;
+  border-color: #fecaca;
+}
 .w-report-icon-btn {
   position: relative;
 }
@@ -1883,6 +1901,10 @@ body {
 .m-avatar-tick.is-lg {
   width: 22px;
   height: 22px;
+}
+.m-avatar-tick.is-out {
+  background: #64748b;
+  box-shadow: 0 2px 6px rgba(100, 116, 139, 0.3);
 }
 
 /* Staff details modal visual summary */

@@ -14,6 +14,8 @@ import {
   Paperclip,
   ChevronDown,
   ChevronUp,
+  Search,
+  RotateCw,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase.js';
 import { uid } from '../lib/api.js';
@@ -46,7 +48,11 @@ import {
   recordSopVersionSnapshot,
   isMissingDynamicSopColumnError,
   uploadReferenceFile,
-  getScheduleTriggerLabel,
+  WEEKDAY_OPTIONS,
+  INTERVAL_PRESETS,
+  STEP_REPEAT_PRESETS,
+  formatIntervalMinutes,
+  formatScheduleSummary,
 } from '../lib/sopEngine.js';
 import { saveEntityOutletFallback, getEntityOutletId } from '../lib/outlets.js';
 import InAppSelect from './InAppSelect.jsx';
@@ -163,6 +169,7 @@ export default function SopsManager({
     department: selectedDept !== 'All' ? selectedDept : 'Kitchen',
     type: 'recurring',
     schedule_trigger: 'daily',
+    schedule_config: {},
     verification_mode: 'manager_approval',
     priority: 'normal',
     due_time: '',
@@ -227,6 +234,7 @@ export default function SopsManager({
       verification_mode: sop.verification_mode || 'manager_approval',
       priority: sop.priority || 'normal',
       schedule_trigger: scheduleTrigger,
+      schedule_config: sop.schedule_config || {},
     };
 
     const normalizedSteps = sop.steps.map(normalizeSopStep);
@@ -504,8 +512,9 @@ export default function SopsManager({
                       </button>
                     </div>
                     <div className="m-meta-line w-num" style={{ marginTop: 4 }}>
-                      {getScheduleTriggerLabel(getSopMeta(sop).schedule_trigger)} · {sop.steps.length} steps
+                      {formatScheduleSummary(getSopMeta(sop))} · {sop.steps.length} steps
                       {photoCount > 0 ? ` · ${photoCount} photo` : ''}
+                      {(sop.steps || []).some((s) => Number(s.repeatIntervalMin) > 0) ? ' · Repeating step' : ''}
                       {specialTypes.length > 0 ? ` · ${specialTypes.slice(0, 3).join(', ')}${specialTypes.length > 3 ? '…' : ''}` : ''}
                       {due ? ` · Due ${formatDueTime(due)}` : ''}
                       {getSopMeta(sop).category ? ` · ${getSopMeta(sop).category}` : ''}
@@ -578,8 +587,20 @@ function SopEditorModal({
   const [expandedSteps, setExpandedSteps] = useState({});
   const [uploadingRefStepId, setUploadingRefStepId] = useState(null);
   const [deptTick, setDeptTick] = useState(0);
+  const [staffSearch, setStaffSearch] = useState('');
 
   const update = (patch) => setSop({ ...sop, ...patch });
+  const scheduleTrigger = sop.schedule_trigger || (sop.type === 'onetime' ? 'once' : 'daily');
+  const scheduleConfig = sop.schedule_config || {};
+  const updateScheduleConfig = (patch) =>
+    update({ schedule_config: { ...scheduleConfig, ...patch } });
+  const toggleWeekday = (dayId) => {
+    const current = Array.isArray(scheduleConfig.days_of_week) ? scheduleConfig.days_of_week : [];
+    const next = current.includes(dayId)
+      ? current.filter((d) => d !== dayId)
+      : [...current, dayId];
+    updateScheduleConfig({ days_of_week: next });
+  };
   const updateStep = (id, patch) =>
     setSop({ ...sop, steps: sop.steps.map((s) => (s.id === id ? { ...s, ...patch } : s)) });
   const addStep = () =>
@@ -713,7 +734,7 @@ function SopEditorModal({
             <InAppSelect
               id="sop-type"
               ariaLabel="Schedule"
-              value={sop.schedule_trigger || (sop.type === 'onetime' ? 'once' : 'daily')}
+              value={scheduleTrigger}
               options={SCHEDULE_TRIGGERS.map((t) => ({ value: t.id, label: t.label }))}
               onChange={(trigger) =>
                 update({ schedule_trigger: trigger, type: trigger === 'once' ? 'onetime' : 'recurring' })
@@ -721,6 +742,160 @@ function SopEditorModal({
             />
           </div>
         </div>
+
+        {/* Dynamic Schedule Configuration Options */}
+        {scheduleTrigger === 'weekly' && (
+          <div style={{ marginTop: 12, padding: '12px 14px', borderRadius: 14, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+            <div className="w-label" style={{ marginBottom: 8 }}>Which day(s) of the week?</div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {WEEKDAY_OPTIONS.map((d) => {
+                const active = Array.isArray(scheduleConfig.days_of_week) && scheduleConfig.days_of_week.includes(d.id);
+                return (
+                  <button
+                    key={d.id}
+                    type="button"
+                    className={`m-chip-btn ${active ? 'active' : ''}`}
+                    style={{ padding: '6px 11px', fontSize: 12.5, borderColor: active ? undefined : '#e2e8f0', background: active ? undefined : '#fff' }}
+                    onClick={() => toggleWeekday(d.id)}
+                  >
+                    {d.short}
+                  </button>
+                );
+              })}
+            </div>
+            <div style={{ marginTop: 10, maxWidth: 220 }}>
+              <label className="w-label" htmlFor="sop-week-start" style={{ fontSize: 12 }}>Start date (optional)</label>
+              <input
+                id="sop-week-start"
+                type="date"
+                className="w-input w-num"
+                style={{ minHeight: 40, background: '#fff', fontSize: 13.5 }}
+                value={scheduleConfig.start_date || ''}
+                onChange={(e) => updateScheduleConfig({ start_date: e.target.value })}
+              />
+            </div>
+          </div>
+        )}
+
+        {scheduleTrigger === 'monthly' && (
+          <div style={{ marginTop: 12, padding: '12px 14px', borderRadius: 14, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+            <div className="w-label" style={{ marginBottom: 8 }}>Day of the month</div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+              {[
+                { val: '1', label: '1st' },
+                { val: '15', label: '15th' },
+                { val: 'last', label: 'Last day' },
+              ].map((preset) => {
+                const active = String(scheduleConfig.day_of_month || '') === preset.val;
+                return (
+                  <button
+                    key={preset.val}
+                    type="button"
+                    className={`m-chip-btn ${active ? 'active' : ''}`}
+                    style={{ padding: '6px 11px', fontSize: 12.5, borderColor: active ? undefined : '#e2e8f0', background: active ? undefined : '#fff' }}
+                    onClick={() => updateScheduleConfig({ day_of_month: preset.val })}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+              <input
+                type="number"
+                min="1"
+                max="31"
+                aria-label="Custom day of month"
+                className="w-input w-num"
+                style={{ minHeight: 38, width: 110, background: '#fff', fontSize: 13.5, padding: '0 10px' }}
+                value={scheduleConfig.day_of_month && scheduleConfig.day_of_month !== 'last' ? scheduleConfig.day_of_month : ''}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (!v) updateScheduleConfig({ day_of_month: '' });
+                  else updateScheduleConfig({ day_of_month: String(Math.max(1, Math.min(31, Math.floor(Number(v) || 1)))) });
+                }}
+                placeholder="Date (1–31)"
+              />
+            </div>
+            <div style={{ marginTop: 10, maxWidth: 220 }}>
+              <label className="w-label" htmlFor="sop-month-start" style={{ fontSize: 12 }}>Start date (optional)</label>
+              <input
+                id="sop-month-start"
+                type="date"
+                className="w-input w-num"
+                style={{ minHeight: 40, background: '#fff', fontSize: 13.5 }}
+                value={scheduleConfig.start_date || ''}
+                onChange={(e) => updateScheduleConfig({ start_date: e.target.value })}
+              />
+            </div>
+          </div>
+        )}
+
+        {scheduleTrigger === 'interval' && (() => {
+          const mins = Number(scheduleConfig.interval_minutes || 120);
+          const presetVals = INTERVAL_PRESETS.filter((p) => p.value !== 'custom').map((p) => Number(p.value));
+          const isCustom = !presetVals.includes(mins);
+          return (
+            <div style={{ marginTop: 12, padding: '12px 14px', borderRadius: 14, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+              <div className="w-label" style={{ marginBottom: 8 }}>Repeat interval during operating hours</div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                <div style={{ minWidth: 170, flex: '1 1 170px', maxWidth: 230 }}>
+                  <InAppSelect
+                    id="sop-interval-preset"
+                    ariaLabel="Repeat interval"
+                    value={isCustom ? 'custom' : String(mins)}
+                    options={INTERVAL_PRESETS}
+                    onChange={(val) => {
+                      if (val === 'custom') updateScheduleConfig({ interval_minutes: mins || 90 });
+                      else updateScheduleConfig({ interval_minutes: Number(val) });
+                    }}
+                  />
+                </div>
+                {isCustom && (
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <input
+                      type="number"
+                      min="5"
+                      className="w-input w-num"
+                      style={{ minHeight: 40, width: 92, background: '#fff', fontSize: 13.5, padding: '0 10px' }}
+                      value={mins || ''}
+                      onChange={(e) => updateScheduleConfig({ interval_minutes: Math.max(5, Number(e.target.value) || 0) })}
+                      placeholder="Mins"
+                    />
+                    <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--w-muted)' }}>minutes</span>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+
+        {scheduleTrigger === 'manual' && (
+          <div style={{ marginTop: 12, padding: '12px 14px', borderRadius: 14, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+            <div className="m-grid-2">
+              <div>
+                <label className="w-label" htmlFor="sop-manual-date" style={{ fontSize: 12 }}>Target date (optional)</label>
+                <input
+                  id="sop-manual-date"
+                  type="date"
+                  className="w-input w-num"
+                  style={{ minHeight: 40, background: '#fff', fontSize: 13.5 }}
+                  value={scheduleConfig.manual_due_date || ''}
+                  onChange={(e) => updateScheduleConfig({ manual_due_date: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="w-label" htmlFor="sop-manual-note" style={{ fontSize: 12 }}>Reason / note (optional)</label>
+                <input
+                  id="sop-manual-note"
+                  className="w-input"
+                  style={{ minHeight: 40, background: '#fff', fontSize: 13.5 }}
+                  value={scheduleConfig.manual_note || ''}
+                  onChange={(e) => updateScheduleConfig({ manual_note: e.target.value })}
+                  placeholder="e.g. VIP setup, deep clean"
+                />
+              </div>
+            </div>
+          </div>
+        )}
 
         <div style={{ height: 12 }} />
         <div className="m-grid-2">
@@ -799,29 +974,103 @@ function SopEditorModal({
         )}
 
         <div style={{ height: 14 }} />
-        <label className="w-label">Assign to staff</label>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-          {workers.map((w) => {
-            const active = sop.assigned_to.includes(w.id);
-            return (
-              <button
-                key={w.id}
-                type="button"
-                className={`m-chip-btn ${active ? 'active' : ''}`}
-                style={{ borderColor: active ? undefined : '#e2e8f0', background: active ? undefined : '#f1f5f9' }}
-                onClick={() => toggleAssign(w.id)}
-              >
-                {active ? '✓ ' : ''}
-                {w.full_name}
-              </button>
-            );
-          })}
-          {workers.length === 0 && (
-            <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--w-muted)' }}>
-              Add staff in the Team tab first.
-            </span>
-          )}
-        </div>
+        {(() => {
+          const q = staffSearch.trim().toLowerCase();
+          const filteredStaff = workers.filter((w) => {
+            if (!q) return true;
+            const name = String(w.full_name || '').toLowerCase();
+            const role = String(w.worker_role || '').toLowerCase();
+            return name.includes(q) || role.includes(q);
+          });
+          return (
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 6 }}>
+                <label className="w-label" style={{ marginBottom: 0 }}>
+                  Assign to staff {sop.assigned_to.length > 0 ? `(${sop.assigned_to.length})` : ''}
+                </label>
+                {workers.length > 0 && (
+                  <div style={{ display: 'inline-flex', gap: 10 }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = new Set(sop.assigned_to);
+                        filteredStaff.forEach((w) => next.add(w.id));
+                        update({ assigned_to: Array.from(next) });
+                      }}
+                      style={{ border: 0, background: 'transparent', color: 'var(--w-tab-accent)', fontFamily: 'inherit', fontSize: 12, fontWeight: 800, cursor: 'pointer', padding: 0 }}
+                    >
+                      Select all
+                    </button>
+                    {sop.assigned_to.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => update({ assigned_to: [] })}
+                        style={{ border: 0, background: 'transparent', color: 'var(--w-muted)', fontFamily: 'inherit', fontSize: 12, fontWeight: 800, cursor: 'pointer', padding: 0 }}
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {workers.length > 0 && (
+                <div style={{ position: 'relative', marginBottom: 8 }}>
+                  <Search
+                    size={15}
+                    style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--w-muted)', pointerEvents: 'none' }}
+                  />
+                  <input
+                    className="w-input"
+                    style={{ minHeight: 40, fontSize: 13.5, paddingLeft: 36, paddingRight: staffSearch ? 34 : 12 }}
+                    value={staffSearch}
+                    onChange={(e) => setStaffSearch(e.target.value)}
+                    placeholder="Search staff by name or role..."
+                    aria-label="Search staff"
+                  />
+                  {staffSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setStaffSearch('')}
+                      aria-label="Clear staff search"
+                      style={{ position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)', border: 0, background: 'transparent', color: 'var(--w-muted)', cursor: 'pointer', padding: 4 }}
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                {filteredStaff.map((w) => {
+                  const active = sop.assigned_to.includes(w.id);
+                  return (
+                    <button
+                      key={w.id}
+                      type="button"
+                      className={`m-chip-btn ${active ? 'active' : ''}`}
+                      style={{ borderColor: active ? undefined : '#e2e8f0', background: active ? undefined : '#f1f5f9' }}
+                      onClick={() => toggleAssign(w.id)}
+                    >
+                      {active ? '✓ ' : ''}
+                      {w.full_name}
+                    </button>
+                  );
+                })}
+                {workers.length === 0 && (
+                  <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--w-muted)' }}>
+                    Add staff in the Team tab first.
+                  </span>
+                )}
+                {workers.length > 0 && filteredStaff.length === 0 && (
+                  <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--w-muted)' }}>
+                    No staff matching &ldquo;{staffSearch}&rdquo;
+                  </span>
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         <div style={{ height: 16 }} />
         <div className="w-label">Steps</div>
@@ -1102,10 +1351,56 @@ function SopEditorModal({
                         padding: 0,
                       }}
                     >
-                      <span>{isExpanded ? 'Hide details' : 'Instructions & ref'}</span>
+                      <span>
+                        {isExpanded
+                          ? 'Hide details'
+                          : Number(step.repeatIntervalMin) > 0
+                          ? `Repeat ${formatIntervalMinutes(step.repeatIntervalMin)} · Details`
+                          : 'Instructions & repeat'}
+                      </span>
                       {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
                     </button>
                   </div>
+
+                  {/* Quick recurring interval selector for repeating a step during the day */}
+                  {(() => {
+                    const repMin = Number(step.repeatIntervalMin || 0);
+                    const repPresets = STEP_REPEAT_PRESETS.filter((p) => p.value !== 'custom').map((p) => Number(p.value));
+                    const isRepCustom = repMin > 0 && !repPresets.includes(repMin);
+                    return (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 8 }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 800, color: 'var(--w-muted)' }}>
+                          <RotateCw size={12} /> Repeat step:
+                        </span>
+                        <div style={{ width: 132 }}>
+                          <InAppSelect
+                            id={`step-repeat-${step.id}`}
+                            ariaLabel="Repeat step interval"
+                            value={isRepCustom ? 'custom' : String(repMin)}
+                            options={STEP_REPEAT_PRESETS}
+                            onChange={(val) => {
+                              if (val === 'custom') updateStep(step.id, { repeatIntervalMin: repMin || 90 });
+                              else updateStep(step.id, { repeatIntervalMin: Number(val) });
+                            }}
+                          />
+                        </div>
+                        {isRepCustom && (
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                            <input
+                              type="number"
+                              min="5"
+                              className="w-input w-num"
+                              style={{ minHeight: 36, width: 76, background: '#fff', fontSize: 13, padding: '0 8px' }}
+                              value={repMin}
+                              onChange={(e) => updateStep(step.id, { repeatIntervalMin: Math.max(5, Number(e.target.value) || 0) })}
+                              placeholder="Min"
+                            />
+                            <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--w-muted)' }}>min</span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {isExpanded && (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8, paddingTop: 8, borderTop: '1px solid #e2e8f0' }}>

@@ -81,8 +81,136 @@ export function getScheduleTriggerLabel(triggerId) {
   return SCHEDULE_TRIGGERS.find((t) => t.id === triggerId)?.label || 'Daily';
 }
 
+export const WEEKDAY_OPTIONS = [
+  { id: 1, short: 'Mon', label: 'Monday' },
+  { id: 2, short: 'Tue', label: 'Tuesday' },
+  { id: 3, short: 'Wed', label: 'Wednesday' },
+  { id: 4, short: 'Thu', label: 'Thursday' },
+  { id: 5, short: 'Fri', label: 'Friday' },
+  { id: 6, short: 'Sat', label: 'Saturday' },
+  { id: 0, short: 'Sun', label: 'Sunday' },
+];
+
+export const INTERVAL_PRESETS = [
+  { value: '30', label: 'Every 30 min' },
+  { value: '60', label: 'Every 1 hour' },
+  { value: '120', label: 'Every 2 hours' },
+  { value: '180', label: 'Every 3 hours' },
+  { value: '240', label: 'Every 4 hours' },
+  { value: '360', label: 'Every 6 hours' },
+  { value: 'custom', label: 'Custom minutes' },
+];
+
+export const STEP_REPEAT_PRESETS = [
+  { value: '0', label: 'No repeat' },
+  { value: '30', label: 'Every 30m' },
+  { value: '60', label: 'Every 1h' },
+  { value: '120', label: 'Every 2h' },
+  { value: '180', label: 'Every 3h' },
+  { value: '240', label: 'Every 4h' },
+  { value: '360', label: 'Every 6h' },
+  { value: 'custom', label: 'Custom' },
+];
+
+export function formatIntervalMinutes(min) {
+  const m = Math.max(0, Math.round(Number(min) || 0));
+  if (!m) return '';
+  if (m < 60) return `${m}m`;
+  const hrs = Math.floor(m / 60);
+  const rem = m % 60;
+  return rem ? `${hrs}h ${rem}m` : `${hrs}h`;
+}
+
+function ordinalDay(n) {
+  const v = Number(n);
+  if (!Number.isFinite(v)) return '';
+  const mod100 = v % 100;
+  if (mod100 >= 11 && mod100 <= 13) return `${v}th`;
+  switch (v % 10) {
+    case 1:
+      return `${v}st`;
+    case 2:
+      return `${v}nd`;
+    case 3:
+      return `${v}rd`;
+    default:
+      return `${v}th`;
+  }
+}
+
 export function getVerificationModeLabel(modeId) {
   return VERIFICATION_MODES.find((m) => m.id === modeId)?.label || 'Manager approval';
+}
+
+export function formatScheduleSummary(meta = {}) {
+  const trigger = meta?.schedule_trigger || 'daily';
+  const cfg = meta?.schedule_config || {};
+  const base = getScheduleTriggerLabel(trigger);
+
+  if (trigger === 'weekly' && Array.isArray(cfg.days_of_week) && cfg.days_of_week.length > 0) {
+    const names = WEEKDAY_OPTIONS.filter((d) => cfg.days_of_week.includes(d.id)).map((d) => d.short);
+    return names.length ? `Weekly (${names.join(', ')})` : base;
+  }
+  if (trigger === 'monthly' && cfg.day_of_month) {
+    return cfg.day_of_month === 'last'
+      ? 'Monthly (Last day)'
+      : `Monthly (${ordinalDay(cfg.day_of_month)})`;
+  }
+  if (trigger === 'interval' && Number(cfg.interval_minutes) > 0) {
+    return `Every ${formatIntervalMinutes(cfg.interval_minutes)}`;
+  }
+  if (trigger === 'manual' && cfg.manual_due_date) {
+    return `Manual (${cfg.manual_due_date})`;
+  }
+  return base;
+}
+
+/** Evaluate recurring step interval state (e.g. temperature check every 4 hours) */
+export function getStepRepeatState(step, entry = {}, nowMs = Date.now()) {
+  const intervalMin = Math.max(0, Math.round(Number(step?.repeatIntervalMin || 0)));
+  if (!intervalMin) {
+    return {
+      isRecurring: false,
+      intervalMin: 0,
+      history: [],
+      lastTs: null,
+      nextDueAt: null,
+      isDueNow: false,
+      msUntilNext: 0,
+    };
+  }
+  const history = Array.isArray(entry?.history) ? entry.history : [];
+  const lastTs = history.length > 0 ? Number(history[history.length - 1]?.ts || 0) : Number(entry?.done ? entry?.ts || 0 : 0);
+  if (!lastTs) {
+    return {
+      isRecurring: true,
+      intervalMin,
+      history,
+      lastTs: null,
+      nextDueAt: null,
+      isDueNow: true,
+      msUntilNext: 0,
+    };
+  }
+  const nextDueAt = lastTs + intervalMin * 60 * 1000;
+  const msUntilNext = Math.max(0, nextDueAt - nowMs);
+  return {
+    isRecurring: true,
+    intervalMin,
+    history,
+    lastTs,
+    nextDueAt,
+    isDueNow: nowMs >= nextDueAt,
+    msUntilNext,
+  };
+}
+
+export function getDueRecurringSteps(sop, completion, nowMs = Date.now()) {
+  const stepCs = completion?.step_completions || {};
+  return (sop?.steps || []).filter((step) => {
+    const state = getStepRepeatState(step, stepCs[step.id], nowMs);
+    return state.isRecurring && state.lastTs && state.isDueNow;
+  });
 }
 
 /** Parse comma- or newline-separated options into a clean unique string array */
@@ -117,6 +245,9 @@ export function normalizeSopStep(s) {
   if (s.referenceUrl) clean.referenceUrl = s.referenceUrl;
   if (s.referenceName) clean.referenceName = s.referenceName;
   if (s.referenceType) clean.referenceType = s.referenceType;
+  if (Number(s.repeatIntervalMin) > 0) {
+    clean.repeatIntervalMin = Math.max(5, Math.round(Number(s.repeatIntervalMin)));
+  }
 
   if (stepType === 'inventory' || stepType === 'number') {
     if (s.unit?.trim()) clean.unit = s.unit.trim();
@@ -400,6 +531,7 @@ export function getSopMeta(sop) {
     verification_mode: sop?.verification_mode || local.verification_mode || 'manager_approval',
     priority: sop?.priority || local.priority || 'normal',
     schedule_trigger: sop?.schedule_trigger || local.schedule_trigger || fallbackTrigger,
+    schedule_config: sop?.schedule_config || local.schedule_config || {},
     current_version: Number(sop?.current_version || local.current_version || 1),
   };
 }

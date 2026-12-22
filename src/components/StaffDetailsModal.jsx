@@ -260,7 +260,11 @@ export default function StaffDetailsModal({
                 {worker.full_name?.[0] || 'E'}
               </div>
               {todayLog && (
-                <span className="m-avatar-tick is-lg" title="Checked in today" aria-label="Checked in today">
+                <span
+                  className={`m-avatar-tick is-lg ${todayLog.checked_out_at ? 'is-out' : ''}`}
+                  title={todayLog.checked_out_at ? 'Checked out today' : 'Checked in today'}
+                  aria-label={todayLog.checked_out_at ? 'Checked out today' : 'Checked in today'}
+                >
                   <Check size={12} strokeWidth={3.5} />
                 </span>
               )}
@@ -286,20 +290,39 @@ export default function StaffDetailsModal({
           </button>
         </div>
 
-        {/* Today check-in status pill */}
-        <div className={`m-today-status ${todayLog ? 'is-in' : 'is-out'}`}>
-          {todayLog ? (
-            <>
-              <Check size={16} strokeWidth={3} />
-              <span>Checked in today · {formatTime(todayLog.checked_in_at)}</span>
-            </>
-          ) : (
-            <>
-              <Clock size={16} />
-              <span>Not checked in yet today</span>
-            </>
-          )}
-        </div>
+        {/* Today check-in / check-out status pill */}
+        {(() => {
+          let durText = '';
+          if (todayLog?.checked_in_at && todayLog?.checked_out_at) {
+            const mins = Math.max(0, Math.round((new Date(todayLog.checked_out_at) - new Date(todayLog.checked_in_at)) / 60000));
+            const h = Math.floor(mins / 60);
+            const m = mins % 60;
+            durText = h > 0 ? ` (${h}h ${m}m)` : ` (${m}m)`;
+          }
+          const isIn = Boolean(todayLog && !todayLog.checked_out_at);
+          return (
+            <div className={`m-today-status ${isIn ? 'is-in' : 'is-out'}`}>
+              {todayLog?.checked_out_at ? (
+                <>
+                  <Check size={16} strokeWidth={3} />
+                  <span className="w-num">
+                    In {formatTime(todayLog.checked_in_at)} · Out {formatTime(todayLog.checked_out_at)}{durText}
+                  </span>
+                </>
+              ) : todayLog ? (
+                <>
+                  <Check size={16} strokeWidth={3} />
+                  <span className="w-num">Checked in today · {formatTime(todayLog.checked_in_at)}</span>
+                </>
+              ) : (
+                <>
+                  <Clock size={16} />
+                  <span>Not checked in yet today</span>
+                </>
+              )}
+            </div>
+          );
+        })()}
 
         {/* At-a-glance Present / Absent / Work Rating tiles */}
         <div className="m-staff-stats-grid">

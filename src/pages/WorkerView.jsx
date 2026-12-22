@@ -37,8 +37,9 @@ import {
   reportOverdueIfNeeded,
 } from '../lib/dueTime.js';
 import { listOutlets, OUTLETS_CHANGED_EVENT } from '../lib/outlets.js';
-import { listAttendanceLogs, ATTENDANCE_CHANGED_EVENT } from '../lib/attendance.js';
+import { listAttendanceLogs, recordAttendanceCheckOut, ATTENDANCE_CHANGED_EVENT } from '../lib/attendance.js';
 import { getCompletionReview, REVIEW_CHANGED_EVENT } from '../lib/reviews.js';
+import { getDueRecurringSteps } from '../lib/sopEngine.js';
 import { applyThemeColor, TAB_THEME_COLORS } from '../lib/themeColor.js';
 import WorkerSopRunner from '../components/WorkerSopRunner.jsx';
 import WorkerQueryTab from '../components/WorkerQueryTab.jsx';
@@ -61,6 +62,9 @@ export default function WorkerView() {
   const [todayCheckIn, setTodayCheckIn] = useState(null);
   const [attendanceLoaded, setAttendanceLoaded] = useState(false);
   const [showCheckIn, setShowCheckIn] = useState(false);
+  const [showCheckOutConfirm, setShowCheckOutConfirm] = useState(false);
+  const [checkingOut, setCheckingOut] = useState(false);
+  const [nowTick, setNowTick] = useState(() => Date.now());
   const [checkInOrigin, setCheckInOrigin] = useState(null);
   const pendingSopRef = useRef(null);
   const [taskFilter, setTaskFilter] = useState('active');
@@ -232,6 +236,11 @@ export default function WorkerView() {
     loadTodayAttendance();
   }, [loadSops, loadCompletions, loadQueries, loadNotices, loadHolidays, loadOutlets, loadTodayAttendance]);
 
+  useEffect(() => {
+    const id = window.setInterval(() => setNowTick(Date.now()), 30000);
+    return () => window.clearInterval(id);
+  }, []);
+
   // Automatic overdue task check & report to manager inbox (deduplicated per task+worker+day)
   useEffect(() => {
     if (!sops.length) return;
@@ -377,6 +386,23 @@ export default function WorkerView() {
     [launchTask]
   );
 
+  const handleConfirmCheckOut = async () => {
+    if (!todayCheckIn || todayCheckIn.checked_out_at) {
+      setShowCheckOutConfirm(false);
+      return;
+    }
+    setCheckingOut(true);
+    const { data } = await recordAttendanceCheckOut({
+      log: todayCheckIn,
+      workerId: profile.id,
+      dayKey: todayKey(),
+    });
+    setCheckingOut(false);
+    setShowCheckOutConfirm(false);
+    if (data) setTodayCheckIn(data);
+    loadTodayAttendance();
+  };
+
   const closeTask = useCallback(() => {
     if (closeSopTimerRef.current) window.clearTimeout(closeSopTimerRef.current);
     setSopClosing(true);
@@ -439,9 +465,10 @@ export default function WorkerView() {
       const dueTime = getSopDueTime(sop);
       const isOverdue = !isDone && isTaskOverdue(sop, completion);
       const review = getCompletionReview(completion);
-      return { sop, completion, prog, isDone, isInProgress, photoCount, dueTime, isOverdue, review };
+      const dueRepeatCount = getDueRecurringSteps(sop, completion, nowTick).length;
+      return { sop, completion, prog, isDone, isInProgress, photoCount, dueTime, isOverdue, review, dueRepeatCount };
     });
-  }, [sops, completions]);
+  }, [sops, completions, nowTick]);
 
   const openTasks = taskItems
     .filter((i) => !i.isDone)
@@ -454,6 +481,15 @@ export default function WorkerView() {
 
   const greeting = getTimeGreeting();
   const firstName = (profile.full_name || 'there').split(' ')[0];
+
+  const isActiveCheckedIn = Boolean(todayCheckIn && !todayCheckIn.checked_out_at);
+  const isCheckedOutToday = Boolean(todayCheckIn && todayCheckIn.checked_out_at);
+  const checkedInTimeLabel = todayCheckIn?.checked_in_at
+    ? new Date(todayCheckIn.checked_in_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+    : '';
+  const checkedOutTimeLabel = todayCheckIn?.checked_out_at
+    ? new Date(todayCheckIn.checked_out_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+    : '';
 
   const greetingNote =
     openTasks.length === 0
@@ -619,6 +655,10 @@ export default function WorkerView() {
                       <p className="w-greeting-sub">
                         {attendanceLoaded && !todayCheckIn
                           ? 'Check in first to start your tasks today.'
+                          : isCheckedOutToday
+                          ? `Checked out at ${checkedOutTimeLabel} · See you next shift.`
+                          : isActiveCheckedIn
+                          ? `In since ${checkedInTimeLabel} · ${greetingNote}`
                           : greetingNote}
                       </p>
                       {attendanceLoaded && !todayCheckIn && (
@@ -635,6 +675,16 @@ export default function WorkerView() {
                           <span>Check in</span>
                         </button>
                       )}
+                      {isActiveCheckedIn && (
+                        <button
+                          type="button"
+                          className="w-greeting-checkin-btn is-checkout"
+                          onClick={() => setShowCheckOutConfirm(true)}
+                        >
+                          <LogOut size={16} />
+                          <span>Check out</span>
+                        </button>
+                      )}
                     </section>
                   )}
 
@@ -646,19 +696,26 @@ export default function WorkerView() {
                         <div />
                         <button
                           type="button"
-                          className={`w-checkin-icon-btn ${todayCheckIn ? 'is-done' : ''}`}
+                          className={`w-checkin-icon-btn ${isCheckedOutToday ? 'is-out' : isActiveCheckedIn ? 'is-checked-in' : ''}`}
                           onClick={(e) => {
+                            if (isActiveCheckedIn) {
+                              setShowCheckOutConfirm(true);
+                              return;
+                            }
+                            if (isCheckedOutToday) return;
                             setCheckInOrigin(getOriginFromEvent(e));
                             setShowCheckIn(true);
                           }}
-                          aria-label={todayCheckIn ? 'Checked in today' : 'Check in with QR'}
+                          aria-label={isCheckedOutToday ? 'Checked out today' : isActiveCheckedIn ? 'Check out' : 'Check in with QR'}
                           title={
-                            todayCheckIn
-                              ? `Checked in at ${new Date(todayCheckIn.checked_in_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+                            isCheckedOutToday
+                              ? `Checked out at ${checkedOutTimeLabel}`
+                              : isActiveCheckedIn
+                              ? `Check out (in since ${checkedInTimeLabel})`
                               : 'Check in'
                           }
                         >
-                          {todayCheckIn ? <Check size={20} strokeWidth={3} /> : <QrCode size={20} />}
+                          {isCheckedOutToday ? <Check size={20} strokeWidth={3} /> : isActiveCheckedIn ? <LogOut size={19} /> : <QrCode size={20} />}
                         </button>
                       </div>
                       <div className="w-card" style={{ textAlign: 'center', padding: '44px 20px' }}>
@@ -694,19 +751,26 @@ export default function WorkerView() {
 
                         <button
                           type="button"
-                          className={`w-checkin-icon-btn ${todayCheckIn ? 'is-done' : ''}`}
+                          className={`w-checkin-icon-btn ${isCheckedOutToday ? 'is-out' : isActiveCheckedIn ? 'is-checked-in' : ''}`}
                           onClick={(e) => {
+                            if (isActiveCheckedIn) {
+                              setShowCheckOutConfirm(true);
+                              return;
+                            }
+                            if (isCheckedOutToday) return;
                             setCheckInOrigin(getOriginFromEvent(e));
                             setShowCheckIn(true);
                           }}
-                          aria-label={todayCheckIn ? 'Checked in today' : 'Check in with QR'}
+                          aria-label={isCheckedOutToday ? 'Checked out today' : isActiveCheckedIn ? 'Check out' : 'Check in with QR'}
                           title={
-                            todayCheckIn
-                              ? `Checked in at ${new Date(todayCheckIn.checked_in_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+                            isCheckedOutToday
+                              ? `Checked out at ${checkedOutTimeLabel}`
+                              : isActiveCheckedIn
+                              ? `Check out (in since ${checkedInTimeLabel})`
                               : 'Check in'
                           }
                         >
-                          {todayCheckIn ? <Check size={20} strokeWidth={3} /> : <QrCode size={20} />}
+                          {isCheckedOutToday ? <Check size={20} strokeWidth={3} /> : isActiveCheckedIn ? <LogOut size={19} /> : <QrCode size={20} />}
                         </button>
                       </div>
 
@@ -816,7 +880,7 @@ export default function WorkerView() {
                         )
                       ) : doneTasks.length > 0 ? (
                         <div className="w-task-list">
-                          {doneTasks.map(({ sop, prog, review }) => {
+                          {doneTasks.map(({ sop, prog, review, dueRepeatCount }) => {
                             const isApproved = review?.status === 'approved';
                             return (
                               <div
@@ -841,24 +905,34 @@ export default function WorkerView() {
                                     style={{
                                       fontSize: 13.5,
                                       fontWeight: 800,
-                                      color: isApproved ? 'var(--w-green-ink)' : 'var(--w-tab-accent)',
+                                      color: dueRepeatCount > 0 ? '#b45309' : isApproved ? 'var(--w-green-ink)' : 'var(--w-tab-accent)',
                                       marginTop: 2,
                                     }}
                                   >
-                                    {isApproved ? 'Approved by manager' : `${prog.total}/${prog.total} submitted · awaiting review`}
+                                    {dueRepeatCount > 0
+                                      ? `Next check due (${dueRepeatCount} repeating step${dueRepeatCount === 1 ? '' : 's'})`
+                                      : isApproved
+                                      ? 'Approved by manager'
+                                      : `${prog.total}/${prog.total} submitted · awaiting review`}
                                   </div>
                                 </div>
                                 <button
                                   type="button"
                                   className="w-btn w-btn-sm w-btn-subtle"
-                                  style={isApproved ? { color: 'var(--w-green-ink)' } : undefined}
+                                  style={dueRepeatCount > 0 ? { color: '#b45309' } : isApproved ? { color: 'var(--w-green-ink)' } : undefined}
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     openTask(sop, e, true);
                                   }}
                                 >
-                                  {isApproved ? <ShieldCheck size={15} strokeWidth={2.6} /> : <Check size={15} strokeWidth={3} />}
-                                  <span>{isApproved ? 'Approved' : 'Submitted'}</span>
+                                  {dueRepeatCount > 0 ? (
+                                    <Clock size={15} />
+                                  ) : isApproved ? (
+                                    <ShieldCheck size={15} strokeWidth={2.6} />
+                                  ) : (
+                                    <Check size={15} strokeWidth={3} />
+                                  )}
+                                  <span>{dueRepeatCount > 0 ? 'Log check' : isApproved ? 'Approved' : 'Submitted'}</span>
                                 </button>
                               </div>
                             );
@@ -1104,6 +1178,48 @@ export default function WorkerView() {
         onCheckedIn={loadTodayAttendance}
         origin={checkInOrigin}
       />
+
+      {showCheckOutConfirm && (
+        <div
+          className="w-modal-backdrop"
+          onClick={() => !checkingOut && setShowCheckOutConfirm(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Check out confirmation"
+        >
+          <div
+            className="w-modal-sheet"
+            style={{ maxWidth: 360, textAlign: 'center' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 className="w-modal-title" style={{ marginBottom: 6 }}>Check out for today?</h2>
+            <p className="w-modal-sub w-num" style={{ marginBottom: 18 }}>
+              Checked in since {checkedInTimeLabel}. Checking out marks the end of your shift.
+            </p>
+            <div style={{ display: 'flex', gap: 10 }}>
+              <button
+                type="button"
+                className="w-btn w-btn-subtle"
+                style={{ flex: 1 }}
+                disabled={checkingOut}
+                onClick={() => setShowCheckOutConfirm(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="w-btn w-btn-danger"
+                style={{ flex: 1.2, background: '#dc2626', color: '#fff', borderColor: '#dc2626' }}
+                disabled={checkingOut}
+                onClick={handleConfirmCheckOut}
+              >
+                <LogOut size={16} />
+                <span>{checkingOut ? 'Checking out...' : 'Check out'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

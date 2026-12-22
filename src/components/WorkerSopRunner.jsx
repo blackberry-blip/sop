@@ -17,6 +17,7 @@ import {
   ShieldCheck,
   Clock,
   ExternalLink,
+  RotateCw,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
 import { supabase } from '../lib/supabase.js';
@@ -36,6 +37,8 @@ import {
   isDynamicStepReady,
   uploadEvidenceFile,
   getSopMeta,
+  getStepRepeatState,
+  formatIntervalMinutes,
 } from '../lib/sopEngine.js';
 import { getCompletionReview, clearReviewOnResubmit, stripReviewMeta } from '../lib/reviews.js';
 import SignaturePad from './SignaturePad.jsx';
@@ -55,6 +58,8 @@ export default function WorkerSopRunner({
   const [uploadingStepId, setUploadingStepId] = useState(null);
   const [cameraStepId, setCameraStepId] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  const [historyOpen, setHistoryOpen] = useState({});
 
   const completionRef = useRef(initialCompletion || null);
   const saveChainRef = useRef(Promise.resolve());
@@ -64,6 +69,11 @@ export default function WorkerSopRunner({
   const fileInputRefs = useRef({});
   const videoRef = useRef(null);
   const streamRef = useRef(null);
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowTick(Date.now()), 30000);
+    return () => window.clearInterval(id);
+  }, []);
 
   useEffect(() => {
     completionRef.current = completion;
@@ -221,7 +231,8 @@ export default function WorkerSopRunner({
   };
 
   const handleEvidenceUpload = async (step, file, kind = 'photo') => {
-    if (!file || alreadyDone) return;
+    const rep = getStepRepeatState(step, stepCs[step.id], nowTick);
+    if (!file || (alreadyDone && !(rep.isRecurring && rep.isDueNow))) return;
     setBusy(true);
     setUploadingStepId(step.id);
     setErrorMsg('');
@@ -347,7 +358,8 @@ export default function WorkerSopRunner({
   };
 
   const toggleStep = (step) => {
-    if (alreadyDone) return;
+    const rep = getStepRepeatState(step, stepCs[step.id], nowTick);
+    if (alreadyDone && !(rep.isRecurring && rep.isDueNow)) return;
     const cs = stepCs[step.id] || {};
     const stepType = getStepType(step);
     if (!cs.done && stepType !== 'check' && stepType !== 'approval' && !isDynamicStepReady(step, cs)) {
@@ -374,7 +386,8 @@ export default function WorkerSopRunner({
   };
 
   const updateStructured = (step, patch) => {
-    if (alreadyDone) return;
+    const rep = getStepRepeatState(step, stepCs[step.id], nowTick);
+    if (alreadyDone && !(rep.isRecurring && rep.isDueNow)) return;
     const cs = stepCs[step.id] || {};
     const merged = { ...cs, ...patch };
     const ready = isStepDataReady(step, merged);
@@ -382,8 +395,58 @@ export default function WorkerSopRunner({
     updateStep(step.id, { ...patch, done: autoDone });
   };
 
+  const summarizeEntry = (step, entry = {}) => {
+    const t = getStepType(step);
+    if (t === 'temperature' && entry.temp_c !== undefined && entry.temp_c !== '') return `${entry.temp_c}°C`;
+    if (t === 'number' && entry.number_value !== undefined && entry.number_value !== '') {
+      return `${entry.number_value}${step.unit ? ` ${step.unit}` : ''}`;
+    }
+    if (t === 'yes_no' && entry.answer) return entry.answer === 'yes' ? 'Yes' : 'No';
+    if (t === 'text' && entry.text_value) return String(entry.text_value).slice(0, 60);
+    if (t === 'rating' && entry.rating_value) return `${entry.rating_value}/${Number(step.ratingScale) === 10 ? 10 : 5}`;
+    if (t === 'multi_choice') {
+      const arr = Array.isArray(entry.choices) && entry.choices.length ? entry.choices : entry.choice ? [entry.choice] : [];
+      if (arr.length) return arr.join(', ');
+    }
+    if (t === 'inventory' && entry.opening_count !== undefined) {
+      return `Open ${entry.opening_count} / Close ${entry.closing_count ?? '—'}`;
+    }
+    if (t === 'expiry' && entry.expiry_date) return entry.expiry_date;
+    if (t === 'cash' && entry.cash_total !== undefined) return formatCashAmount(entry.cash_total);
+    if (t === 'photo' || entry.photo_url) return 'Photo logged';
+    if (t === 'video' || entry.video_url) return 'Video logged';
+    if (t === 'file' || entry.file_url) return entry.file_name || 'File logged';
+    if (t === 'signature' || entry.signed_name) return entry.signed_name || 'Signed';
+    return 'Checked';
+  };
+
+  const logRecurringCheck = (step) => {
+    const cs = stepCs[step.id] || {};
+    const stepType = getStepType(step);
+    if (stepType !== 'check' && !isDynamicStepReady(step, cs)) {
+      setErrorMsg(getStepValidationMessage(step, cs));
+      return;
+    }
+    const ts = Date.now();
+    const prevHistory = Array.isArray(cs.history) ? cs.history : [];
+    const entry = {
+      ts,
+      summary: summarizeEntry(step, cs),
+      photo_url: cs.photo_url || null,
+    };
+    updateStep(step.id, {
+      done: true,
+      ts,
+      history: [...prevHistory, entry],
+    });
+    setNowTick(ts);
+  };
+
   const toggleChoice = (step, opt) => {
-    if (alreadyDone) return;
+    if (alreadyDone) {
+      const rep = getStepRepeatState(step, stepCs[step.id], nowTick);
+      if (!(rep.isRecurring && rep.isDueNow)) return;
+    }
     const cs = stepCs[step.id] || {};
     const existing = Array.isArray(cs.choices) ? cs.choices : cs.choice ? [cs.choice] : [];
     let next;
@@ -514,9 +577,12 @@ export default function WorkerSopRunner({
             const invDiff = stepType === 'inventory' ? calcInventoryDiff(cs.opening_count, cs.closing_count) : null;
             const tempEval = stepType === 'temperature' ? evaluateTemperature(cs.temp_c, step.minTemp, step.maxTemp) : null;
             const expEval = stepType === 'expiry' ? evaluateExpiry(cs.expiry_date) : null;
+            const repeatState = getStepRepeatState(step, cs, nowTick);
+            const stepReadOnly = alreadyDone && !(repeatState.isRecurring && repeatState.isDueNow);
+            const showHist = Boolean(historyOpen[step.id]);
 
             return (
-              <div key={step.id} className={`w-step-card ${cs.done ? 'done' : ''}`}>
+              <div key={step.id} className={`w-step-card ${cs.done && !(repeatState.isRecurring && repeatState.lastTs && repeatState.isDueNow) ? 'done' : ''}`}>
                 <button
                   type="button"
                   className={`w-check-btn ${cs.done ? 'done' : ''}`}
@@ -533,7 +599,7 @@ export default function WorkerSopRunner({
                       fontSize: 16.5,
                       fontWeight: 700,
                       lineHeight: 1.4,
-                      cursor: alreadyDone ? 'default' : 'pointer',
+                      cursor: stepReadOnly ? 'default' : 'pointer',
                       color: cs.done ? 'var(--w-green-ink)' : 'var(--w-ink)',
                     }}
                   >
@@ -638,7 +704,7 @@ export default function WorkerSopRunner({
                               type="number"
                               min="0"
                               inputMode="numeric"
-                              disabled={alreadyDone}
+                              disabled={stepReadOnly}
                               className="w-input w-num"
                               style={{ minHeight: 38, fontSize: 14, padding: '0 8px', background: '#fff' }}
                               value={cs.cash_counts?.[denom] ?? ''}
@@ -674,7 +740,7 @@ export default function WorkerSopRunner({
                             type="number"
                             step="any"
                             inputMode="decimal"
-                            disabled={alreadyDone}
+                            disabled={stepReadOnly}
                             className="w-input w-num"
                             style={{ minHeight: 40, fontSize: 14, background: '#fff' }}
                             value={cs.opening_count ?? ''}
@@ -688,7 +754,7 @@ export default function WorkerSopRunner({
                             type="number"
                             step="any"
                             inputMode="decimal"
-                            disabled={alreadyDone}
+                            disabled={stepReadOnly}
                             className="w-input w-num"
                             style={{ minHeight: 40, fontSize: 14, background: '#fff' }}
                             value={cs.closing_count ?? ''}
@@ -722,7 +788,7 @@ export default function WorkerSopRunner({
                         type="number"
                         step="0.1"
                         inputMode="decimal"
-                        disabled={alreadyDone}
+                        disabled={stepReadOnly}
                         className="w-input w-num"
                         style={{ minHeight: 40, fontSize: 15, background: '#fff' }}
                         value={cs.temp_c ?? ''}
@@ -754,14 +820,14 @@ export default function WorkerSopRunner({
                       <div className="m-grid-2">
                         <input
                           type="date"
-                          disabled={alreadyDone}
+                          disabled={stepReadOnly}
                           className="w-input w-num"
                           style={{ minHeight: 40, fontSize: 14, background: '#fff' }}
                           value={cs.expiry_date ?? ''}
                           onChange={(e) => updateStructured(step, { expiry_date: e.target.value })}
                         />
                         <input
-                          disabled={alreadyDone}
+                          disabled={stepReadOnly}
                           className="w-input"
                           style={{ minHeight: 40, fontSize: 14, background: '#fff' }}
                           value={cs.expiry_note ?? ''}
@@ -785,7 +851,7 @@ export default function WorkerSopRunner({
                             <button
                               key={opt.val}
                               type="button"
-                              disabled={alreadyDone}
+                              disabled={stepReadOnly}
                               className="w-btn w-btn-subtle w-btn-sm"
                               style={{
                                 minHeight: 40,
@@ -802,7 +868,7 @@ export default function WorkerSopRunner({
                       </div>
                       {(step.requireNoteOn === cs.answer || cs.note) && (
                         <input
-                          disabled={alreadyDone}
+                          disabled={stepReadOnly}
                           className="w-input"
                           style={{ minHeight: 38, fontSize: 13.5, marginTop: 8, background: '#fff' }}
                           value={cs.note ?? ''}
@@ -823,7 +889,7 @@ export default function WorkerSopRunner({
                       {step.multiline !== false ? (
                         <textarea
                           rows={2}
-                          disabled={alreadyDone}
+                          disabled={stepReadOnly}
                           className="w-input"
                           style={{ padding: '10px 12px', fontSize: 14, background: '#fff', resize: 'vertical' }}
                           value={cs.text_value ?? ''}
@@ -832,7 +898,7 @@ export default function WorkerSopRunner({
                         />
                       ) : (
                         <input
-                          disabled={alreadyDone}
+                          disabled={stepReadOnly}
                           className="w-input"
                           style={{ minHeight: 40, fontSize: 14, background: '#fff' }}
                           value={cs.text_value ?? ''}
@@ -872,7 +938,7 @@ export default function WorkerSopRunner({
                           type="number"
                           step="any"
                           inputMode="decimal"
-                          disabled={alreadyDone}
+                          disabled={stepReadOnly}
                           className="w-input w-num"
                           style={{ minHeight: 40, fontSize: 15, background: '#fff' }}
                           value={cs.number_value ?? ''}
@@ -901,7 +967,7 @@ export default function WorkerSopRunner({
                                 <button
                                   key={opt}
                                   type="button"
-                                  disabled={alreadyDone}
+                                  disabled={stepReadOnly}
                                   className="w-btn w-btn-subtle w-btn-sm"
                                   style={{
                                     minHeight: 38,
@@ -939,7 +1005,7 @@ export default function WorkerSopRunner({
                             playsInline
                             style={{ width: '100%', maxHeight: 220, borderRadius: 12, background: '#000' }}
                           />
-                          {!alreadyDone && (
+                          {!stepReadOnly && (
                             <button
                               type="button"
                               className="w-btn w-btn-subtle w-btn-sm"
@@ -1002,7 +1068,7 @@ export default function WorkerSopRunner({
                               {cs.file_name || 'Attached document'}
                             </span>
                           </a>
-                          {!alreadyDone && (
+                          {!stepReadOnly && (
                             <button
                               type="button"
                               className="w-btn w-btn-subtle w-btn-sm"
@@ -1045,11 +1111,11 @@ export default function WorkerSopRunner({
                     <div style={{ marginTop: 10, padding: 12, borderRadius: 14, background: 'rgba(255,255,255,0.72)', border: '1px solid #e2e8f0' }}>
                       <SignaturePad
                         value={cs.signature_data || ''}
-                        disabled={alreadyDone}
+                        disabled={stepReadOnly}
                         onChange={(dataUrl) => updateStructured(step, { signature_data: dataUrl })}
                       />
                       <input
-                        disabled={alreadyDone}
+                        disabled={stepReadOnly}
                         className="w-input"
                         style={{ minHeight: 38, fontSize: 13.5, marginTop: 8, background: '#fff' }}
                         value={cs.signed_name ?? ''}
@@ -1066,7 +1132,7 @@ export default function WorkerSopRunner({
                         durationSec={step.durationSec || 60}
                         elapsedSec={cs.elapsed_sec || 0}
                         timerDone={Boolean(cs.timer_done)}
-                        disabled={alreadyDone}
+                        disabled={stepReadOnly}
                         onProgress={(sec) => updateStructured(step, { elapsed_sec: sec, timer_done: false })}
                         onComplete={(sec) => updateStructured(step, { elapsed_sec: sec, timer_done: true })}
                       />
@@ -1095,7 +1161,7 @@ export default function WorkerSopRunner({
                             : 'Needs manager sign-off'}
                         </span>
                       </span>
-                      {!alreadyDone && cs.approval_status !== 'approved' && (
+                      {!stepReadOnly && cs.approval_status !== 'approved' && (
                         <button
                           type="button"
                           className={`w-btn w-btn-sm ${cs.approval_requested ? 'w-btn-subtle' : 'w-btn-primary'}`}
@@ -1122,7 +1188,7 @@ export default function WorkerSopRunner({
                       </div>
                       <input
                         type="datetime-local"
-                        disabled={alreadyDone}
+                        disabled={stepReadOnly}
                         className="w-input w-num"
                         style={{ minHeight: 40, fontSize: 14, background: '#fff' }}
                         value={cs.datetime_value ?? ''}
@@ -1158,7 +1224,7 @@ export default function WorkerSopRunner({
                               <button
                                 key={n}
                                 type="button"
-                                disabled={alreadyDone}
+                                disabled={stepReadOnly}
                                 className="w-btn w-btn-subtle w-btn-sm w-num"
                                 style={{
                                   minWidth: 36,
@@ -1177,7 +1243,7 @@ export default function WorkerSopRunner({
                         </div>
                         {(needsNote || cs.note) && (
                           <input
-                            disabled={alreadyDone}
+                            disabled={stepReadOnly}
                             className="w-input"
                             style={{ minHeight: 38, fontSize: 13.5, marginTop: 8, background: '#fff' }}
                             value={cs.note ?? ''}
@@ -1208,7 +1274,7 @@ export default function WorkerSopRunner({
                               border: '1px solid var(--w-line)',
                             }}
                           />
-                          {!alreadyDone && (
+                          {!stepReadOnly && (
                             <div style={{ display: 'flex', gap: 8 }}>
                               <button
                                 type="button"
@@ -1283,6 +1349,69 @@ export default function WorkerSopRunner({
                           e.target.value = '';
                         }}
                       />
+                    </div>
+                  )}
+
+                  {/* Recurring Interval Step Status & History Log */}
+                  {repeatState.isRecurring && (
+                    <div
+                      style={{
+                        marginTop: 8,
+                        padding: '8px 11px',
+                        borderRadius: 12,
+                        background: repeatState.isDueNow && repeatState.lastTs ? '#fef3c7' : 'rgba(229, 227, 252, 0.45)',
+                        border: `1px solid ${repeatState.isDueNow && repeatState.lastTs ? '#fde68a' : '#d6d2fa'}`,
+                        fontSize: 12.5,
+                        fontWeight: 700,
+                        color: repeatState.isDueNow && repeatState.lastTs ? '#92400e' : '#4c43d6',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 6,
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+                        <span className="w-num" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                          <RotateCw size={13} />
+                          {repeatState.lastTs
+                            ? repeatState.isDueNow
+                              ? `Next check due now (every ${formatIntervalMinutes(repeatState.intervalMin)})`
+                              : `Next check at ${new Date(repeatState.nextDueAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+                            : `Repeats every ${formatIntervalMinutes(repeatState.intervalMin)}`}
+                        </span>
+                        {(!stepReadOnly || repeatState.isDueNow) && (
+                          <button
+                            type="button"
+                            className="w-btn w-btn-primary w-btn-sm"
+                            style={{ minHeight: 30, padding: '0 10px', fontSize: 12 }}
+                            onClick={() => logRecurringCheck(step)}
+                          >
+                            {repeatState.lastTs ? 'Log next check' : 'Log check'}
+                          </button>
+                        )}
+                      </div>
+                      {repeatState.history.length > 0 && (
+                        <div>
+                          <button
+                            type="button"
+                            onClick={() => setHistoryOpen((prev) => ({ ...prev, [step.id]: !prev[step.id] }))}
+                            style={{ border: 0, background: 'transparent', color: 'inherit', fontFamily: 'inherit', fontSize: 12, fontWeight: 800, cursor: 'pointer', padding: 0, textDecoration: 'underline' }}
+                          >
+                            {showHist ? 'Hide' : 'Show'} today&apos;s checks ({repeatState.history.length})
+                          </button>
+                          {showHist && (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 3, marginTop: 5 }}>
+                              {repeatState.history.map((h, hIdx) => (
+                                <div key={`${h.ts}-${hIdx}`} className="w-num" style={{ fontSize: 12, color: 'var(--w-ink)', display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                                  <span>{h.summary || 'Checked'}</span>
+                                  <span style={{ color: 'var(--w-muted)' }}>
+                                    {new Date(h.ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
 
