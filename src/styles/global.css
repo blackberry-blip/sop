@@ -436,6 +436,12 @@ body {
 .w-attendance-strip:active {
   transform: scale(0.95);
 }
+.w-signout-icon-btn {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  justify-content: center;
+}
 
 .w-att-item {
   display: inline-flex;
@@ -603,6 +609,130 @@ body {
 .w-task-card.is-overdue {
   border-color: rgba(220, 38, 38, 0.52);
   background: rgba(255, 245, 245, 0.74);
+}
+
+/* Task Filter Tabs (Active vs Completed) */
+.w-filter-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.45);
+  border: 1.5px solid rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  margin-bottom: 14px;
+}
+.w-filter-btn {
+  min-height: 36px;
+  padding: 6px 16px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--w-muted);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.18s ease, color 0.18s ease, transform 0.12s var(--w-ease);
+}
+.w-filter-btn.active {
+  background: var(--w-tab-accent);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(15, 118, 85, 0.2);
+}
+
+/* Manager-posted Holiday Blue Box (below all tasks) */
+.w-holiday-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 20px;
+}
+.w-holiday-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 18px 20px;
+  border-radius: 22px;
+  background:
+    radial-gradient(circle at 92% 15%, rgba(255, 255, 255, 0.22), transparent 48%),
+    linear-gradient(145deg, #1d4ed8 0%, #2563eb 58%, #3b82f6 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  color: #ffffff;
+  box-shadow:
+    0 12px 26px rgba(37, 99, 235, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+.w-holiday-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: #ffffff;
+}
+.w-holiday-kicker {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: rgba(255, 255, 255, 0.86);
+  letter-spacing: 0.01em;
+}
+.w-holiday-title {
+  font-size: 18.5px;
+  font-weight: 900;
+  margin-top: 2px;
+  color: #ffffff;
+}
+.w-holiday-details {
+  font-size: 14.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  margin-top: 4px;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+/* Full-screen Pop-out / Pop-in Page Overlay (Task checklist runner) */
+.w-pop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  overflow-y: auto;
+  transform-origin: var(--pop-origin-x, 50%) var(--pop-origin-y, 50%);
+  animation: wPopOutPage 0.3s var(--w-ease) both;
+}
+.w-pop-overlay.closing {
+  animation: wPopInPage 0.23s cubic-bezier(0.4, 0, 0.7, 0.2) both;
+  pointer-events: none;
+}
+@keyframes wPopOutPage {
+  from {
+    opacity: 0;
+    transform: scale(0.84);
+    border-radius: 28px;
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+    border-radius: 0;
+  }
+}
+@keyframes wPopInPage {
+  from {
+    opacity: 1;
+    transform: scale(1);
+    border-radius: 0;
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.84);
+    border-radius: 28px;
+  }
 }
 
 /* Frosted Glass Card (matches floating glass bottom nav bar) */
@@ -834,14 +964,26 @@ body {
   transform: scaleX(1);
 }
 
-/* Week Attendance Strip */
+/* Week Attendance Strip (scrolls smoothly inside card on narrow phones) */
 .w-week-grid {
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 8px;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
   margin-top: 14px;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding: 2px 2px 4px;
+  touch-action: pan-x;
+}
+.w-week-grid::-webkit-scrollbar {
+  display: none;
 }
 .w-day-cell {
+  flex: 1 0 40px;
+  min-width: 40px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -853,6 +995,7 @@ body {
 .w-day-dot {
   width: 38px;
   height: 38px;
+  flex-shrink: 0;
   border-radius: 999px;
   border: 1.5px solid var(--w-line);
   background: var(--w-bg);
@@ -949,6 +1092,8 @@ body {
 /* Clickable Week Card */
 .w-week-card {
   width: 100%;
+  max-width: 100%;
+  overflow: hidden;
   text-align: left;
   font-family: inherit;
   color: inherit;
@@ -963,7 +1108,7 @@ body {
   transform: scale(0.985);
 }
 
-/* Attendance Report Modal & Visual Calendar */
+/* Attendance Report Modal & Visual Calendar (Pop-out / Pop-in from tapped origin) */
 .w-modal-backdrop {
   position: fixed;
   inset: 0;
@@ -975,7 +1120,11 @@ body {
   align-items: flex-end;
   justify-content: center;
   padding: 16px;
-  animation: wWelcomeFadeIn 0.2s ease-out;
+  animation: wWelcomeFadeIn 0.22s ease-out both;
+}
+.w-modal-backdrop.closing {
+  animation: wBackdropOut 0.22s ease-in both;
+  pointer-events: none;
 }
 @media (min-width: 640px) {
   .w-modal-backdrop {
@@ -991,7 +1140,34 @@ body {
   border-radius: 26px;
   padding: 20px 20px 24px;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.22);
-  animation: wFadeUp 0.24s var(--w-ease);
+  animation: wModalPopOut 0.3s var(--w-ease) both;
+}
+.w-modal-sheet.closing {
+  animation: wModalPopIn 0.22s cubic-bezier(0.4, 0, 0.7, 0.2) both;
+}
+@keyframes wBackdropOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes wModalPopOut {
+  from {
+    opacity: 0;
+    transform: translate3d(var(--pop-dx, 0px), var(--pop-dy, 40px), 0) scale(0.28);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+@keyframes wModalPopIn {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(var(--pop-dx, 0px), var(--pop-dy, 40px), 0) scale(0.28);
+  }
 }
 .w-modal-head {
   display: flex;

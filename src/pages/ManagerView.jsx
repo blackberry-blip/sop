@@ -5,6 +5,7 @@ import { supabase } from '../lib/supabase.js';
 import { dayKeyFor } from '../lib/api.js';
 import { listRestaurantQueries, QUERIES_CHANGED_EVENT } from '../lib/queries.js';
 import { listRestaurantNotices, NOTICES_CHANGED_EVENT } from '../lib/notices.js';
+import { listHolidays, HOLIDAYS_CHANGED_EVENT } from '../lib/holidays.js';
 import { isTaskOverdue, reportOverdueIfNeeded } from '../lib/dueTime.js';
 import { applyThemeColor, TAB_THEME_COLORS } from '../lib/themeColor.js';
 import TodayProgress from '../components/TodayProgress.jsx';
@@ -23,6 +24,7 @@ export default function ManagerView() {
   const [queries, setQueries] = useState([]);
   const [notices, setNotices] = useState([]);
   const [noticeAcks, setNoticeAcks] = useState([]);
+  const [holidays, setHolidays] = useState([]);
 
   useEffect(() => {
     applyThemeColor(TAB_THEME_COLORS.manager);
@@ -84,13 +86,20 @@ export default function ManagerView() {
     setNoticeAcks(aList || []);
   }, [profile.restaurant_id]);
 
+  // Load holidays
+  const loadHolidays = useCallback(async () => {
+    const { data } = await listHolidays(profile.restaurant_id);
+    setHolidays(data || []);
+  }, [profile.restaurant_id]);
+
   useEffect(() => {
     loadWorkers();
     loadSops();
     loadCompletions();
     loadQueries();
     loadNotices();
-  }, [loadWorkers, loadSops, loadCompletions, loadQueries, loadNotices]);
+    loadHolidays();
+  }, [loadWorkers, loadSops, loadCompletions, loadQueries, loadNotices, loadHolidays]);
 
   // Automatic overdue task reporting to manager inbox (deduplicated per task+worker+day)
   useEffect(() => {
@@ -123,7 +132,7 @@ export default function ManagerView() {
     return () => window.clearInterval(timer);
   }, [sops, workers, completions, queries, profile.restaurant_id, loadQueries]);
 
-  // Real-time subscription on completions, queries, and notices
+  // Real-time subscription on completions, queries, notices, and holidays
   useEffect(() => {
     const channel = supabase
       .channel('manager-completions')
@@ -143,21 +152,30 @@ export default function ManagerView() {
         { event: '*', schema: 'public', table: 'notice_acknowledgements' },
         () => loadNotices()
       )
+      .on('postgres_changes',
+        { event: '*', schema: 'public', table: 'holidays' },
+        () => loadHolidays()
+      )
       .subscribe();
     const onLocalQueries = () => loadQueries();
     const onLocalNotices = () => loadNotices();
+    const onLocalHolidays = () => loadHolidays();
     window.addEventListener(QUERIES_CHANGED_EVENT, onLocalQueries);
     window.addEventListener(NOTICES_CHANGED_EVENT, onLocalNotices);
+    window.addEventListener(HOLIDAYS_CHANGED_EVENT, onLocalHolidays);
     window.addEventListener('storage', onLocalQueries);
     window.addEventListener('storage', onLocalNotices);
+    window.addEventListener('storage', onLocalHolidays);
     return () => {
       supabase.removeChannel(channel);
       window.removeEventListener(QUERIES_CHANGED_EVENT, onLocalQueries);
       window.removeEventListener(NOTICES_CHANGED_EVENT, onLocalNotices);
+      window.removeEventListener(HOLIDAYS_CHANGED_EVENT, onLocalHolidays);
       window.removeEventListener('storage', onLocalQueries);
       window.removeEventListener('storage', onLocalNotices);
+      window.removeEventListener('storage', onLocalHolidays);
     };
-  }, [loadCompletions, loadQueries, loadNotices]);
+  }, [loadCompletions, loadQueries, loadNotices, loadHolidays]);
 
   const openQueryCount = queries.filter((q) => q.status === 'open').length;
 
@@ -223,10 +241,12 @@ export default function ManagerView() {
           <ManagerNotices
             notices={notices}
             acks={noticeAcks}
+            holidays={holidays}
             workers={workers}
             restaurantId={profile.restaurant_id}
             managerId={profile.id}
             onChange={loadNotices}
+            onHolidaysChange={loadHolidays}
           />
         )}
         {tab === 'inbox' && (

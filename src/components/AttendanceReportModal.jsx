@@ -16,13 +16,30 @@ const formatSelectedLabel = (key) => {
   });
 };
 
-export default function AttendanceReportModal({ open, onClose, metrics, workerName }) {
+export default function AttendanceReportModal({ open, onClose, metrics, workerName, origin }) {
   const now = useMemo(() => new Date(), []);
   const todayStr = toDateKey(now.getFullYear(), now.getMonth(), now.getDate());
 
   const [viewYear, setViewYear] = useState(now.getFullYear());
   const [viewMonth, setViewMonth] = useState(now.getMonth());
   const [selectedKey, setSelectedKey] = useState(todayStr);
+  const [rendered, setRendered] = useState(open);
+  const [closing, setClosing] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setRendered(true);
+      setClosing(false);
+      return;
+    }
+    if (!rendered) return;
+    setClosing(true);
+    const t = window.setTimeout(() => {
+      setRendered(false);
+      setClosing(false);
+    }, 240);
+    return () => window.clearTimeout(t);
+  }, [open, rendered]);
 
   useEffect(() => {
     if (!open) return;
@@ -102,7 +119,7 @@ export default function AttendanceReportModal({ open, onClose, metrics, workerNa
     return { cells, monthPresent, monthLeave, weeks, daysInMonth, daysElapsed, presencePct };
   }, [viewYear, viewMonth, presentSet, leaveSet, todayStr, now]);
 
-  if (!open) return null;
+  if (!rendered) return null;
 
   const monthTitle = new Date(viewYear, viewMonth, 1).toLocaleDateString(undefined, {
     month: 'long',
@@ -135,15 +152,28 @@ export default function AttendanceReportModal({ open, onClose, metrics, workerNa
   const selectedDetail = dateDetails[selectedKey];
   const hasAnyLeave = (metrics?.leaveDays || 0) > 0 || calendarData.monthLeave > 0;
 
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 400;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+  const popDx = origin ? Math.round(origin.x - vw / 2) : 0;
+  const popDy = origin ? Math.round(origin.y - vh / 2) : 40;
+  const sheetStyle = {
+    '--pop-dx': `${popDx}px`,
+    '--pop-dy': `${popDy}px`,
+  };
+
   return (
     <div
-      className="w-modal-backdrop"
+      className={`w-modal-backdrop ${closing ? 'closing' : ''}`}
       role="dialog"
       aria-modal="true"
       aria-label="Attendance report"
       onClick={onClose}
     >
-      <div className="w-modal-sheet" onClick={(e) => e.stopPropagation()}>
+      <div
+        className={`w-modal-sheet ${closing ? 'closing' : ''}`}
+        style={sheetStyle}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="w-modal-head">
           <div>
             <h2 className="w-modal-title">Attendance report</h2>

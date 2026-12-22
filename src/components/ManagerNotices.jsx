@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Megaphone, Send, Trash2, Check, Users } from 'lucide-react';
+import { Megaphone, Send, Trash2, Check, Users, Calendar } from 'lucide-react';
 import { createNotice, deleteNotice } from '../lib/notices.js';
+import { createHoliday, deleteHoliday, formatHolidayDate } from '../lib/holidays.js';
 
 const formatWhen = (iso) => {
   if (!iso) return '';
@@ -11,7 +12,16 @@ const formatWhen = (iso) => {
   })}`;
 };
 
-export default function ManagerNotices({ notices, acks, workers, restaurantId, managerId, onChange }) {
+export default function ManagerNotices({
+  notices,
+  acks,
+  holidays = [],
+  workers,
+  restaurantId,
+  managerId,
+  onChange,
+  onHolidaysChange,
+}) {
   const [title, setTitle] = useState('');
   const [message, setMessage] = useState('');
   const [audience, setAudience] = useState('all'); // 'all' | 'selected'
@@ -19,6 +29,13 @@ export default function ManagerNotices({ notices, acks, workers, restaurantId, m
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [sentNotice, setSentNotice] = useState(false);
+
+  const [holTitle, setHolTitle] = useState('');
+  const [holDate, setHolDate] = useState('');
+  const [holDetails, setHolDetails] = useState('');
+  const [holBusy, setHolBusy] = useState(false);
+  const [holError, setHolError] = useState('');
+  const [holSaved, setHolSaved] = useState(false);
 
   const toggleWorker = (id) => {
     setSelectedIds((prev) =>
@@ -69,6 +86,41 @@ export default function ManagerNotices({ notices, acks, workers, restaurantId, m
     if (!confirm('Remove this notice?')) return;
     await deleteNotice(id);
     onChange();
+  };
+
+  const handleAddHoliday = async (e) => {
+    e.preventDefault();
+    if (!holTitle.trim() || !holDate) {
+      setHolError('Enter both a holiday name and date.');
+      return;
+    }
+    setHolBusy(true);
+    setHolError('');
+    setHolSaved(false);
+    const { error: err } = await createHoliday({
+      restaurantId,
+      createdBy: managerId,
+      title: holTitle,
+      holidayDate: holDate,
+      details: holDetails,
+    });
+    setHolBusy(false);
+    if (err) {
+      setHolError(err.message || 'Could not add holiday.');
+      return;
+    }
+    setHolTitle('');
+    setHolDate('');
+    setHolDetails('');
+    setHolSaved(true);
+    if (onHolidaysChange) onHolidaysChange();
+    setTimeout(() => setHolSaved(false), 2600);
+  };
+
+  const handleDeleteHoliday = async (id) => {
+    if (!confirm('Remove this holiday?')) return;
+    await deleteHoliday(id);
+    if (onHolidaysChange) onHolidaysChange();
   };
 
   return (
@@ -243,6 +295,111 @@ export default function ManagerNotices({ notices, acks, workers, restaurantId, m
           </div>
         )}
       </div>
+
+      {/* Holidays Section */}
+      <form className="card" onSubmit={handleAddHoliday} style={{ marginTop: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+          <Calendar size={20} color="#1d4ed8" />
+          <h2 className="display" style={{ fontSize: 22, margin: 0 }}>
+            Post a holiday
+          </h2>
+        </div>
+        <p style={{ fontSize: 13.5, color: 'var(--ink-mute)', margin: '0 0 16px' }}>
+          Shown as a blue card below all tasks on every worker’s screen.
+        </p>
+
+        <div className="grid-2">
+          <div>
+            <label className="label" htmlFor="holiday-title">Holiday name</label>
+            <input
+              id="holiday-title"
+              className="input"
+              value={holTitle}
+              onChange={(e) => {
+                setHolTitle(e.target.value);
+                if (holError) setHolError('');
+              }}
+              placeholder="e.g. Republic Day"
+            />
+          </div>
+          <div>
+            <label className="label" htmlFor="holiday-date">Date</label>
+            <input
+              id="holiday-date"
+              type="date"
+              className="input"
+              value={holDate}
+              onChange={(e) => {
+                setHolDate(e.target.value);
+                if (holError) setHolError('');
+              }}
+            />
+          </div>
+        </div>
+
+        <div style={{ height: 12 }} />
+        <label className="label" htmlFor="holiday-details">Details (optional)</label>
+        <textarea
+          id="holiday-details"
+          className="textarea input"
+          rows={2}
+          value={holDetails}
+          onChange={(e) => setHolDetails(e.target.value)}
+          placeholder="e.g. Restaurant closed — paid day off"
+        />
+
+        {holError && (
+          <div style={{ color: 'var(--bad)', fontSize: 13, marginTop: 8 }}>{holError}</div>
+        )}
+        {holSaved && (
+          <div style={{ color: 'var(--green)', fontSize: 13, fontWeight: 600, marginTop: 8 }}>
+            Holiday added.
+          </div>
+        )}
+
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 14 }}>
+          <button type="submit" className="btn btn-primary" disabled={holBusy}>
+            <Calendar size={14} /> {holBusy ? 'Saving...' : 'Add holiday'}
+          </button>
+        </div>
+      </form>
+
+      {holidays.length > 0 && (
+        <div>
+          <h3 className="display" style={{ fontSize: 20, margin: '0 0 12px' }}>
+            Upcoming holidays ({holidays.length})
+          </h3>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {holidays.map((h) => (
+              <div key={h.id} className="card" style={{ borderColor: '#bfdbfe', background: '#eff6ff' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#1d4ed8', fontWeight: 700, fontSize: 13, marginBottom: 4 }}>
+                      <Calendar size={14} />
+                      <span>{formatHolidayDate(h.holiday_date)}</span>
+                    </div>
+                    <div style={{ fontWeight: 700, fontSize: 16 }}>{h.title}</div>
+                    {h.details && (
+                      <div style={{ fontSize: 13.5, color: 'var(--ink-soft)', marginTop: 3 }}>
+                        {h.details}
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-danger"
+                    style={{ padding: 8 }}
+                    onClick={() => handleDeleteHoliday(h.id)}
+                    title="Delete holiday"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

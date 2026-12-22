@@ -11,6 +11,7 @@ import {
   Megaphone,
   Clock,
   AlertTriangle,
+  Calendar,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
 import { supabase } from '../lib/supabase.js';
@@ -22,6 +23,11 @@ import {
   acknowledgeNotice,
   NOTICES_CHANGED_EVENT,
 } from '../lib/notices.js';
+import {
+  listHolidays,
+  formatHolidayDate,
+  HOLIDAYS_CHANGED_EVENT,
+} from '../lib/holidays.js';
 import {
   formatDueTime,
   getSopDueTime,
@@ -44,17 +50,23 @@ export default function WorkerView() {
   const [completions, setCompletions] = useState([]);
   const [queries, setQueries] = useState([]);
   const [unreadNotices, setUnreadNotices] = useState([]);
+  const [holidays, setHolidays] = useState([]);
+  const [taskFilter, setTaskFilter] = useState('active');
   const [ackingNoticeId, setAckingNoticeId] = useState(null);
   const [activeSop, setActiveSop] = useState(null);
+  const [sopOrigin, setSopOrigin] = useState(null);
+  const [sopClosing, setSopClosing] = useState(false);
   const [showAttendance, setShowAttendance] = useState(false);
+  const [attendanceOrigin, setAttendanceOrigin] = useState(null);
   const [loadingData, setLoadingData] = useState(true);
 
   // Brief opening animation with the staff member's real name (plays once on mount)
   const [showWelcome, setShowWelcome] = useState(true);
   const [welcomeLeaving, setWelcomeLeaving] = useState(false);
 
-  // Swipe gesture tracking refs
+  // Swipe gesture & overlay close tracking refs
   const touchStartRef = useRef(null);
+  const closeSopTimerRef = useRef(null);
 
   const dismissWelcome = useCallback(() => {
     setWelcomeLeaving(true);
@@ -100,7 +112,12 @@ export default function WorkerView() {
 
   const handleTouchStart = (e) => {
     const targetTag = e.target?.tagName?.toLowerCase();
-    if (targetTag === 'textarea' || targetTag === 'input' || targetTag === 'select') {
+    if (
+      targetTag === 'textarea' ||
+      targetTag === 'input' ||
+      targetTag === 'select' ||
+      e.target?.closest?.('.w-week-grid')
+    ) {
       touchStartRef.current = null;
       return;
     }
@@ -170,12 +187,18 @@ export default function WorkerView() {
     setUnreadNotices(data || []);
   }, [profile.restaurant_id, profile.id]);
 
+  const loadHolidays = useCallback(async () => {
+    const { data } = await listHolidays(profile.restaurant_id);
+    setHolidays(data || []);
+  }, [profile.restaurant_id]);
+
   useEffect(() => {
     loadSops();
     loadCompletions();
     loadQueries();
     loadNotices();
-  }, [loadSops, loadCompletions, loadQueries, loadNotices]);
+    loadHolidays();
+  }, [loadSops, loadCompletions, loadQueries, loadNotices, loadHolidays]);
 
   // Automatic overdue task check & report to manager inbox (deduplicated per task+worker+day)
   useEffect(() => {
@@ -216,21 +239,86 @@ export default function WorkerView() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'notice_acknowledgements' }, () => {
         loadNotices();
       })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'holidays' }, () => {
+        loadHolidays();
+      })
       .subscribe();
     const onLocalQueries = () => loadQueries();
     const onLocalNotices = () => loadNotices();
+    const onLocalHolidays = () => loadHolidays();
     window.addEventListener(QUERIES_CHANGED_EVENT, onLocalQueries);
     window.addEventListener(NOTICES_CHANGED_EVENT, onLocalNotices);
+    window.addEventListener(HOLIDAYS_CHANGED_EVENT, onLocalHolidays);
     window.addEventListener('storage', onLocalQueries);
     window.addEventListener('storage', onLocalNotices);
+    window.addEventListener('storage', onLocalHolidays);
     return () => {
       supabase.removeChannel(channel);
       window.removeEventListener(QUERIES_CHANGED_EVENT, onLocalQueries);
       window.removeEventListener(NOTICES_CHANGED_EVENT, onLocalNotices);
+      window.removeEventListener(HOLIDAYS_CHANGED_EVENT, onLocalHolidays);
       window.removeEventListener('storage', onLocalQueries);
       window.removeEventListener('storage', onLocalNotices);
+      window.removeEventListener('storage', onLocalHolidays);
     };
-  }, [profile.id, loadQueries, loadNotices]);
+  }, [profile.id, loadQueries, loadNotices, loadHolidays]);
+
+  useEffect(() => {
+    return () => {
+      if (closeSopTimerRef.current) window.clearTimeout(closeSopTimerRef.current);
+    };
+  }, []);
+
+  const getOriginFromEvent = useCallback((e) => {
+    const rect = e?.currentTarget?.getBoundingClientRect?.();
+    if (!rect) return null;
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  }, []);
+
+  const openTask = useCallback(
+    (sop, e) => {
+      if (closeSopTimerRef.current) {
+        window.clearTimeout(closeSopTimerRef.current);
+        closeSopTimerRef.current = null;
+      }
+      setSopOrigin(getOriginFromEvent(e));
+      setSopClosing(false);
+      setActiveSop(sop);
+    },
+    [getOriginFromEvent]
+  );
+
+  const closeTask = useCallback(() => {
+    if (closeSopTimerRef.current) window.clearTimeout(closeSopTimerRef.current);
+    setSopClosing(true);
+    closeSopTimerRef.current = window.setTimeout(() => {
+      setActiveSop(null);
+      setSopClosing(false);
+      closeSopTimerRef.current = null;
+      loadCompletions();
+    }, 230);
+  }, [loadCompletions]);
+
+  const openAttendance = useCallback(
+    (e) => {
+      setAttendanceOrigin(getOriginFromEvent(e));
+      setShowAttendance(true);
+    },
+    [getOriginFromEvent]
+  );
+
+  const handleOptimisticCompletion = useCallback((updatedRow) => {
+    if (!updatedRow) return;
+    setCompletions((prev) => {
+      const idx = prev.findIndex(
+        (c) => c.sop_id === updatedRow.sop_id && c.day_key === updatedRow.day_key
+      );
+      if (idx === -1) return [updatedRow, ...prev];
+      const next = [...prev];
+      next[idx] = { ...next[idx], ...updatedRow };
+      return next;
+    });
+  }, []);
 
   const handleAcknowledgeNotice = async (noticeId) => {
     setAckingNoticeId(noticeId);
@@ -267,21 +355,6 @@ export default function WorkerView() {
 
   const openTasks = taskItems.filter((i) => !i.isDone);
   const doneTasks = taskItems.filter((i) => i.isDone);
-
-  if (activeSop) {
-    return (
-      <WorkerSopRunner
-        sop={activeSop}
-        completion={completions.find(
-          (c) => c.sop_id === activeSop.id && c.day_key === dayKeyFor(activeSop.type)
-        )}
-        onBack={() => {
-          setActiveSop(null);
-          loadCompletions();
-        }}
-      />
-    );
-  }
 
   const greeting = getTimeGreeting();
   const firstName = (profile.full_name || 'there').split(' ')[0];
@@ -320,7 +393,6 @@ export default function WorkerView() {
         >
           <div className="w-welcome-greeting">{greeting},</div>
           <div className="w-welcome-name">{profile.full_name}</div>
-          <div className="w-welcome-sub">{restaurant?.name || 'Ready for your shift'}</div>
         </div>
       )}
 
@@ -345,36 +417,44 @@ export default function WorkerView() {
             );
           })}
           <div style={{ flex: 1 }} />
-          <button type="button" className="w-side-btn" onClick={signOut}>
-            <LogOut size={19} />
-            <span>Sign out</span>
-          </button>
         </aside>
 
         <div style={{ flex: 1, minWidth: 0 }}>
-          {/* Minimal Top Bar: restaurant name + attendance counts (leave only when > 0) */}
+          {/* Minimal Top Bar: attendance on Tasks/Query, Sign out icon only on Profile */}
           <header className="w-topbar">
             <span className="w-brand">{restaurant?.name || 'SOP-Fast'}</span>
-            <button
-              type="button"
-              className="w-attendance-strip"
-              onClick={() => setShowAttendance(true)}
-              aria-label={`View attendance report (${metrics.presentDays} days present${
-                metrics.leaveDays > 0 ? `, ${metrics.leaveDays} leave days` : ''
-              })`}
-              title="Open attendance report"
-            >
-              <span className="w-att-item w-num" style={{ color: 'var(--w-green-ink)' }}>
-                <CalendarCheck2 size={20} color="var(--w-green)" />
-                <span>{metrics.presentDays}</span>
-              </span>
-              {metrics.leaveDays > 0 && (
-                <span className="w-att-item w-num" style={{ color: 'var(--w-amber)' }}>
-                  <CalendarOff size={20} color="var(--w-amber)" />
-                  <span>{metrics.leaveDays}</span>
+            {tab === 'profile' ? (
+              <button
+                type="button"
+                className="w-attendance-strip w-signout-icon-btn"
+                onClick={signOut}
+                aria-label="Sign out"
+                title="Sign out"
+              >
+                <LogOut size={19} color="var(--w-red)" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="w-attendance-strip"
+                onClick={openAttendance}
+                aria-label={`View attendance report (${metrics.presentDays} days present${
+                  metrics.leaveDays > 0 ? `, ${metrics.leaveDays} leave days` : ''
+                })`}
+                title="Open attendance report"
+              >
+                <span className="w-att-item w-num" style={{ color: 'var(--w-green-ink)' }}>
+                  <CalendarCheck2 size={20} color="var(--w-green)" />
+                  <span>{metrics.presentDays}</span>
                 </span>
-              )}
-            </button>
+                {metrics.leaveDays > 0 && (
+                  <span className="w-att-item w-num" style={{ color: 'var(--w-amber)' }}>
+                    <CalendarOff size={20} color="var(--w-amber)" />
+                    <span>{metrics.leaveDays}</span>
+                  </span>
+                )}
+              </button>
+            )}
           </header>
 
           {/* Swipeable Animated Tab Content */}
@@ -435,9 +515,29 @@ export default function WorkerView() {
                     </div>
                   ) : (
                     <>
-                      {openTasks.length > 0 && (
-                        <div style={{ marginBottom: doneTasks.length > 0 ? 22 : 0 }}>
-                          <div className="w-section-label w-num">Up next · {openTasks.length}</div>
+                      <div className="w-filter-row" role="tablist" aria-label="Task filter">
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={taskFilter === 'active'}
+                          className={`w-filter-btn w-num ${taskFilter === 'active' ? 'active' : ''}`}
+                          onClick={() => setTaskFilter('active')}
+                        >
+                          Active ({openTasks.length})
+                        </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={taskFilter === 'completed'}
+                          className={`w-filter-btn w-num ${taskFilter === 'completed' ? 'active' : ''}`}
+                          onClick={() => setTaskFilter('completed')}
+                        >
+                          Completed ({doneTasks.length})
+                        </button>
+                      </div>
+
+                      {taskFilter === 'active' ? (
+                        openTasks.length > 0 ? (
                           <div className="w-task-list">
                             {openTasks.map(({ sop, prog, isInProgress, photoCount, dueTime, isOverdue }) => (
                               <div
@@ -445,11 +545,11 @@ export default function WorkerView() {
                                 className={`w-task-card ${isOverdue ? 'is-overdue' : ''}`}
                                 role="button"
                                 tabIndex={0}
-                                onClick={() => setActiveSop(sop)}
+                                onClick={(e) => openTask(sop, e)}
                                 onKeyDown={(e) => {
                                   if (e.key === 'Enter' || e.key === ' ') {
                                     e.preventDefault();
-                                    setActiveSop(sop);
+                                    openTask(sop, e);
                                   }
                                 }}
                               >
@@ -502,7 +602,7 @@ export default function WorkerView() {
                                   className={`w-btn w-btn-sm ${isInProgress ? 'w-btn-green' : 'w-btn-primary'}`}
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    setActiveSop(sop);
+                                    openTask(sop, e);
                                   }}
                                 >
                                   {isInProgress ? 'Continue' : 'Start'}
@@ -510,55 +610,96 @@ export default function WorkerView() {
                               </div>
                             ))}
                           </div>
-                        </div>
-                      )}
-
-                      {doneTasks.length > 0 && (
-                        <div>
-                          <div className="w-section-label w-num">Done · {doneTasks.length}</div>
-                          <div className="w-task-list">
-                            {doneTasks.map(({ sop, prog }) => (
-                              <div
-                                key={sop.id}
-                                className="w-task-card is-done"
-                                role="button"
-                                tabIndex={0}
-                                onClick={() => setActiveSop(sop)}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter' || e.key === ' ') {
-                                    e.preventDefault();
-                                    setActiveSop(sop);
-                                  }
+                        ) : (
+                          <div className="w-card" style={{ textAlign: 'center', padding: '36px 20px' }}>
+                            <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 4 }}>All caught up</div>
+                            <div style={{ fontSize: 15, color: 'var(--w-muted)', fontWeight: 600 }}>
+                              No pending tasks right now.
+                            </div>
+                            {doneTasks.length > 0 && (
+                              <button
+                                type="button"
+                                className="w-btn w-btn-subtle w-btn-sm"
+                                style={{ marginTop: 14 }}
+                                onClick={() => setTaskFilter('completed')}
+                              >
+                                View completed ({doneTasks.length})
+                              </button>
+                            )}
+                          </div>
+                        )
+                      ) : doneTasks.length > 0 ? (
+                        <div className="w-task-list">
+                          {doneTasks.map(({ sop, prog }) => (
+                            <div
+                              key={sop.id}
+                              className="w-task-card is-done"
+                              role="button"
+                              tabIndex={0}
+                              onClick={(e) => openTask(sop, e)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  openTask(sop, e);
+                                }
+                              }}
+                            >
+                              <div style={{ flex: 1, minWidth: 0 }}>
+                                <div style={{ fontSize: 16.5, fontWeight: 800, color: 'var(--w-muted)' }}>
+                                  {sop.title}
+                                </div>
+                                <div
+                                  className="w-num"
+                                  style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--w-green-ink)', marginTop: 2 }}
+                                >
+                                  {prog.total}/{prog.total} finished
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                className="w-btn w-btn-sm w-btn-subtle"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openTask(sop, e);
                                 }}
                               >
-                                <div style={{ flex: 1, minWidth: 0 }}>
-                                  <div style={{ fontSize: 16.5, fontWeight: 800, color: 'var(--w-muted)' }}>
-                                    {sop.title}
-                                  </div>
-                                  <div
-                                    className="w-num"
-                                    style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--w-green-ink)', marginTop: 2 }}
-                                  >
-                                    {prog.total}/{prog.total} finished
-                                  </div>
-                                </div>
-                                <button
-                                  type="button"
-                                  className="w-btn w-btn-sm w-btn-subtle"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setActiveSop(sop);
-                                  }}
-                                >
-                                  <Check size={15} strokeWidth={3} />
-                                  <span>Done</span>
-                                </button>
-                              </div>
-                            ))}
+                                <Check size={15} strokeWidth={3} />
+                                <span>Done</span>
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="w-card" style={{ textAlign: 'center', padding: '36px 20px' }}>
+                          <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 4 }}>No completed tasks yet</div>
+                          <div style={{ fontSize: 15, color: 'var(--w-muted)', fontWeight: 600 }}>
+                            Finished checklists will show up here.
                           </div>
                         </div>
                       )}
                     </>
+                  )}
+
+                  {/* Manager-posted holidays shown below all tasks */}
+                  {holidays.length > 0 && (
+                    <section className="w-holiday-list" aria-label="Upcoming holidays">
+                      {holidays.map((holiday) => (
+                        <div key={holiday.id} className="w-holiday-box">
+                          <div className="w-holiday-icon" aria-hidden="true">
+                            <Calendar size={22} />
+                          </div>
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div className="w-holiday-kicker">
+                              Holiday · {formatHolidayDate(holiday.holiday_date)}
+                            </div>
+                            <div className="w-holiday-title">{holiday.title}</div>
+                            {holiday.details && (
+                              <div className="w-holiday-details">{holiday.details}</div>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </section>
                   )}
                 </div>
               )}
@@ -613,7 +754,7 @@ export default function WorkerView() {
                     type="button"
                     className="w-card w-week-card"
                     style={{ padding: 20 }}
-                    onClick={() => setShowAttendance(true)}
+                    onClick={openAttendance}
                     aria-label="Open full attendance report"
                   >
                     <div
@@ -710,11 +851,6 @@ export default function WorkerView() {
                       </div>
                     </div>
                   </div>
-
-                  <button type="button" className="w-btn w-btn-danger w-btn-full" onClick={signOut}>
-                    <LogOut size={18} />
-                    <span>Sign out</span>
-                  </button>
                 </div>
               )}
             </div>
@@ -742,11 +878,25 @@ export default function WorkerView() {
         </nav>
       </div>
 
+      {activeSop && (
+        <WorkerSopRunner
+          sop={activeSop}
+          completion={completions.find(
+            (c) => c.sop_id === activeSop.id && c.day_key === dayKeyFor(activeSop.type)
+          )}
+          onBack={closeTask}
+          onOptimisticChange={handleOptimisticCompletion}
+          origin={sopOrigin}
+          closing={sopClosing}
+        />
+      )}
+
       <AttendanceReportModal
         open={showAttendance}
         onClose={() => setShowAttendance(false)}
         metrics={metrics}
         workerName={profile.full_name}
+        origin={attendanceOrigin}
       />
     </div>
   );

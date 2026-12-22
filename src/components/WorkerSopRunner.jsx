@@ -4,17 +4,30 @@ import { useAuth } from '../lib/auth.jsx';
 import { supabase } from '../lib/supabase.js';
 import { dayKeyFor, computeProgress, isFullyComplete, uploadStepPhoto } from '../lib/api.js';
 
-export default function WorkerSopRunner({ sop, completion: initialCompletion, onBack }) {
+export default function WorkerSopRunner({
+  sop,
+  completion: initialCompletion,
+  onBack,
+  onOptimisticChange,
+  origin,
+  closing = false,
+}) {
   const { profile } = useAuth();
   const [completion, setCompletion] = useState(initialCompletion || null);
   const [busy, setBusy] = useState(false);
   const [cameraStepId, setCameraStepId] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
 
+  const completionRef = useRef(initialCompletion || null);
+  const saveChainRef = useRef(Promise.resolve());
   const cameraRefs = useRef({});
   const galleryRefs = useRef({});
   const videoRef = useRef(null);
   const streamRef = useRef(null);
+
+  useEffect(() => {
+    completionRef.current = completion;
+  }, [completion]);
 
   const day = dayKeyFor(sop.type);
   const steps = sop.steps || [];
@@ -87,15 +100,16 @@ export default function WorkerSopRunner({ sop, completion: initialCompletion, on
     );
   };
 
-  const ensureCompletion = async () => {
-    if (completion) return completion;
+  const ensureCompletionRemote = async () => {
+    const current = completionRef.current;
+    if (current?.id && !String(current.id).startsWith('tmp-')) return current;
     const { data, error } = await supabase
       .from('completions')
       .insert({
         sop_id: sop.id,
         worker_id: profile.id,
         day_key: day,
-        step_completions: {},
+        step_completions: current?.step_completions || {},
       })
       .select()
       .single();
@@ -108,36 +122,61 @@ export default function WorkerSopRunner({ sop, completion: initialCompletion, on
         .eq('day_key', day)
         .maybeSingle();
       if (existing) {
-        setCompletion(existing);
         return existing;
       }
-      setErrorMsg(error.message);
-      return null;
+      throw new Error(error.message || 'Could not save progress.');
     }
-    setCompletion(data);
     return data;
   };
 
-  const updateStep = async (stepId, patch) => {
+  const updateStep = (stepId, patch) => {
     setErrorMsg('');
-    const c = await ensureCompletion();
-    if (!c) return;
-    const prevSteps = c.step_completions || {};
-    const newSteps = {
-      ...prevSteps,
-      [stepId]: { ...(prevSteps[stepId] || {}), ...patch, ts: Date.now() },
+    const prev = completionRef.current;
+    const prevSteps = prev?.step_completions || {};
+    const newStepEntry = { ...(prevSteps[stepId] || {}), ...patch, ts: Date.now() };
+    const optimisticSteps = { ...prevSteps, [stepId]: newStepEntry };
+    const optimisticRow = {
+      ...(prev || {
+        id: `tmp-${sop.id}`,
+        sop_id: sop.id,
+        worker_id: profile.id,
+        day_key: day,
+        completed_at: null,
+      }),
+      step_completions: optimisticSteps,
+      updated_at: new Date().toISOString(),
     };
-    const { data, error } = await supabase
-      .from('completions')
-      .update({ step_completions: newSteps })
-      .eq('id', c.id)
-      .select()
-      .single();
-    if (error) {
-      setErrorMsg(error.message);
-      return;
-    }
-    setCompletion(data);
+
+    // Instant 0ms visual feedback on tap
+    completionRef.current = optimisticRow;
+    setCompletion(optimisticRow);
+    if (onOptimisticChange) onOptimisticChange(optimisticRow);
+
+    // Queue remote persistence so rapid multi-taps never overwrite each other
+    saveChainRef.current = saveChainRef.current
+      .then(async () => {
+        const remote = await ensureCompletionRemote();
+        const latestSteps = completionRef.current?.step_completions || optimisticSteps;
+        const { data, error } = await supabase
+          .from('completions')
+          .update({ step_completions: latestSteps })
+          .eq('id', remote.id)
+          .select()
+          .single();
+        if (error) throw new Error(error.message || 'Could not save step.');
+        const merged = {
+          ...data,
+          step_completions: completionRef.current?.step_completions || data.step_completions,
+        };
+        completionRef.current = { ...data, id: data.id, step_completions: merged.step_completions };
+        setCompletion((curr) =>
+          curr && curr.id === data.id ? curr : { ...(curr || data), id: data.id }
+        );
+        if (onOptimisticChange) onOptimisticChange(completionRef.current);
+      })
+      .catch((err) => {
+        setErrorMsg(err.message || 'Could not save step.');
+      });
   };
 
   const handlePhoto = async (stepId, file) => {
@@ -155,24 +194,41 @@ export default function WorkerSopRunner({ sop, completion: initialCompletion, on
       return;
     }
     // Automatically check off the step right after attaching required photo proof for fewer taps
-    await updateStep(stepId, { photo_url: url, photo_path: path, done: true });
+    updateStep(stepId, { photo_url: url, photo_path: path, done: true });
   };
 
   const finish = async () => {
-    if (!completion) return;
+    const current = completionRef.current;
+    if (!current || !allDone) return;
     setBusy(true);
-    const { data, error } = await supabase
-      .from('completions')
-      .update({ completed_at: new Date().toISOString() })
-      .eq('id', completion.id)
-      .select()
-      .single();
+    setErrorMsg('');
+
+    const completedAt = new Date().toISOString();
+    const optimisticDone = { ...current, completed_at: completedAt, updated_at: completedAt };
+    completionRef.current = optimisticDone;
+    setCompletion(optimisticDone);
+    if (onOptimisticChange) onOptimisticChange(optimisticDone);
+
+    // Close smoothly right away while persisting in the background
+    const pendingSave = saveChainRef.current.then(async () => {
+      const remote = await ensureCompletionRemote();
+      const { data, error } = await supabase
+        .from('completions')
+        .update({
+          step_completions: completionRef.current?.step_completions || remote.step_completions || {},
+          completed_at: completedAt,
+        })
+        .eq('id', remote.id)
+        .select()
+        .single();
+      if (error) throw new Error(error.message || 'Could not complete task.');
+      if (onOptimisticChange) onOptimisticChange(data);
+    });
+
+    pendingSave.catch((err) => {
+      console.error('Failed to finalize task completion:', err);
+    });
     setBusy(false);
-    if (error) {
-      setErrorMsg(error.message);
-      return;
-    }
-    setCompletion(data);
     onBack();
   };
 
@@ -186,8 +242,18 @@ export default function WorkerSopRunner({ sop, completion: initialCompletion, on
     updateStep(step.id, { done: !cs.done });
   };
 
+  const popStyle = origin
+    ? {
+        '--pop-origin-x': `${Math.round(origin.x)}px`,
+        '--pop-origin-y': `${Math.round(origin.y)}px`,
+      }
+    : undefined;
+
   return (
-    <div className="w-app w-theme-tasks">
+    <div
+      className={`w-app w-theme-tasks w-pop-overlay ${closing ? 'closing' : ''}`}
+      style={popStyle}
+    >
       <header className="w-runner-header">
         <div className="w-runner-header-inner">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
