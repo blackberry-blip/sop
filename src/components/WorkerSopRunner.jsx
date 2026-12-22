@@ -2,7 +2,6 @@ import { useState, useEffect, useRef } from 'react';
 import {
   Check,
   Camera,
-  Image,
   X,
   ArrowLeft,
   AlertTriangle,
@@ -64,7 +63,6 @@ export default function WorkerSopRunner({
   const completionRef = useRef(initialCompletion || null);
   const saveChainRef = useRef(Promise.resolve());
   const cameraRefs = useRef({});
-  const galleryRefs = useRef({});
   const videoInputRefs = useRef({});
   const fileInputRefs = useRef({});
   const videoRef = useRef(null);
@@ -499,7 +497,8 @@ export default function WorkerSopRunner({
         </div>
       </header>
 
-      <main className="w-main" style={{ paddingTop: 14, paddingBottom: 100 }}>
+      <main className="w-main w-runner-scroll">
+        <div className="w-runner-scroll-inner">
         {sop.description && (
           <p style={{ margin: '0 0 14px', fontSize: 14, color: 'var(--w-muted)', fontWeight: 600 }}>
             {sop.description}
@@ -1275,53 +1274,27 @@ export default function WorkerSopRunner({
                             }}
                           />
                           {!stepReadOnly && (
-                            <div style={{ display: 'flex', gap: 8 }}>
-                              <button
-                                type="button"
-                                className="w-btn w-btn-subtle w-btn-sm"
-                                style={{ flex: 1 }}
-                                onClick={() => startCamera(step.id)}
-                                disabled={busy}
-                              >
-                                <Camera size={14} />
-                                <span>Retake</span>
-                              </button>
-                              <button
-                                type="button"
-                                className="w-btn w-btn-subtle w-btn-sm"
-                                style={{ flex: 1 }}
-                                onClick={() => galleryRefs.current[step.id]?.click()}
-                                disabled={busy}
-                              >
-                                <Image size={14} />
-                                <span>Gallery</span>
-                              </button>
-                            </div>
+                            <button
+                              type="button"
+                              className="w-btn w-btn-subtle w-btn-sm w-btn-full"
+                              onClick={() => startCamera(step.id)}
+                              disabled={busy}
+                            >
+                              <Camera size={14} />
+                              <span>{uploadingStepId === step.id ? 'Uploading...' : 'Retake photo'}</span>
+                            </button>
                           )}
                         </div>
                       ) : (
-                        <div style={{ display: 'flex', gap: 8 }}>
-                          <button
-                            type="button"
-                            className="w-btn w-btn-primary w-btn-sm"
-                            style={{ flex: 1 }}
-                            onClick={() => startCamera(step.id)}
-                            disabled={busy}
-                          >
-                            <Camera size={15} />
-                            <span>{busy ? 'Uploading...' : 'Take photo'}</span>
-                          </button>
-                          <button
-                            type="button"
-                            className="w-btn w-btn-subtle w-btn-sm"
-                            onClick={() => galleryRefs.current[step.id]?.click()}
-                            disabled={busy}
-                            aria-label="Choose from gallery"
-                          >
-                            <Image size={15} />
-                            <span>Gallery</span>
-                          </button>
-                        </div>
+                        <button
+                          type="button"
+                          className="w-btn w-btn-primary w-btn-sm w-btn-full"
+                          onClick={() => startCamera(step.id)}
+                          disabled={busy}
+                        >
+                          <Camera size={15} />
+                          <span>{uploadingStepId === step.id ? 'Uploading...' : 'Take photo'}</span>
+                        </button>
                       )}
 
                       <input
@@ -1331,18 +1304,6 @@ export default function WorkerSopRunner({
                         type="file"
                         accept="image/*"
                         capture="environment"
-                        style={{ display: 'none' }}
-                        onChange={(e) => {
-                          if (e.target.files?.[0]) handlePhoto(step.id, e.target.files[0]);
-                          e.target.value = '';
-                        }}
-                      />
-                      <input
-                        ref={(el) => {
-                          galleryRefs.current[step.id] = el;
-                        }}
-                        type="file"
-                        accept="image/*"
                         style={{ display: 'none' }}
                         onChange={(e) => {
                           if (e.target.files?.[0]) handlePhoto(step.id, e.target.files[0]);
@@ -1424,6 +1385,7 @@ export default function WorkerSopRunner({
               </div>
             );
           })}
+        </div>
         </div>
       </main>
 

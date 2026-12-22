@@ -761,8 +761,12 @@ body {
 .w-pop-overlay {
   position: fixed;
   inset: 0;
+  height: 100vh;
+  height: 100dvh;
   z-index: 90;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   transform-origin: var(--pop-origin-x, 50%) var(--pop-origin-y, 50%);
   animation: wPopOutPage 0.3s var(--w-ease) both;
 }
@@ -778,14 +782,14 @@ body {
   }
   to {
     opacity: 1;
-    transform: scale(1);
+    transform: none;
     border-radius: 0;
   }
 }
 @keyframes wPopInPage {
   from {
     opacity: 1;
-    transform: scale(1);
+    transform: none;
     border-radius: 0;
   }
   to {
@@ -1083,16 +1087,32 @@ body {
 
 /* Fast All-Steps Checklist Runner */
 .w-runner-header {
-  position: sticky;
-  top: 0;
+  flex-shrink: 0;
+  position: relative;
   z-index: 30;
-  background: rgba(201, 236, 224, 0.78);
+  background: rgba(201, 236, 224, 0.92);
   backdrop-filter: blur(18px) saturate(160%);
   -webkit-backdrop-filter: blur(18px) saturate(160%);
-  padding: 16px 18px 14px;
+  padding: calc(14px + env(safe-area-inset-top)) 18px 14px;
   border-bottom: 1.5px solid rgba(255, 255, 255, 0.72);
 }
 .w-runner-header-inner {
+  max-width: 720px;
+  margin: 0 auto;
+}
+.w-main.w-runner-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding: 14px 18px 28px;
+}
+.w-runner-scroll-inner {
   max-width: 720px;
   margin: 0 auto;
 }
@@ -1136,13 +1156,14 @@ body {
 }
 
 .w-runner-footer {
-  position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
+  flex-shrink: 0;
+  position: relative;
   z-index: 35;
-  padding: 14px 18px calc(16px + env(safe-area-inset-bottom));
-  background: linear-gradient(to top, rgba(201, 236, 224, 0.96) 70%, rgba(201, 236, 224, 0));
+  padding: 12px 18px calc(14px + env(safe-area-inset-bottom));
+  background: rgba(201, 236, 224, 0.96);
+  backdrop-filter: blur(16px) saturate(150%);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  border-top: 1.5px solid rgba(255, 255, 255, 0.72);
 }
 .w-runner-footer-inner {
   max-width: 720px;

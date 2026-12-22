@@ -645,6 +645,20 @@ export default function WorkerView() {
                           </button>
                         </div>
                       )}
+                      {isActiveCheckedIn && (
+                        <div className="w-checkin-banner">
+                          <span className="w-checkin-banner-text w-num">In since {checkedInTimeLabel}</span>
+                          <button
+                            type="button"
+                            className="w-checkin-banner-btn"
+                            style={{ background: '#dc2626' }}
+                            onClick={() => setShowCheckOutConfirm(true)}
+                          >
+                            <LogOut size={15} />
+                            <span>Check out</span>
+                          </button>
+                        </div>
+                      )}
                     </>
                   ) : (
                     /* Personalized Time-of-Day Greeting Box */
@@ -691,40 +705,12 @@ export default function WorkerView() {
                   {loadingData ? (
                     <div className="spinner" />
                   ) : taskItems.length === 0 ? (
-                    <>
-                      <div className="w-filter-bar">
-                        <div />
-                        <button
-                          type="button"
-                          className={`w-checkin-icon-btn ${isCheckedOutToday ? 'is-out' : isActiveCheckedIn ? 'is-checked-in' : ''}`}
-                          onClick={(e) => {
-                            if (isActiveCheckedIn) {
-                              setShowCheckOutConfirm(true);
-                              return;
-                            }
-                            if (isCheckedOutToday) return;
-                            setCheckInOrigin(getOriginFromEvent(e));
-                            setShowCheckIn(true);
-                          }}
-                          aria-label={isCheckedOutToday ? 'Checked out today' : isActiveCheckedIn ? 'Check out' : 'Check in with QR'}
-                          title={
-                            isCheckedOutToday
-                              ? `Checked out at ${checkedOutTimeLabel}`
-                              : isActiveCheckedIn
-                              ? `Check out (in since ${checkedInTimeLabel})`
-                              : 'Check in'
-                          }
-                        >
-                          {isCheckedOutToday ? <Check size={20} strokeWidth={3} /> : isActiveCheckedIn ? <LogOut size={19} /> : <QrCode size={20} />}
-                        </button>
+                    <div className="w-card" style={{ textAlign: 'center', padding: '44px 20px' }}>
+                      <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 4 }}>No tasks right now</div>
+                      <div style={{ fontSize: 15, color: 'var(--w-muted)', fontWeight: 600 }}>
+                        Check back later when your shift updates.
                       </div>
-                      <div className="w-card" style={{ textAlign: 'center', padding: '44px 20px' }}>
-                        <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 4 }}>No tasks right now</div>
-                        <div style={{ fontSize: 15, color: 'var(--w-muted)', fontWeight: 600 }}>
-                          Check back later when your shift updates.
-                        </div>
-                      </div>
-                    </>
+                    </div>
                   ) : (
                     <>
                       <div className="w-filter-bar">
@@ -748,30 +734,6 @@ export default function WorkerView() {
                             Completed ({doneTasks.length})
                           </button>
                         </div>
-
-                        <button
-                          type="button"
-                          className={`w-checkin-icon-btn ${isCheckedOutToday ? 'is-out' : isActiveCheckedIn ? 'is-checked-in' : ''}`}
-                          onClick={(e) => {
-                            if (isActiveCheckedIn) {
-                              setShowCheckOutConfirm(true);
-                              return;
-                            }
-                            if (isCheckedOutToday) return;
-                            setCheckInOrigin(getOriginFromEvent(e));
-                            setShowCheckIn(true);
-                          }}
-                          aria-label={isCheckedOutToday ? 'Checked out today' : isActiveCheckedIn ? 'Check out' : 'Check in with QR'}
-                          title={
-                            isCheckedOutToday
-                              ? `Checked out at ${checkedOutTimeLabel}`
-                              : isActiveCheckedIn
-                              ? `Check out (in since ${checkedInTimeLabel})`
-                              : 'Check in'
-                          }
-                        >
-                          {isCheckedOutToday ? <Check size={20} strokeWidth={3} /> : isActiveCheckedIn ? <LogOut size={19} /> : <QrCode size={20} />}
-                        </button>
                       </div>
 
                       {taskFilter === 'active' ? (
