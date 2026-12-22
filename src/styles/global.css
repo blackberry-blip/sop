@@ -247,9 +247,9 @@ body {
   --w-muted: #425951;
   --w-line: rgba(255, 255, 255, 0.74);
 
-  --w-tab-accent: #0f7655;
-  --w-tab-soft: #bde8d8;
-  --w-tab-border: #8ecfb7;
+  --w-tab-accent: #4c43d6;
+  --w-tab-soft: #d3d3fa;
+  --w-tab-border: #b8b6ee;
 
   --w-green: #0f8a5f;
   --w-green-soft: #d2f5e7;
@@ -289,9 +289,9 @@ body {
     radial-gradient(circle at 82% 80%, rgba(167, 139, 250, 0.22), transparent 48%),
     linear-gradient(155deg, #e5e3fc 0%, #d8defa 52%, #f1e3f8 100%);
   --w-bg-soft: #cfd0f6;
-  --w-tab-accent: #0f7655;
-  --w-tab-soft: #bde8d8;
-  --w-tab-border: #8ecfb7;
+  --w-tab-accent: #4c43d6;
+  --w-tab-soft: #d3d3fa;
+  --w-tab-border: #b8b6ee;
 }
 
 .w-app.w-theme-query {
@@ -301,9 +301,9 @@ body {
     radial-gradient(circle at 82% 80%, rgba(167, 139, 250, 0.22), transparent 48%),
     linear-gradient(155deg, #e5e3fc 0%, #d8defa 52%, #f1e3f8 100%);
   --w-bg-soft: #cfd0f6;
-  --w-tab-accent: #b8540b;
-  --w-tab-soft: #ffdc9e;
-  --w-tab-border: #f2c478;
+  --w-tab-accent: #4c43d6;
+  --w-tab-soft: #d3d3fa;
+  --w-tab-border: #b8b6ee;
 }
 
 .w-app.w-theme-profile {
@@ -334,9 +334,9 @@ body {
   padding: 32px;
   text-align: center;
   background:
-    radial-gradient(circle at 20% 22%, rgba(110, 231, 183, 0.34), transparent 45%),
-    radial-gradient(circle at 82% 78%, rgba(45, 212, 191, 0.28), transparent 48%),
-    linear-gradient(145deg, #094f3a 0%, #0f7655 50%, #138a73 100%);
+    radial-gradient(circle at 20% 22%, rgba(196, 181, 253, 0.36), transparent 45%),
+    radial-gradient(circle at 82% 78%, rgba(129, 140, 248, 0.34), transparent 48%),
+    linear-gradient(145deg, #3730a3 0%, #4c43d6 50%, #6d5ce7 100%);
   animation: wWelcomeFadeIn 0.35s var(--w-ease) both;
   transition: opacity 0.55s var(--w-ease), transform 0.55s var(--w-ease), filter 0.55s var(--w-ease);
   cursor: pointer;
@@ -510,7 +510,7 @@ body {
   padding: 20px 22px;
   margin-bottom: 18px;
   box-shadow:
-    0 12px 28px rgba(15, 118, 85, 0.22),
+    0 12px 28px rgba(76, 67, 214, 0.24),
     inset 0 1px 0 rgba(255, 255, 255, 0.24);
 }
 .w-greeting-title {
@@ -644,7 +644,7 @@ body {
 .w-filter-btn.active {
   background: var(--w-tab-accent);
   color: #ffffff;
-  box-shadow: 0 4px 12px rgba(15, 118, 85, 0.2);
+  box-shadow: 0 4px 12px rgba(76, 67, 214, 0.24);
 }
 
 /* Manager-posted Holiday Blue Box (below all tasks) */
@@ -789,11 +789,11 @@ body {
   filter: brightness(0.94);
 }
 .w-btn-green {
-  background: var(--w-green);
+  background: var(--w-tab-accent);
   color: #ffffff;
 }
 .w-btn-green:hover:not(:disabled) {
-  background: #15803d;
+  filter: brightness(0.92);
 }
 .w-btn-subtle {
   background: var(--w-surface);
@@ -1527,9 +1527,9 @@ body {
     radial-gradient(circle at 82% 80%, rgba(167, 139, 250, 0.22), transparent 48%),
     linear-gradient(155deg, #e5e3fc 0%, #d8defa 52%, #f1e3f8 100%);
   --w-bg-soft: #cfd0f6;
-  --w-tab-accent: #0f7655;
-  --w-tab-soft: #bde8d8;
-  --w-tab-border: #8ecfb7;
+  --w-tab-accent: #4c43d6;
+  --w-tab-soft: #d3d3fa;
+  --w-tab-border: #b8b6ee;
 }
 
 .w-app.w-theme-sops {
@@ -1539,9 +1539,9 @@ body {
     radial-gradient(circle at 82% 80%, rgba(167, 139, 250, 0.22), transparent 48%),
     linear-gradient(155deg, #e5e3fc 0%, #d8defa 52%, #f1e3f8 100%);
   --w-bg-soft: #cfd0f6;
-  --w-tab-accent: #1d4ed8;
-  --w-tab-soft: #cde1fc;
-  --w-tab-border: #9ec2f7;
+  --w-tab-accent: #4c43d6;
+  --w-tab-soft: #d3d3fa;
+  --w-tab-border: #b8b6ee;
 }
 
 .w-app.w-theme-team {
@@ -1563,9 +1563,76 @@ body {
     radial-gradient(circle at 82% 80%, rgba(167, 139, 250, 0.22), transparent 48%),
     linear-gradient(155deg, #e5e3fc 0%, #d8defa 52%, #f1e3f8 100%);
   --w-bg-soft: #cfd0f6;
-  --w-tab-accent: #b8540b;
-  --w-tab-soft: #ffdc9e;
-  --w-tab-border: #f2c478;
+  --w-tab-accent: #4c43d6;
+  --w-tab-soft: #d3d3fa;
+  --w-tab-border: #b8b6ee;
+}
+
+/* Inline Filter Bar + Right-Edge Check-in Icon */
+.w-filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.w-filter-bar .w-filter-row {
+  margin-bottom: 0;
+}
+.w-checkin-icon-btn {
+  width: 46px;
+  height: 46px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.85);
+  background: var(--w-tab-accent);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  box-shadow: 0 6px 16px rgba(76, 67, 214, 0.24);
+  transition: transform 0.14s ease, box-shadow 0.14s ease, background-color 0.16s ease;
+}
+.w-checkin-icon-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px rgba(76, 67, 214, 0.3);
+}
+.w-checkin-icon-btn:active {
+  transform: scale(0.95);
+}
+.w-checkin-icon-btn.is-done {
+  background: #0f8a5f;
+  border-color: rgba(255, 255, 255, 0.9);
+  color: #ffffff;
+  box-shadow: 0 6px 16px rgba(15, 138, 95, 0.24);
+}
+.w-redo-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  vertical-align: middle;
+  margin-right: 6px;
+}
+.w-redo-reason-box {
+  margin-top: 7px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(254, 226, 226, 0.9);
+  color: #991b1b;
+  font-size: 12.5px;
+  font-weight: 800;
+  line-height: 1.35;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
 }
 
 /* Worker Check-In Strip */
@@ -1684,8 +1751,8 @@ body {
   transform: scale(0.98);
 }
 .m-report-tile-btn.is-selected {
-  border-color: #1d4ed8;
-  box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.14);
+  border-color: #4c43d6;
+  box-shadow: 0 0 0 3px rgba(76, 67, 214, 0.16);
 }
 .m-report-tile-btn.is-selected-green {
   border-color: #0b5d40;

@@ -217,7 +217,7 @@ export default function AttendanceQrModal({
               style={{
                 height: '100%',
                 width: `${(secondsLeft / QR_ROTATION_SECONDS) * 100}%`,
-                background: secondsLeft <= 3 ? '#d97706' : '#0f7655',
+                background: secondsLeft <= 3 ? '#d97706' : 'var(--w-tab-accent)',
                 borderRadius: 999,
                 transition: 'width 0.45s linear, background-color 0.25s ease',
               }}
@@ -228,7 +228,7 @@ export default function AttendanceQrModal({
             style={{
               fontSize: 12.5,
               fontWeight: 800,
-              color: secondsLeft <= 3 ? '#b45309' : '#0f7655',
+              color: secondsLeft <= 3 ? '#b45309' : 'var(--w-tab-accent)',
               marginTop: 6,
               display: 'inline-flex',
               alignItems: 'center',
@@ -263,7 +263,7 @@ export default function AttendanceQrModal({
         <div style={{ background: '#f8fafc', borderRadius: 18, padding: 14, marginBottom: 16 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 10 }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 900, fontSize: 15 }}>
-              <MapPin size={16} color="#0f7655" />
+              <MapPin size={16} color="var(--w-tab-accent)" />
               GPS geofence
             </span>
             <button

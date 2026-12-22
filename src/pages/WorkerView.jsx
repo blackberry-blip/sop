@@ -553,65 +553,75 @@ export default function WorkerView() {
                     </section>
                   )}
 
-                  {/* Daily Live QR + GPS Check-in Card */}
-                  <button
-                    type="button"
-                    className={`w-checkin-card ${todayCheckIn ? 'is-done' : ''}`}
-                    onClick={(e) => {
-                      setCheckInOrigin(getOriginFromEvent(e));
-                      setShowCheckIn(true);
-                    }}
-                  >
-                    <span className="w-checkin-left">
-                      <span className="w-checkin-icon" aria-hidden="true">
-                        {todayCheckIn ? <Check size={20} strokeWidth={3} /> : <QrCode size={20} />}
-                      </span>
-                      <span className="w-checkin-body">
-                        <span className="w-checkin-title">
-                          {todayCheckIn ? 'Checked in today' : 'Mark attendance'}
-                        </span>
-                        <span className="w-checkin-sub w-num">
-                          {todayCheckIn
-                            ? `Verified at ${new Date(todayCheckIn.checked_in_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
-                            : 'Scan live QR or enter backup code'}
-                        </span>
-                      </span>
-                    </span>
-                    <span className="w-checkin-action">
-                      <span>{todayCheckIn ? 'Verified' : 'Check in'}</span>
-                      {!todayCheckIn && <ChevronRight size={15} strokeWidth={2.75} />}
-                    </span>
-                  </button>
-
                   {loadingData ? (
                     <div className="spinner" />
                   ) : taskItems.length === 0 ? (
-                    <div className="w-card" style={{ textAlign: 'center', padding: '44px 20px' }}>
-                      <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 4 }}>No tasks right now</div>
-                      <div style={{ fontSize: 15, color: 'var(--w-muted)', fontWeight: 600 }}>
-                        Check back later when your shift updates.
+                    <>
+                      <div className="w-filter-bar">
+                        <div />
+                        <button
+                          type="button"
+                          className={`w-checkin-icon-btn ${todayCheckIn ? 'is-done' : ''}`}
+                          onClick={(e) => {
+                            setCheckInOrigin(getOriginFromEvent(e));
+                            setShowCheckIn(true);
+                          }}
+                          aria-label={todayCheckIn ? 'Checked in today' : 'Check in with QR'}
+                          title={
+                            todayCheckIn
+                              ? `Checked in at ${new Date(todayCheckIn.checked_in_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+                              : 'Check in'
+                          }
+                        >
+                          {todayCheckIn ? <Check size={20} strokeWidth={3} /> : <QrCode size={20} />}
+                        </button>
                       </div>
-                    </div>
+                      <div className="w-card" style={{ textAlign: 'center', padding: '44px 20px' }}>
+                        <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 4 }}>No tasks right now</div>
+                        <div style={{ fontSize: 15, color: 'var(--w-muted)', fontWeight: 600 }}>
+                          Check back later when your shift updates.
+                        </div>
+                      </div>
+                    </>
                   ) : (
                     <>
-                      <div className="w-filter-row" role="tablist" aria-label="Task filter">
+                      <div className="w-filter-bar">
+                        <div className="w-filter-row" role="tablist" aria-label="Task filter">
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={taskFilter === 'active'}
+                            className={`w-filter-btn w-num ${taskFilter === 'active' ? 'active' : ''}`}
+                            onClick={() => setTaskFilter('active')}
+                          >
+                            Active ({openTasks.length})
+                          </button>
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={taskFilter === 'completed'}
+                            className={`w-filter-btn w-num ${taskFilter === 'completed' ? 'active' : ''}`}
+                            onClick={() => setTaskFilter('completed')}
+                          >
+                            Completed ({doneTasks.length})
+                          </button>
+                        </div>
+
                         <button
                           type="button"
-                          role="tab"
-                          aria-selected={taskFilter === 'active'}
-                          className={`w-filter-btn w-num ${taskFilter === 'active' ? 'active' : ''}`}
-                          onClick={() => setTaskFilter('active')}
+                          className={`w-checkin-icon-btn ${todayCheckIn ? 'is-done' : ''}`}
+                          onClick={(e) => {
+                            setCheckInOrigin(getOriginFromEvent(e));
+                            setShowCheckIn(true);
+                          }}
+                          aria-label={todayCheckIn ? 'Checked in today' : 'Check in with QR'}
+                          title={
+                            todayCheckIn
+                              ? `Checked in at ${new Date(todayCheckIn.checked_in_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+                              : 'Check in'
+                          }
                         >
-                          Active ({openTasks.length})
-                        </button>
-                        <button
-                          type="button"
-                          role="tab"
-                          aria-selected={taskFilter === 'completed'}
-                          className={`w-filter-btn w-num ${taskFilter === 'completed' ? 'active' : ''}`}
-                          onClick={() => setTaskFilter('completed')}
-                        >
-                          Completed ({doneTasks.length})
+                          {todayCheckIn ? <Check size={20} strokeWidth={3} /> : <QrCode size={20} />}
                         </button>
                       </div>
 
@@ -636,6 +646,7 @@ export default function WorkerView() {
                                 >
                                   <div style={{ flex: 1, minWidth: 0 }}>
                                     <div style={{ fontSize: 17.5, fontWeight: 800, color: 'var(--w-ink)' }}>
+                                      {isRejected && <span className="w-redo-badge">Redo</span>}
                                       {sop.title}
                                     </div>
                                     <div
@@ -651,19 +662,11 @@ export default function WorkerView() {
                                       {photoCount > 0 ? ' · Photo' : ''}
                                     </div>
                                     {isRejected && (
-                                      <div
-                                        style={{
-                                          display: 'inline-flex',
-                                          alignItems: 'center',
-                                          gap: 5,
-                                          marginTop: 5,
-                                          fontSize: 13.5,
-                                          fontWeight: 800,
-                                          color: 'var(--w-red)',
-                                        }}
-                                      >
-                                        <AlertTriangle size={14} />
-                                        <span>Redo: {review.reason || 'Please check and resubmit'}</span>
+                                      <div className="w-redo-reason-box">
+                                        <AlertTriangle size={14} style={{ flexShrink: 0, marginTop: 2 }} />
+                                        <span>
+                                          Reason: {review.reason || 'Please review the instructions and redo this task.'}
+                                        </span>
                                       </div>
                                     )}
                                     {dueTime && !isRejected && (

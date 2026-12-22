@@ -1,5 +1,5 @@
 export const TAB_THEME_COLORS = {
-  welcome: '#0f7655',
+  welcome: '#4c43d6',
   tasks: '#e5e3fc',
   query: '#e5e3fc',
   profile: '#e5e3fc',

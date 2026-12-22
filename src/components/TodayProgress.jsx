@@ -151,9 +151,15 @@ export default function TodayProgress({
 
   const approvedRows = rows.filter((r) => r.status === 'approved');
   const completedRows = rows.filter((r) => r.status === 'done' || r.status === 'done-prior');
-  const pendingRows = rows.filter(
-    (r) => r.status !== 'approved' && r.status !== 'done' && r.status !== 'done-prior'
-  );
+  const pendingRows = rows
+    .filter(
+      (r) => r.status !== 'approved' && r.status !== 'done' && r.status !== 'done-prior'
+    )
+    .sort((a, b) => {
+      const aRej = a.status === 'rejected' ? 1 : 0;
+      const bRej = b.status === 'rejected' ? 1 : 0;
+      return bRej - aRej;
+    });
   const rejectedRows = rows.filter((r) => r.status === 'rejected');
   const overdueRows = rows.filter((r) => r.overdue);
 
@@ -264,7 +270,7 @@ export default function TodayProgress({
             className={`m-report-tile-btn ${taskFilter === 'completed' ? 'is-selected' : ''}`}
             onClick={() => jumpToFilter('completed')}
             style={{
-              background: completedRows.length > 0 ? 'rgba(219, 234, 254, 0.92)' : 'rgba(255, 255, 255, 0.6)',
+              background: completedRows.length > 0 ? 'var(--w-tab-soft)' : 'rgba(255, 255, 255, 0.6)',
               borderRadius: 16,
               padding: '13px 12px',
               textAlign: 'center',
@@ -276,7 +282,7 @@ export default function TodayProgress({
               style={{
                 fontSize: 26,
                 fontWeight: 900,
-                color: completedRows.length > 0 ? '#1d4ed8' : 'var(--w-muted)',
+                color: completedRows.length > 0 ? 'var(--w-tab-accent)' : 'var(--w-muted)',
                 lineHeight: 1.05,
               }}
             >
@@ -286,7 +292,7 @@ export default function TodayProgress({
               style={{
                 fontSize: 12.5,
                 fontWeight: 800,
-                color: completedRows.length > 0 ? '#1d4ed8' : 'var(--w-muted)',
+                color: completedRows.length > 0 ? 'var(--w-tab-accent)' : 'var(--w-muted)',
                 marginTop: 4,
               }}
             >
@@ -657,6 +663,7 @@ export default function TodayProgress({
                       color: isApproved ? 'var(--w-muted)' : 'var(--w-ink)',
                     }}
                   >
+                    {isRejected && <span className="w-redo-badge">Redo</span>}
                     {r.sop.title}
                   </div>
                   <div className="m-meta-line w-num">
@@ -664,19 +671,11 @@ export default function TodayProgress({
                   </div>
 
                   {isRejected && (
-                    <div
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 5,
-                        marginTop: 5,
-                        fontSize: 13,
-                        fontWeight: 800,
-                        color: 'var(--w-red)',
-                      }}
-                    >
-                      <XCircle size={14} />
-                      <span>Redo sent{r.review?.reason ? `: ${r.review.reason}` : ''}</span>
+                    <div className="w-redo-reason-box">
+                      <XCircle size={14} style={{ flexShrink: 0, marginTop: 2 }} />
+                      <span>
+                        Reason: {r.review?.reason || 'Sent back to redo — awaiting resubmission.'}
+                      </span>
                     </div>
                   )}
 
@@ -786,8 +785,9 @@ export default function TodayProgress({
           origin={viewOrigin}
           closing={viewClosing}
           onClose={closeViewer}
-          onReviewed={() => {
+          onReviewed={(action) => {
             closeViewer();
+            if (action === 'rejected') setTaskFilter('pending');
             if (onReviewed) onReviewed();
           }}
           onOpenPhoto={(photoUrl) => setActivePhoto(photoUrl)}
@@ -836,7 +836,7 @@ function CompletionViewer({
       setErrorMsg(error.message || 'Could not approve task.');
       return;
     }
-    if (onReviewed) onReviewed();
+    if (onReviewed) onReviewed('approved');
   };
 
   const handleReject = async () => {
@@ -859,7 +859,7 @@ function CompletionViewer({
       setErrorMsg(error.message || 'Could not send back for redo.');
       return;
     }
-    if (onReviewed) onReviewed();
+    if (onReviewed) onReviewed('rejected');
   };
 
   const vw = typeof window !== 'undefined' ? window.innerWidth : 400;
@@ -911,6 +911,31 @@ function CompletionViewer({
           >
             <ShieldCheck size={17} />
             <span>Approved</span>
+          </div>
+        )}
+
+        {review?.status === 'rejected' && !completion?.completed_at && (
+          <div
+            style={{
+              marginBottom: 12,
+              padding: '10px 14px',
+              borderRadius: 14,
+              background: 'rgba(254, 226, 226, 0.9)',
+              color: '#991b1b',
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: 8,
+              fontSize: 13.5,
+              fontWeight: 800,
+            }}
+          >
+            <XCircle size={17} style={{ flexShrink: 0, marginTop: 1 }} />
+            <div>
+              <div style={{ fontWeight: 900 }}>Sent back to redo (in Pending)</div>
+              <div style={{ marginTop: 2 }}>
+                Reason: {review.reason || 'Please check the instructions and redo this task.'}
+              </div>
+            </div>
           </div>
         )}
 
