@@ -1,10 +1,14 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
 import { isMockSupabase } from '../lib/supabase.js';
+import { applyThemeColor, TAB_THEME_COLORS } from '../lib/themeColor.js';
 
 export default function Login() {
   const { signIn } = useAuth();
+  useEffect(() => {
+    applyThemeColor(TAB_THEME_COLORS.tasks);
+  }, []);
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');

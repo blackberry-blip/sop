@@ -3,6 +3,7 @@ import { LogOut, BarChart3, ClipboardList, Users, Inbox } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
 import { supabase } from '../lib/supabase.js';
 import { listRestaurantQueries, QUERIES_CHANGED_EVENT } from '../lib/queries.js';
+import { applyThemeColor, TAB_THEME_COLORS } from '../lib/themeColor.js';
 import TodayProgress from '../components/TodayProgress.jsx';
 import SopsManager from '../components/SopsManager.jsx';
 import WorkersManager from '../components/WorkersManager.jsx';
@@ -16,6 +17,10 @@ export default function ManagerView() {
   const [sops, setSops] = useState([]);
   const [completions, setCompletions] = useState([]);
   const [queries, setQueries] = useState([]);
+
+  useEffect(() => {
+    applyThemeColor(TAB_THEME_COLORS.manager);
+  }, []);
 
   // Load restaurant
   useEffect(() => {

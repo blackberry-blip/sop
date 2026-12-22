@@ -33,16 +33,25 @@
 html, body, #root {
   margin: 0;
   padding: 0;
-  background: var(--bg);
+  color-scheme: light;
   color: var(--ink);
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
   min-height: 100%;
+  transition: background-color 0.32s ease;
+}
+
+html, body {
+  background: #c9eedf;
+}
+
+#root {
+  background: transparent;
 }
 
 body {
-  padding-top: env(safe-area-inset-top);
-  padding-bottom: env(safe-area-inset-bottom);
+  padding-top: 0;
+  padding-bottom: 0;
   padding-left: env(safe-area-inset-left);
   padding-right: env(safe-area-inset-right);
 }
@@ -256,6 +265,7 @@ body {
   --w-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
   min-height: 100vh;
+  padding-top: env(safe-area-inset-top);
   background: var(--w-bg);
   background-image: var(--w-bg-grad);
   background-attachment: fixed;

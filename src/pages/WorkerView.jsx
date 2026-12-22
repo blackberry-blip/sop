@@ -14,6 +14,7 @@ import { supabase } from '../lib/supabase.js';
 import { dayKeyFor, computeProgress } from '../lib/api.js';
 import { computeWorkerMetrics, getTimeGreeting } from '../lib/workerStats.js';
 import { listWorkerQueries, QUERIES_CHANGED_EVENT } from '../lib/queries.js';
+import { applyThemeColor, TAB_THEME_COLORS } from '../lib/themeColor.js';
 import WorkerSopRunner from '../components/WorkerSopRunner.jsx';
 import WorkerQueryTab from '../components/WorkerQueryTab.jsx';
 import AttendanceReportModal from '../components/AttendanceReportModal.jsx';
@@ -52,6 +53,19 @@ export default function WorkerView() {
       window.clearTimeout(t2);
     };
   }, []);
+
+  // Keep Android/iOS browser header, footer, and PWA chrome synced to the active tab color
+  useEffect(() => {
+    if (showWelcome && !welcomeLeaving) {
+      applyThemeColor(TAB_THEME_COLORS.welcome);
+      return;
+    }
+    if (activeSop) {
+      applyThemeColor(TAB_THEME_COLORS.tasks);
+      return;
+    }
+    applyThemeColor(TAB_THEME_COLORS[tab] || TAB_THEME_COLORS.tasks);
+  }, [showWelcome, welcomeLeaving, activeSop, tab]);
 
   const switchTab = useCallback(
     (nextTab) => {
