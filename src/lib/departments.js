@@ -117,3 +117,52 @@ export function addCustomDepartment(dept) {
     // ignore
   }
 }
+
+const WORKER_DEPT_FALLBACK_KEY = 'sop_fast_worker_departments_v1';
+
+export function inferDepartmentFromRole(role) {
+  const text = String(role || '').toLowerCase();
+  if (!text) return 'General';
+  if (/cook|chef|grill|prep|kitchen|bakery|baker|pastry/.test(text)) return 'Kitchen';
+  if (/server|waiter|waitress|host|dining|front|cashier|runner/.test(text)) return 'Service';
+  if (/clean|janitor|housekeep|dish|steward/.test(text)) return 'Cleaning';
+  if (/bar|mixolog|barista|drink|beverage/.test(text)) return 'Bar';
+  if (/store|stock|inventory|warehouse|purchas/.test(text)) return 'Storage';
+  return 'General';
+}
+
+export function getWorkerDepartment(worker) {
+  if (worker?.department && String(worker.department).trim()) {
+    return String(worker.department).trim();
+  }
+  if (worker?.id) {
+    const map = readJsonMap(WORKER_DEPT_FALLBACK_KEY);
+    if (map[worker.id] && String(map[worker.id]).trim()) {
+      return String(map[worker.id]).trim();
+    }
+  }
+  return inferDepartmentFromRole(worker?.worker_role);
+}
+
+export function saveWorkerDepartmentFallback(workerId, dept) {
+  if (!workerId) return;
+  const clean = String(dept || '').trim();
+  const map = readJsonMap(WORKER_DEPT_FALLBACK_KEY);
+  if (clean) {
+    map[workerId] = clean;
+    addCustomDepartment(clean);
+  } else {
+    delete map[workerId];
+  }
+  writeJson(WORKER_DEPT_FALLBACK_KEY, map);
+}
+
+export function deleteWorkerDepartmentFallback(workerId) {
+  if (!workerId) return;
+  const map = readJsonMap(WORKER_DEPT_FALLBACK_KEY);
+  if (workerId in map) {
+    delete map[workerId];
+    writeJson(WORKER_DEPT_FALLBACK_KEY, map);
+  }
+}
+

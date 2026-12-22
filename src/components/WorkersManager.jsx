@@ -1,7 +1,15 @@
-import { useState, useRef, useEffect } from 'react';
-import { Plus, Trash2, X, Check } from 'lucide-react';
+import { useState, useMemo, useRef, useEffect } from 'react';
+import { Plus, Trash2, X, Check, Edit3 } from 'lucide-react';
 import { supabase } from '../lib/supabase.js';
 import { createWorker } from '../lib/api.js';
+import {
+  DEFAULT_DEPARTMENTS,
+  getWorkerDepartment,
+  saveWorkerDepartmentFallback,
+  deleteWorkerDepartmentFallback,
+  addCustomDepartment,
+  getKnownDepartments,
+} from '../lib/departments.js';
 
 function getOriginFromEvent(e) {
   const rect = e?.currentTarget?.getBoundingClientRect?.();
@@ -9,39 +17,111 @@ function getOriginFromEvent(e) {
   return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
 }
 
-export default function WorkersManager({ workers, onChange }) {
+export default function WorkersManager({ workers, sops = [], onChange }) {
+  const [selectedDept, setSelectedDept] = useState('All');
   const [showAdd, setShowAdd] = useState(false);
   const [addOrigin, setAddOrigin] = useState(null);
   const [addClosing, setAddClosing] = useState(false);
-  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
-  const [form, setForm] = useState({ name: '', phone: '', password: '', workerRole: '' });
+
+  const [editingWorker, setEditingWorker] = useState(null);
+  const [editOrigin, setEditOrigin] = useState(null);
+  const [editClosing, setEditClosing] = useState(false);
+
+  const [form, setForm] = useState({
+    name: '',
+    phone: '',
+    password: '',
+    workerRole: '',
+    department: 'Kitchen',
+  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [listError, setListError] = useState('');
-  const closeTimerRef = useRef(null);
+
+  const addTimerRef = useRef(null);
+  const editTimerRef = useRef(null);
 
   useEffect(() => {
     return () => {
-      if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
+      if (addTimerRef.current) window.clearTimeout(addTimerRef.current);
+      if (editTimerRef.current) window.clearTimeout(editTimerRef.current);
     };
   }, []);
 
+  const knownDepartments = useMemo(() => {
+    const set = new Set([...DEFAULT_DEPARTMENTS, ...getKnownDepartments(sops)]);
+    workers.forEach((w) => set.add(getWorkerDepartment(w)));
+    return Array.from(set);
+  }, [workers, sops]);
+
+  const activeDepartments = useMemo(() => {
+    const set = new Set();
+    workers.forEach((w) => set.add(getWorkerDepartment(w)));
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [workers]);
+
+  const filteredWorkers = useMemo(() => {
+    if (selectedDept === 'All') return workers;
+    return workers.filter((w) => getWorkerDepartment(w) === selectedDept);
+  }, [workers, selectedDept]);
+
+  const groupedByDept = useMemo(() => {
+    const map = new Map();
+    filteredWorkers.forEach((w) => {
+      const dept = getWorkerDepartment(w);
+      if (!map.has(dept)) map.set(dept, []);
+      map.get(dept).push(w);
+    });
+    return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+  }, [filteredWorkers]);
+
   const openAdd = (e) => {
-    if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
+    if (addTimerRef.current) window.clearTimeout(addTimerRef.current);
     setError('');
+    setForm({
+      name: '',
+      phone: '',
+      password: '',
+      workerRole: '',
+      department: selectedDept !== 'All' ? selectedDept : 'Kitchen',
+    });
     setAddOrigin(getOriginFromEvent(e));
     setAddClosing(false);
     setShowAdd(true);
   };
 
   const closeAdd = () => {
-    if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
+    if (addTimerRef.current) window.clearTimeout(addTimerRef.current);
     setAddClosing(true);
-    closeTimerRef.current = window.setTimeout(() => {
+    addTimerRef.current = window.setTimeout(() => {
       setShowAdd(false);
       setAddClosing(false);
       setError('');
-      closeTimerRef.current = null;
+      addTimerRef.current = null;
+    }, 220);
+  };
+
+  const openEdit = (worker, e) => {
+    if (editTimerRef.current) window.clearTimeout(editTimerRef.current);
+    setError('');
+    setEditOrigin(getOriginFromEvent(e));
+    setEditClosing(false);
+    setEditingWorker({
+      id: worker.id,
+      full_name: worker.full_name || '',
+      phone: worker.phone || '',
+      worker_role: worker.worker_role || '',
+      department: getWorkerDepartment(worker),
+    });
+  };
+
+  const closeEdit = () => {
+    if (editTimerRef.current) window.clearTimeout(editTimerRef.current);
+    setEditClosing(true);
+    editTimerRef.current = window.setTimeout(() => {
+      setEditingWorker(null);
+      setEditClosing(false);
+      setError('');
+      editTimerRef.current = null;
     }, 220);
   };
 
@@ -57,9 +137,10 @@ export default function WorkersManager({ workers, onChange }) {
     }
     setBusy(true);
     setError('');
-    const { error: createErr } = await createWorker({
+    const cleanPhone = form.phone.trim();
+    const { data, error: createErr } = await createWorker({
       name: form.name.trim(),
-      phone: form.phone.trim(),
+      phone: cleanPhone,
       password: form.password,
       workerRole: form.workerRole.trim(),
     });
@@ -68,45 +149,67 @@ export default function WorkersManager({ workers, onChange }) {
       setError(createErr.message || 'Could not add staff member.');
       return;
     }
-    setForm({ name: '', phone: '', password: '', workerRole: '' });
+    const newId = data?.workerId;
+    if (newId && form.department) {
+      saveWorkerDepartmentFallback(newId, form.department);
+    }
     closeAdd();
     onChange();
   };
 
-  const remove = async (id) => {
-    setListError('');
-    const { error: delErr } = await supabase.from('profiles').delete().eq('id', id);
-    if (delErr) {
-      setListError(delErr.message || 'Could not remove worker.');
+  const saveEdit = async (updated) => {
+    if (!updated.full_name.trim() || !updated.phone.trim()) {
+      setError('Name and phone are required.');
       return;
     }
-    setConfirmDeleteId(null);
+    setBusy(true);
+    setError('');
+    const { error: updErr } = await supabase
+      .from('profiles')
+      .update({
+        full_name: updated.full_name.trim(),
+        phone: updated.phone.trim(),
+        worker_role: updated.worker_role.trim() || null,
+      })
+      .eq('id', updated.id);
+    setBusy(false);
+    if (updErr) {
+      setError(updErr.message || 'Could not update staff details.');
+      return;
+    }
+    const dept = (updated.department || 'General').trim() || 'General';
+    addCustomDepartment(dept);
+    saveWorkerDepartmentFallback(updated.id, dept);
+    closeEdit();
     onChange();
   };
 
-  const vw = typeof window !== 'undefined' ? window.innerWidth : 400;
-  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
-  const sheetStyle = {
-    '--pop-dx': `${addOrigin ? Math.round(addOrigin.x - vw / 2) : 0}px`,
-    '--pop-dy': `${addOrigin ? Math.round(addOrigin.y - vh / 2) : 40}px`,
+  const remove = async (id) => {
+    setBusy(true);
+    setError('');
+    const { error: delErr } = await supabase.from('profiles').delete().eq('id', id);
+    setBusy(false);
+    if (delErr) {
+      setError(delErr.message || 'Could not remove staff member.');
+      return;
+    }
+    deleteWorkerDepartmentFallback(id);
+    closeEdit();
+    onChange();
   };
 
   return (
     <div>
-      {/* Lavender-Indigo Header Box matching Worker Profile tab */}
-      <section
-        className="w-greeting-box"
-        style={{ boxShadow: '0 12px 28px rgba(76, 67, 214, 0.2), inset 0 1px 0 rgba(255,255,255,0.24)' }}
-      >
-        <h1 className="w-greeting-title">Team</h1>
-        <p className="w-greeting-sub w-num">
-          {workers.length} {workers.length === 1 ? 'staff member' : 'staff members'}
-        </p>
-      </section>
-
-      <div className="m-toolbar">
-        <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--w-muted)' }}>
-          Manage staff accounts
+      {/* Clean Header without colored box */}
+      <div className="m-toolbar" style={{ marginBottom: 16 }}>
+        <div>
+          <h1 style={{ fontSize: 26, fontWeight: 900, letterSpacing: '-0.02em', margin: 0, color: 'var(--w-ink)' }}>
+            Team
+          </h1>
+          <div className="m-meta-line w-num">
+            {workers.length} {workers.length === 1 ? 'staff member' : 'staff members'} across{' '}
+            {activeDepartments.length || 1} {activeDepartments.length === 1 ? 'department' : 'departments'}
+          </div>
         </div>
         <button type="button" className="w-btn w-btn-primary w-btn-sm" onClick={openAdd}>
           <Plus size={16} />
@@ -114,20 +217,29 @@ export default function WorkersManager({ workers, onChange }) {
         </button>
       </div>
 
-      {listError && (
-        <div
-          role="alert"
-          style={{
-            marginBottom: 12,
-            padding: '10px 14px',
-            borderRadius: 12,
-            background: 'var(--w-red-soft)',
-            color: 'var(--w-red)',
-            fontSize: 13.5,
-            fontWeight: 700,
-          }}
-        >
-          {listError}
+      {/* Department Filter Pills */}
+      {activeDepartments.length > 0 && (
+        <div className="m-filter-scroll" role="tablist" aria-label="Filter team by department">
+          <button
+            type="button"
+            className={`m-chip-btn w-num ${selectedDept === 'All' ? 'active' : ''}`}
+            onClick={() => setSelectedDept('All')}
+          >
+            All ({workers.length})
+          </button>
+          {activeDepartments.map((dept) => {
+            const count = workers.filter((w) => getWorkerDepartment(w) === dept).length;
+            return (
+              <button
+                key={dept}
+                type="button"
+                className={`m-chip-btn w-num ${selectedDept === dept ? 'active' : ''}`}
+                onClick={() => setSelectedDept(dept)}
+              >
+                {dept} ({count})
+              </button>
+            );
+          })}
         </div>
       )}
 
@@ -139,153 +251,379 @@ export default function WorkersManager({ workers, onChange }) {
           </div>
         </div>
       ) : (
-        <div className="m-grid-2">
-          {workers.map((w) => (
-            <div key={w.id} className="w-card" style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-              <div
-                style={{
-                  width: 48,
-                  height: 48,
-                  borderRadius: 999,
-                  background: 'var(--w-tab-soft)',
-                  color: 'var(--w-tab-accent)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontSize: 20,
-                  fontWeight: 900,
-                  flexShrink: 0,
-                }}
-              >
-                {w.full_name?.[0] || 'E'}
-              </div>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 16.5, fontWeight: 900, color: 'var(--w-ink)' }}>
-                  {w.full_name}
-                </div>
-                <div className="m-meta-line w-num">
-                  {w.worker_role || 'Staff'} · {w.phone}
-                </div>
-              </div>
-
-              {confirmDeleteId === w.id ? (
-                <div className="m-confirm-bar">
-                  <button
-                    type="button"
-                    className="w-btn w-btn-danger w-btn-sm"
-                    onClick={() => remove(w.id)}
+        groupedByDept.map(([deptName, members]) => (
+          <div key={deptName}>
+            <div className="m-dept-heading w-num">
+              <span>{deptName}</span>
+              <span>
+                {members.length} {members.length === 1 ? 'member' : 'members'}
+              </span>
+            </div>
+            <div className="w-task-list">
+              {members.map((w) => (
+                <div
+                  key={w.id}
+                  className="w-card"
+                  role="button"
+                  tabIndex={0}
+                  style={{ display: 'flex', alignItems: 'center', gap: 14, cursor: 'pointer' }}
+                  onClick={(e) => openEdit(w, e)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      openEdit(w, e);
+                    }
+                  }}
+                >
+                  <div
+                    style={{
+                      width: 46,
+                      height: 46,
+                      borderRadius: 999,
+                      background: 'var(--w-tab-soft)',
+                      color: 'var(--w-tab-accent)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontSize: 19,
+                      fontWeight: 900,
+                      flexShrink: 0,
+                    }}
                   >
-                    Remove
-                  </button>
+                    {w.full_name?.[0] || 'E'}
+                  </div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 16.5, fontWeight: 900, color: 'var(--w-ink)' }}>
+                      {w.full_name}
+                    </div>
+                    <div className="m-meta-line w-num">
+                      {w.worker_role || 'Staff'} · {w.phone}
+                    </div>
+                  </div>
                   <button
                     type="button"
                     className="w-btn w-btn-subtle w-btn-sm"
-                    onClick={() => setConfirmDeleteId(null)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openEdit(w, e);
+                    }}
+                    aria-label={`Edit ${w.full_name}`}
                   >
-                    Cancel
+                    <Edit3 size={14} />
+                    <span>Edit</span>
                   </button>
                 </div>
-              ) : (
-                <button
-                  type="button"
-                  className="w-btn w-btn-danger w-btn-sm"
-                  onClick={() => setConfirmDeleteId(w.id)}
-                  aria-label={`Remove ${w.full_name}`}
-                >
-                  <Trash2 size={15} />
-                </button>
-              )}
+              ))}
             </div>
-          ))}
-        </div>
+          </div>
+        ))
       )}
 
+      {/* Add Staff Modal */}
       {showAdd && (
-        <div
-          className={`w-modal-backdrop ${addClosing ? 'closing' : ''}`}
-          onClick={closeAdd}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Add staff member"
-        >
-          <form
-            className={`w-modal-sheet ${addClosing ? 'closing' : ''}`}
-            style={sheetStyle}
-            onSubmit={add}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="w-modal-head">
-              <div>
-                <h2 className="w-modal-title">Add staff</h2>
-                <div className="w-modal-sub">Create a phone login for your team member</div>
-              </div>
-              <button type="button" className="w-icon-btn" onClick={closeAdd} aria-label="Close">
-                <X size={22} />
-              </button>
-            </div>
+        <AddStaffModal
+          form={form}
+          setForm={setForm}
+          departments={knownDepartments}
+          origin={addOrigin}
+          closing={addClosing}
+          busy={busy}
+          error={error}
+          onSubmit={add}
+          onClose={closeAdd}
+        />
+      )}
 
-            <label className="w-label" htmlFor="worker-name">Full name</label>
+      {/* Edit Staff Modal (Delete button lives inside here) */}
+      {editingWorker && (
+        <EditStaffModal
+          worker={editingWorker}
+          setWorker={setEditingWorker}
+          departments={knownDepartments}
+          origin={editOrigin}
+          closing={editClosing}
+          busy={busy}
+          error={error}
+          onSave={saveEdit}
+          onDelete={remove}
+          onClose={closeEdit}
+        />
+      )}
+    </div>
+  );
+}
+
+function AddStaffModal({ form, setForm, departments, origin, closing, busy, error, onSubmit, onClose }) {
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 400;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+  const sheetStyle = {
+    '--pop-dx': `${origin ? Math.round(origin.x - vw / 2) : 0}px`,
+    '--pop-dy': `${origin ? Math.round(origin.y - vh / 2) : 40}px`,
+  };
+
+  return (
+    <div
+      className={`w-modal-backdrop ${closing ? 'closing' : ''}`}
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Add staff member"
+    >
+      <form
+        className={`w-modal-sheet ${closing ? 'closing' : ''}`}
+        style={sheetStyle}
+        onSubmit={onSubmit}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="w-modal-head">
+          <div>
+            <h2 className="w-modal-title">Add staff</h2>
+            <div className="w-modal-sub">Create a phone login for your team member</div>
+          </div>
+          <button type="button" className="w-icon-btn" onClick={onClose} aria-label="Close">
+            <X size={22} />
+          </button>
+        </div>
+
+        <label className="w-label" htmlFor="add-name">Full name</label>
+        <input
+          id="add-name"
+          className="w-input"
+          value={form.name}
+          onChange={(e) => setForm({ ...form, name: e.target.value })}
+          placeholder="e.g. Priya Sharma"
+        />
+
+        <div style={{ height: 12 }} />
+        <div className="m-grid-2">
+          <div>
+            <label className="w-label" htmlFor="add-phone">Phone (login ID)</label>
             <input
-              id="worker-name"
+              id="add-phone"
               className="w-input"
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-              placeholder="e.g. Priya Sharma"
+              value={form.phone}
+              onChange={(e) => setForm({ ...form, phone: e.target.value })}
+              placeholder="9876543210"
             />
-
-            <div style={{ height: 12 }} />
-            <div className="m-grid-2">
-              <div>
-                <label className="w-label" htmlFor="worker-phone">Phone (login ID)</label>
-                <input
-                  id="worker-phone"
-                  className="w-input"
-                  value={form.phone}
-                  onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                  placeholder="9876543210"
-                />
-              </div>
-              <div>
-                <label className="w-label" htmlFor="worker-password">Password (min 6)</label>
-                <input
-                  id="worker-password"
-                  type="password"
-                  className="w-input"
-                  value={form.password}
-                  onChange={(e) => setForm({ ...form, password: e.target.value })}
-                  placeholder="••••••"
-                />
-              </div>
-            </div>
-
-            <div style={{ height: 12 }} />
-            <label className="w-label" htmlFor="worker-role">Role (optional)</label>
+          </div>
+          <div>
+            <label className="w-label" htmlFor="add-password">Password (min 6)</label>
             <input
-              id="worker-role"
+              id="add-password"
+              type="password"
+              className="w-input"
+              value={form.password}
+              onChange={(e) => setForm({ ...form, password: e.target.value })}
+              placeholder="••••••"
+            />
+          </div>
+        </div>
+
+        <div style={{ height: 12 }} />
+        <div className="m-grid-2">
+          <div>
+            <label className="w-label" htmlFor="add-dept">Department</label>
+            <select
+              id="add-dept"
+              className="m-select"
+              value={form.department}
+              onChange={(e) => setForm({ ...form, department: e.target.value })}
+            >
+              {departments.map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="w-label" htmlFor="add-role">Role (optional)</label>
+            <input
+              id="add-role"
               className="w-input"
               value={form.workerRole}
               onChange={(e) => setForm({ ...form, workerRole: e.target.value })}
               placeholder="e.g. Line cook"
             />
+          </div>
+        </div>
 
-            {error && (
-              <div style={{ color: 'var(--w-red)', fontSize: 13.5, fontWeight: 700, marginTop: 10 }}>
-                {error}
-              </div>
-            )}
+        {error && (
+          <div style={{ color: 'var(--w-red)', fontSize: 13.5, fontWeight: 700, marginTop: 10 }}>
+            {error}
+          </div>
+        )}
 
-            <div style={{ display: 'flex', gap: 10, marginTop: 20, justifyContent: 'flex-end' }}>
-              <button type="button" className="w-btn w-btn-subtle" onClick={closeAdd} disabled={busy}>
+        <div style={{ display: 'flex', gap: 10, marginTop: 20, justifyContent: 'flex-end' }}>
+          <button type="button" className="w-btn w-btn-subtle" onClick={onClose} disabled={busy}>
+            Cancel
+          </button>
+          <button type="submit" className="w-btn w-btn-primary" disabled={busy}>
+            <Check size={16} />
+            <span>{busy ? 'Creating...' : 'Add staff'}</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function EditStaffModal({
+  worker,
+  setWorker,
+  departments,
+  origin,
+  closing,
+  busy,
+  error,
+  onSave,
+  onDelete,
+  onClose,
+}) {
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 400;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+  const sheetStyle = {
+    '--pop-dx': `${origin ? Math.round(origin.x - vw / 2) : 0}px`,
+    '--pop-dy': `${origin ? Math.round(origin.y - vh / 2) : 40}px`,
+  };
+
+  const deptOptions = Array.from(new Set([...departments, worker.department].filter(Boolean)));
+
+  return (
+    <div
+      className={`w-modal-backdrop ${closing ? 'closing' : ''}`}
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Edit staff member"
+    >
+      <form
+        className={`w-modal-sheet ${closing ? 'closing' : ''}`}
+        style={sheetStyle}
+        onSubmit={(e) => {
+          e.preventDefault();
+          onSave(worker);
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="w-modal-head">
+          <div>
+            <h2 className="w-modal-title">Edit staff</h2>
+            <div className="w-modal-sub">Update details, department, or remove access</div>
+          </div>
+          <button type="button" className="w-icon-btn" onClick={onClose} aria-label="Close">
+            <X size={22} />
+          </button>
+        </div>
+
+        <label className="w-label" htmlFor="edit-name">Full name</label>
+        <input
+          id="edit-name"
+          className="w-input"
+          value={worker.full_name}
+          onChange={(e) => setWorker({ ...worker, full_name: e.target.value })}
+        />
+
+        <div style={{ height: 12 }} />
+        <label className="w-label" htmlFor="edit-phone">Phone (login ID)</label>
+        <input
+          id="edit-phone"
+          className="w-input"
+          value={worker.phone}
+          onChange={(e) => setWorker({ ...worker, phone: e.target.value })}
+        />
+
+        <div style={{ height: 12 }} />
+        <div className="m-grid-2">
+          <div>
+            <label className="w-label" htmlFor="edit-dept">Department</label>
+            <select
+              id="edit-dept"
+              className="m-select"
+              value={worker.department}
+              onChange={(e) => setWorker({ ...worker, department: e.target.value })}
+            >
+              {deptOptions.map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="w-label" htmlFor="edit-role">Role (optional)</label>
+            <input
+              id="edit-role"
+              className="w-input"
+              value={worker.worker_role}
+              onChange={(e) => setWorker({ ...worker, worker_role: e.target.value })}
+              placeholder="e.g. Line cook"
+            />
+          </div>
+        </div>
+
+        {error && (
+          <div style={{ color: 'var(--w-red)', fontSize: 13.5, fontWeight: 700, marginTop: 10 }}>
+            {error}
+          </div>
+        )}
+
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 10,
+            marginTop: 22,
+            paddingTop: 14,
+            borderTop: '1px solid rgba(15, 28, 24, 0.08)',
+          }}
+        >
+          {confirmDelete ? (
+            <div className="m-confirm-bar">
+              <button
+                type="button"
+                className="w-btn w-btn-danger w-btn-sm"
+                disabled={busy}
+                onClick={() => onDelete(worker.id)}
+              >
+                Confirm delete
+              </button>
+              <button
+                type="button"
+                className="w-btn w-btn-subtle w-btn-sm"
+                disabled={busy}
+                onClick={() => setConfirmDelete(false)}
+              >
                 Cancel
               </button>
-              <button type="submit" className="w-btn w-btn-primary" disabled={busy}>
-                <Check size={16} />
-                <span>{busy ? 'Creating...' : 'Add staff'}</span>
-              </button>
             </div>
-          </form>
+          ) : (
+            <button
+              type="button"
+              className="w-btn w-btn-danger w-btn-sm"
+              disabled={busy}
+              onClick={() => setConfirmDelete(true)}
+            >
+              <Trash2 size={15} />
+              <span>Delete staff</span>
+            </button>
+          )}
+
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" className="w-btn w-btn-subtle w-btn-sm" onClick={onClose} disabled={busy}>
+              Cancel
+            </button>
+            <button type="submit" className="w-btn w-btn-primary w-btn-sm" disabled={busy}>
+              <Check size={15} />
+              <span>{busy ? 'Saving...' : 'Save changes'}</span>
+            </button>
+          </div>
         </div>
-      )}
+      </form>
     </div>
   );
 }

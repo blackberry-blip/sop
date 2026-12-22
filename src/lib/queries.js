@@ -2,6 +2,55 @@ import { supabase } from './supabase.js';
 
 const LOCAL_KEY = 'sop_fast_queries_local_v1';
 export const QUERIES_CHANGED_EVENT = 'sop-fast-queries-changed';
+export const QUERY_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
+
+export function isQueryExpired(query, now = Date.now()) {
+  if (!query?.created_at) return false;
+  const createdMs = new Date(query.created_at).getTime();
+  if (!Number.isFinite(createdMs)) return false;
+  return now - createdMs >= QUERY_TTL_MS;
+}
+
+export function formatQueryTimeLeft(query, now = Date.now()) {
+  if (!query?.created_at) return '';
+  const createdMs = new Date(query.created_at).getTime();
+  if (!Number.isFinite(createdMs)) return '';
+  const remainingMs = Math.max(0, QUERY_TTL_MS - (now - createdMs));
+  const totalMins = Math.ceil(remainingMs / 60000);
+  if (totalMins >= 60) {
+    const hrs = Math.floor(totalMins / 60);
+    const mins = totalMins % 60;
+    return mins > 0 ? `${hrs}h ${mins}m left` : `${hrs}h left`;
+  }
+  return `${Math.max(1, totalMins)}m left`;
+}
+
+async function pruneRemoteExpired(rows) {
+  const now = Date.now();
+  const active = [];
+  const expiredIds = [];
+  for (const row of rows || []) {
+    if (isQueryExpired(row, now)) expiredIds.push(row.id);
+    else active.push(row);
+  }
+  if (expiredIds.length > 0) {
+    // Delete expired rows in the background so the UI stays snappy
+    Promise.allSettled(
+      expiredIds.map((id) => supabase.from('queries').delete().eq('id', id))
+    ).catch(() => {});
+  }
+  return active;
+}
+
+function pruneLocalExpired() {
+  const all = readLocalQueries();
+  const now = Date.now();
+  const active = all.filter((q) => !isQueryExpired(q, now));
+  if (active.length !== all.length) {
+    writeLocalQueries(active);
+  }
+  return active;
+}
 
 const makeId = () =>
   typeof crypto !== 'undefined' && crypto.randomUUID
@@ -57,12 +106,13 @@ export async function listWorkerQueries(workerId) {
     .order('created_at', { ascending: false });
 
   if (!error) {
-    return { data: data || [], error: null, localFallback: false };
+    const active = await pruneRemoteExpired(data || []);
+    return { data: active, error: null, localFallback: false };
   }
   if (!isMissingQueriesTableError(error)) {
     return { data: [], error, localFallback: false };
   }
-  const rows = readLocalQueries().filter((q) => q.worker_id === workerId);
+  const rows = pruneLocalExpired().filter((q) => q.worker_id === workerId);
   return { data: sortDesc(rows), error: null, localFallback: true };
 }
 
@@ -74,12 +124,13 @@ export async function listRestaurantQueries(restaurantId) {
     .order('created_at', { ascending: false });
 
   if (!error) {
-    return { data: data || [], error: null, localFallback: false };
+    const active = await pruneRemoteExpired(data || []);
+    return { data: active, error: null, localFallback: false };
   }
   if (!isMissingQueriesTableError(error)) {
     return { data: [], error, localFallback: false };
   }
-  const rows = readLocalQueries().filter((q) => q.restaurant_id === restaurantId);
+  const rows = pruneLocalExpired().filter((q) => q.restaurant_id === restaurantId);
   return { data: sortDesc(rows), error: null, localFallback: true };
 }
 

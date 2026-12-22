@@ -160,6 +160,14 @@ export default function ManagerView() {
     loadHolidays();
   }, [loadWorkers, loadSops, loadCompletions, loadQueries, loadNotices, loadHolidays]);
 
+  // Periodically prune queries older than 6 hours even while the dashboard stays open
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      loadQueries();
+    }, 60000);
+    return () => window.clearInterval(timer);
+  }, [loadQueries]);
+
   // Automatic overdue task reporting to manager inbox (deduplicated per task+worker+day)
   useEffect(() => {
     if (!sops.length || !workers.length) return;
@@ -293,18 +301,20 @@ export default function ManagerView() {
         </aside>
 
         <div style={{ flex: 1, minWidth: 0 }}>
-          {/* Minimal Frosted Top Bar */}
+          {/* Minimal Frosted Top Bar: Sign out icon appears ONLY on the Team tab */}
           <header className="w-topbar m-topbar">
             <span className="w-brand">{restaurant?.name || 'SOP-Fast'}</span>
-            <button
-              type="button"
-              className="w-attendance-strip w-signout-icon-btn"
-              onClick={signOut}
-              aria-label="Sign out"
-              title="Sign out"
-            >
-              <LogOut size={19} color="var(--w-red)" />
-            </button>
+            {tab === 'team' && (
+              <button
+                type="button"
+                className="w-attendance-strip w-signout-icon-btn"
+                onClick={signOut}
+                aria-label="Sign out"
+                title="Sign out"
+              >
+                <LogOut size={19} color="var(--w-red)" />
+              </button>
+            )}
           </header>
 
           {/* Swipeable Animated Content */}
@@ -319,7 +329,10 @@ export default function ManagerView() {
                   sops={sops}
                   workers={workers}
                   completions={completions}
+                  queries={queries}
+                  notices={notices}
                   managerName={profile.full_name}
+                  onOpenInbox={() => switchTab('inbox')}
                 />
               )}
               {tab === 'sops' && (
@@ -346,7 +359,7 @@ export default function ManagerView() {
                 />
               )}
               {tab === 'team' && (
-                <WorkersManager workers={workers} onChange={loadWorkers} />
+                <WorkersManager workers={workers} sops={sops} onChange={loadWorkers} />
               )}
             </div>
           </main>

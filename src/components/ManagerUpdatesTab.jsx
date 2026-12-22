@@ -19,18 +19,17 @@ export default function ManagerUpdatesTab({
 
   return (
     <div>
-      {/* Warm Amber-Peach Header Card matching Worker Query tab */}
-      <section
-        className="w-greeting-box"
-        style={{ boxShadow: '0 12px 28px rgba(184, 84, 11, 0.2), inset 0 1px 0 rgba(255,255,255,0.24)' }}
-      >
-        <h1 className="w-greeting-title">Inbox & Notices</h1>
-        <p className="w-greeting-sub w-num">
+      {/* Clean Header without colored box */}
+      <div style={{ marginBottom: 14 }}>
+        <h1 style={{ fontSize: 26, fontWeight: 900, letterSpacing: '-0.02em', margin: 0, color: 'var(--w-ink)' }}>
+          Inbox & Notices
+        </h1>
+        <div className="m-meta-line w-num">
           {openQueryCount} open {openQueryCount === 1 ? 'query' : 'queries'} · {notices.length}{' '}
           {notices.length === 1 ? 'notice' : 'notices'} · {holidays.length}{' '}
           {holidays.length === 1 ? 'holiday' : 'holidays'}
-        </p>
-      </section>
+        </div>
+      </div>
 
       {/* Unified Management Sub-tabs */}
       <div className="w-filter-row" role="tablist" aria-label="Manage inbox and announcements">

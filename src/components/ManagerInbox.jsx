@@ -1,6 +1,6 @@
-import { useState, useMemo } from 'react';
-import { Send, Check } from 'lucide-react';
-import { replyToQuery } from '../lib/queries.js';
+import { useState, useEffect } from 'react';
+import { Send, Check, Clock } from 'lucide-react';
+import { replyToQuery, isQueryExpired, formatQueryTimeLeft } from '../lib/queries.js';
 
 const CATEGORY_LABELS = {
   issue: 'Issue',
@@ -19,20 +19,21 @@ const formatWhen = (iso) => {
 };
 
 export default function ManagerInbox({ queries, workers, managerId, onChange }) {
-  const [filter, setFilter] = useState('open'); // 'open' | 'replied' | 'all'
   const [activeId, setActiveId] = useState(null);
   const [replyText, setReplyText] = useState('');
   const [busyId, setBusyId] = useState(null);
   const [error, setError] = useState('');
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
-  const filtered = useMemo(() => {
-    if (filter === 'open') return queries.filter((q) => q.status === 'open');
-    if (filter === 'replied') return queries.filter((q) => q.status === 'replied');
-    return queries;
-  }, [queries, filter]);
+  // Tick every 30s so remaining time updates and 6-hour expired queries disappear automatically
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 30000);
+    return () => window.clearInterval(timer);
+  }, []);
 
-  const openCount = queries.filter((q) => q.status === 'open').length;
-  const repliedCount = queries.filter((q) => q.status === 'replied').length;
+  const activeQueries = queries.filter((q) => !isQueryExpired(q, nowMs));
 
   const startReply = (q) => {
     setError('');
@@ -71,54 +72,43 @@ export default function ManagerInbox({ queries, workers, managerId, onChange }) 
 
   return (
     <div>
-      <div className="m-filter-scroll" role="tablist" aria-label="Filter queries">
-        <button
-          type="button"
-          className={`m-chip-btn w-num ${filter === 'open' ? 'active' : ''}`}
-          onClick={() => setFilter('open')}
-        >
-          Open ({openCount})
-        </button>
-        <button
-          type="button"
-          className={`m-chip-btn w-num ${filter === 'replied' ? 'active' : ''}`}
-          onClick={() => setFilter('replied')}
-        >
-          Replied ({repliedCount})
-        </button>
-        <button
-          type="button"
-          className={`m-chip-btn w-num ${filter === 'all' ? 'active' : ''}`}
-          onClick={() => setFilter('all')}
-        >
-          All ({queries.length})
-        </button>
+      <div
+        className="m-meta-line"
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 6,
+          marginTop: 0,
+          marginBottom: 12,
+        }}
+      >
+        <Clock size={14} />
+        <span>Queries automatically clear after 6 hours</span>
       </div>
 
-      {filtered.length === 0 ? (
+      {activeQueries.length === 0 ? (
         <div className="w-card" style={{ textAlign: 'center', padding: '40px 20px' }}>
-          <div style={{ fontSize: 17.5, fontWeight: 800, marginBottom: 4 }}>
-            {filter === 'open' ? 'No open queries' : 'No queries here'}
-          </div>
+          <div style={{ fontSize: 17.5, fontWeight: 800, marginBottom: 4 }}>No active queries</div>
           <div style={{ fontSize: 14.5, color: 'var(--w-muted)', fontWeight: 600 }}>
-            Staff messages and overdue task reports appear here.
+            New staff messages and overdue alerts appear here for 6 hours.
           </div>
         </div>
       ) : (
         <div className="w-task-list">
-          {filtered.map((q) => {
+          {activeQueries.map((q) => {
             const worker = workers.find((w) => w.id === q.worker_id);
             const isReplying = activeId === q.id;
             const isReplied = q.status === 'replied';
             const isOverdueAlert = String(q.message || '').startsWith('Overdue task:');
+            const timeLeft = formatQueryTimeLeft(q, nowMs);
 
             return (
               <div
                 key={q.id}
-                className={`w-card ${isOverdueAlert && !isReplied ? 'is-overdue' : ''}`}
+                className="w-card"
                 style={
                   isOverdueAlert && !isReplied
-                    ? { borderColor: 'rgba(220,38,38,0.45)', background: 'rgba(255,245,245,0.78)' }
+                    ? { borderColor: 'rgba(220,38,38,0.42)', background: 'rgba(255,245,245,0.78)' }
                     : undefined
                 }
               >
@@ -128,9 +118,9 @@ export default function ManagerInbox({ queries, workers, managerId, onChange }) 
                       {worker?.full_name || 'Staff member'}
                     </div>
                     <div className="m-meta-line w-num">
-                      {worker?.worker_role ? `${worker.worker_role} · ` : ''}
-                      {isOverdueAlert ? 'Overdue alert' : CATEGORY_LABELS[q.category] || 'Question'} ·{' '}
+                      {isOverdueAlert ? 'Delayed task' : CATEGORY_LABELS[q.category] || 'Question'} ·{' '}
                       {formatWhen(q.created_at)}
+                      {timeLeft ? ` · ${timeLeft}` : ''}
                     </div>
                   </div>
                   <span

@@ -9,6 +9,8 @@ import {
   RotateCcw,
   Clock,
   AlertTriangle,
+  Megaphone,
+  ChevronRight,
 } from 'lucide-react';
 import { todayKey, dayKeyFor, computeProgress } from '../lib/api.js';
 import { formatDueTime, getSopDueTime, isTaskOverdue } from '../lib/dueTime.js';
@@ -21,7 +23,15 @@ function getOriginFromEvent(e) {
   return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
 }
 
-export default function TodayProgress({ sops, workers, completions, managerName }) {
+export default function TodayProgress({
+  sops,
+  workers,
+  completions,
+  queries = [],
+  notices = [],
+  managerName,
+  onOpenInbox,
+}) {
   const [taskFilter, setTaskFilter] = useState('pending'); // 'pending' | 'completed'
   const [viewing, setViewing] = useState(null);
   const [viewOrigin, setViewOrigin] = useState(null);
@@ -54,7 +64,7 @@ export default function TodayProgress({ sops, workers, completions, managerName 
     }, 220);
   };
 
-  // Build per-row status grid (sop x assigned worker)
+  // Build per-row status list (sop x assigned worker)
   const rows = useMemo(() => {
     const out = [];
     sops.forEach((sop) => {
@@ -108,42 +118,41 @@ export default function TodayProgress({ sops, workers, completions, managerName 
 
   const completedRows = rows.filter((r) => r.status === 'done' || r.status === 'done-prior');
   const pendingRows = rows.filter((r) => r.status !== 'done' && r.status !== 'done-prior');
-  const inProgressCount = rows.filter((r) => r.status === 'in-progress' && !r.overdue).length;
   const overdueRows = rows.filter((r) => r.overdue);
-  const notStartedCount = Math.max(0, pendingRows.length - inProgressCount - overdueRows.length);
 
+  // Open non-duplicate staff queries / issues from the last 6 hours
+  const openIssues = useMemo(
+    () => queries.filter((q) => q.status === 'open'),
+    [queries]
+  );
+  const manualIssues = useMemo(
+    () => openIssues.filter((q) => !String(q.message || '').startsWith('Overdue task:')),
+    [openIssues]
+  );
+
+  const attentionCount = overdueRows.length + manualIssues.length;
   const totalAssigned = rows.length;
-  const totalSteps = rows.reduce((acc, r) => acc + r.prog.total, 0);
-  const doneSteps = rows.reduce((acc, r) => acc + r.prog.done, 0);
-  const overallPct = totalSteps ? Math.round((doneSteps / totalSteps) * 100) : 0;
+  const taskDonePct = totalAssigned > 0 ? Math.round((completedRows.length / totalAssigned) * 100) : 0;
 
-  // Department breakdown bar chart data
+  // Compact department rows (shows exact done/total ratio)
   const deptBreakdown = useMemo(() => {
     const map = new Map();
     rows.forEach((r) => {
       if (!map.has(r.department)) {
-        map.set(r.department, { name: r.department, done: 0, total: 0, doneSteps: 0, totalSteps: 0 });
+        map.set(r.department, { name: r.department, done: 0, total: 0 });
       }
       const entry = map.get(r.department);
       entry.total += 1;
       if (r.status === 'done' || r.status === 'done-prior') entry.done += 1;
-      entry.doneSteps += r.prog.done;
-      entry.totalSteps += r.prog.total;
     });
     return Array.from(map.values())
       .map((d) => ({
         ...d,
-        pct: d.totalSteps > 0 ? Math.round((d.doneSteps / d.totalSteps) * 100) : 0,
+        pct: d.total > 0 ? Math.round((d.done / d.total) * 100) : 0,
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [rows]);
 
-  // SVG donut ring geometry
-  const radius = 44;
-  const circumference = 2 * Math.PI * radius;
-  const ringOffset = circumference - (overallPct / 100) * circumference;
-
-  const pctSeg = (count) => (totalAssigned > 0 ? `${(count / totalAssigned) * 100}%` : '0%');
   const greeting = getTimeGreeting();
   const firstName = (managerName || 'Manager').split(' ')[0];
   const formattedDate = new Date().toLocaleDateString(undefined, {
@@ -156,135 +165,268 @@ export default function TodayProgress({ sops, workers, completions, managerName 
 
   return (
     <div>
-      {/* Solid filled greeting box matching Worker app */}
+      {/* Solid filled greeting box on Today tab */}
       <section className="w-greeting-box">
         <h1 className="w-greeting-title">
           {greeting}, {firstName}
         </h1>
-        <p className="w-greeting-sub">
-          {formattedDate} · {pendingRows.length === 0 ? 'All tasks completed today' : `${pendingRows.length} pending across ${deptBreakdown.length || 1} ${deptBreakdown.length === 1 ? 'department' : 'departments'}`}
-        </p>
+        <p className="w-greeting-sub">{formattedDate}</p>
       </section>
 
-      {/* Visual Daily Report Box (Ring Chart + Segmented Bar + Department Bars) */}
+      {/* At-a-glance Today's Report Box */}
       <section className="w-card m-report-card" aria-label="Today's report">
-        <div className="m-report-top">
-          <div className="m-ring-wrap">
-            <svg width="108" height="108" viewBox="0 0 108 108" aria-hidden="true">
-              <circle
-                cx="54"
-                cy="54"
-                r={radius}
-                fill="none"
-                stroke="rgba(255,255,255,0.68)"
-                strokeWidth="12"
-              />
-              <circle
-                cx="54"
-                cy="54"
-                r={radius}
-                fill="none"
-                stroke="#0f8a5f"
-                strokeWidth="12"
-                strokeLinecap="round"
-                strokeDasharray={circumference}
-                strokeDashoffset={ringOffset}
-                transform="rotate(-90 54 54)"
-                style={{ transition: 'stroke-dashoffset 0.45s cubic-bezier(0.22,1,0.36,1)' }}
-              />
-            </svg>
-            <div className="m-ring-center w-num">
-              <div className="m-ring-pct">{overallPct}%</div>
-              <div className="m-ring-sub">
-                {doneSteps}/{totalSteps} steps
-              </div>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'baseline',
+            justifyContent: 'space-between',
+            gap: 10,
+            marginBottom: 14,
+          }}
+        >
+          <div style={{ fontSize: 18, fontWeight: 900, color: 'var(--w-ink)' }}>
+            Today’s report
+          </div>
+          <div className="w-num" style={{ fontSize: 14.5, fontWeight: 900, color: 'var(--w-green-ink)' }}>
+            {taskDonePct}% done
+          </div>
+        </div>
+
+        {/* 3 Super-Clear Big Numbers: Done · Left · Delayed/Issues */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
+          <div
+            style={{
+              background: 'rgba(209, 250, 229, 0.78)',
+              borderRadius: 16,
+              padding: '14px 12px',
+              textAlign: 'center',
+            }}
+          >
+            <div className="w-num" style={{ fontSize: 28, fontWeight: 900, color: '#0b5d40', lineHeight: 1.05 }}>
+              {completedRows.length}
+            </div>
+            <div style={{ fontSize: 12.5, fontWeight: 800, color: '#0b5d40', marginTop: 4 }}>
+              Done
             </div>
           </div>
 
-          <div className="m-report-stats">
-            <div style={{ fontSize: 17, fontWeight: 900, color: 'var(--w-ink)' }}>
-              Today’s report
+          <div
+            style={{
+              background: 'rgba(255, 255, 255, 0.7)',
+              borderRadius: 16,
+              padding: '14px 12px',
+              textAlign: 'center',
+            }}
+          >
+            <div className="w-num" style={{ fontSize: 28, fontWeight: 900, color: 'var(--w-ink)', lineHeight: 1.05 }}>
+              {pendingRows.length}
             </div>
-            <div className="m-meta-line w-num">
-              {totalAssigned} assigned {totalAssigned === 1 ? 'task' : 'tasks'} today
+            <div style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--w-muted)', marginTop: 4 }}>
+              Not done
             </div>
+          </div>
 
-            <div className="m-stat-grid">
-              <div className="m-stat-item">
-                <span className="m-stat-label">Completed</span>
-                <span className="m-stat-val w-num" style={{ color: 'var(--w-green-ink)' }}>
-                  {completedRows.length}
-                </span>
-              </div>
-              <div className="m-stat-item">
-                <span className="m-stat-label">In progress</span>
-                <span className="m-stat-val w-num" style={{ color: 'var(--w-amber)' }}>
-                  {inProgressCount}
-                </span>
-              </div>
-              <div className="m-stat-item">
-                <span className="m-stat-label">Not started</span>
-                <span className="m-stat-val w-num" style={{ color: 'var(--w-ink)' }}>
-                  {notStartedCount}
-                </span>
-              </div>
-              <div className="m-stat-item">
-                <span className="m-stat-label">Overdue</span>
-                <span
-                  className="m-stat-val w-num"
-                  style={{ color: overdueRows.length > 0 ? 'var(--w-red)' : 'var(--w-muted)' }}
-                >
-                  {overdueRows.length}
-                </span>
-              </div>
+          <div
+            style={{
+              background: attentionCount > 0 ? 'rgba(254, 226, 226, 0.9)' : 'rgba(255, 255, 255, 0.52)',
+              borderRadius: 16,
+              padding: '14px 12px',
+              textAlign: 'center',
+            }}
+          >
+            <div
+              className="w-num"
+              style={{
+                fontSize: 28,
+                fontWeight: 900,
+                color: attentionCount > 0 ? '#b91c1c' : 'var(--w-muted)',
+                lineHeight: 1.05,
+              }}
+            >
+              {attentionCount}
+            </div>
+            <div
+              style={{
+                fontSize: 12.5,
+                fontWeight: 800,
+                color: attentionCount > 0 ? '#b91c1c' : 'var(--w-muted)',
+                marginTop: 4,
+              }}
+            >
+              Delayed / Issues
             </div>
           </div>
         </div>
 
-        {/* Horizontal Segmented Bar */}
-        {totalAssigned > 0 && (
-          <div className="m-stacked-bar" aria-label="Task status distribution">
-            {completedRows.length > 0 && (
+        {/* Single Clear Progress Bar */}
+        <div
+          style={{
+            marginTop: 14,
+            height: 12,
+            borderRadius: 999,
+            background: 'rgba(255, 255, 255, 0.65)',
+            overflow: 'hidden',
+          }}
+          aria-label={`${completedRows.length} of ${totalAssigned} tasks completed`}
+        >
+          <div
+            style={{
+              height: '100%',
+              width: `${taskDonePct}%`,
+              borderRadius: 999,
+              background: '#0f8a5f',
+              transition: 'width 0.35s cubic-bezier(0.22,1,0.36,1)',
+            }}
+          />
+        </div>
+        <div className="w-num m-meta-line" style={{ marginTop: 6 }}>
+          {completedRows.length} of {totalAssigned} tasks finished today
+        </div>
+
+        {/* Delayed Tasks, Issues & Notices inside the report box */}
+        {(overdueRows.length > 0 || manualIssues.length > 0) && (
+          <>
+            <div className="m-report-divider" />
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <div
-                className="m-stacked-seg"
-                style={{ width: pctSeg(completedRows.length), background: '#0f8a5f' }}
-                title={`Completed: ${completedRows.length}`}
-              />
-            )}
-            {inProgressCount > 0 && (
-              <div
-                className="m-stacked-seg"
-                style={{ width: pctSeg(inProgressCount), background: '#d97706' }}
-                title={`In progress: ${inProgressCount}`}
-              />
-            )}
-            {overdueRows.length > 0 && (
-              <div
-                className="m-stacked-seg"
-                style={{ width: pctSeg(overdueRows.length), background: '#dc2626' }}
-                title={`Overdue: ${overdueRows.length}`}
-              />
-            )}
-            {notStartedCount > 0 && (
-              <div
-                className="m-stacked-seg"
-                style={{ width: pctSeg(notStartedCount), background: 'rgba(15, 28, 24, 0.16)' }}
-                title={`Not started: ${notStartedCount}`}
-              />
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                }}
+              >
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    fontSize: 13.5,
+                    fontWeight: 900,
+                    color: '#b91c1c',
+                  }}
+                >
+                  <AlertTriangle size={15} />
+                  <span>Needs attention</span>
+                </span>
+                {onOpenInbox && manualIssues.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={onOpenInbox}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      padding: 0,
+                      fontFamily: 'inherit',
+                      fontSize: 13,
+                      fontWeight: 800,
+                      color: 'var(--w-tab-accent)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 2,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <span>Open Inbox</span>
+                    <ChevronRight size={14} />
+                  </button>
+                )}
+              </div>
+
+              {overdueRows.map((r) => (
+                <div
+                  key={`od-${r.id}`}
+                  style={{
+                    background: 'rgba(254, 242, 242, 0.9)',
+                    borderRadius: 12,
+                    padding: '9px 12px',
+                    fontSize: 13.5,
+                    fontWeight: 700,
+                    color: 'var(--w-ink)',
+                  }}
+                >
+                  <strong style={{ color: '#b91c1c' }}>Delayed:</strong> {r.sop.title} · {r.worker.full_name} (due{' '}
+                  {formatDueTime(r.dueTime)})
+                </div>
+              ))}
+
+              {manualIssues.map((q) => {
+                const w = workers.find((x) => x.id === q.worker_id);
+                return (
+                  <div
+                    key={`iss-${q.id}`}
+                    style={{
+                      background: 'rgba(255, 247, 237, 0.92)',
+                      borderRadius: 12,
+                      padding: '9px 12px',
+                      fontSize: 13.5,
+                      fontWeight: 700,
+                      color: 'var(--w-ink)',
+                    }}
+                  >
+                    <strong style={{ color: '#b8540b' }}>
+                      {q.category === 'issue' ? 'Issue' : 'Query'}:
+                    </strong>{' '}
+                    {q.message}
+                    {w ? ` — ${w.full_name}` : ''}
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
+
+        {/* Active Notices quick indicator */}
+        {notices.length > 0 && (
+          <div
+            style={{
+              marginTop: 12,
+              padding: '9px 12px',
+              borderRadius: 12,
+              background: 'rgba(255, 255, 255, 0.56)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              fontSize: 13.5,
+              fontWeight: 800,
+              color: 'var(--w-ink)',
+            }}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <Megaphone size={14} color="#b8540b" />
+              <span>
+                {notices.length} active {notices.length === 1 ? 'notice' : 'notices'}
+              </span>
+            </span>
+            {onOpenInbox && (
+              <button
+                type="button"
+                onClick={onOpenInbox}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  padding: 0,
+                  fontFamily: 'inherit',
+                  fontSize: 13,
+                  fontWeight: 800,
+                  color: 'var(--w-tab-accent)',
+                  cursor: 'pointer',
+                }}
+              >
+                Manage
+              </button>
             )}
           </div>
         )}
 
-        {/* Department Progress Bars */}
+        {/* Simple Department Breakdown */}
         {deptBreakdown.length > 0 && (
           <>
             <div className="m-report-divider" />
-            <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--w-muted)', marginBottom: 10 }}>
-              By department
-            </div>
             <div className="m-dept-bars">
               {deptBreakdown.map((dept) => (
-                <div key={dept.name} className="m-dept-bar-row">
+                <div key={dept.name} className="m-dept-bar-row" style={{ gridTemplateColumns: '96px 1fr 56px' }}>
                   <div className="m-dept-bar-name" title={dept.name}>
                     {dept.name}
                   </div>
@@ -293,11 +435,13 @@ export default function TodayProgress({ sops, workers, completions, managerName 
                       className="m-dept-bar-fill"
                       style={{
                         width: `${dept.pct}%`,
-                        background: dept.pct === 100 ? '#0f8a5f' : 'var(--w-tab-accent)',
+                        background: dept.done === dept.total ? '#0f8a5f' : 'var(--w-tab-accent)',
                       }}
                     />
                   </div>
-                  <div className="m-dept-bar-pct w-num">{dept.pct}%</div>
+                  <div className="m-dept-bar-pct w-num">
+                    {dept.done}/{dept.total} done
+                  </div>
                 </div>
               ))}
             </div>
@@ -305,36 +449,7 @@ export default function TodayProgress({ sops, workers, completions, managerName 
         )}
       </section>
 
-      {/* Overdue Alert Banner (only shown if tasks are overdue) */}
-      {overdueRows.length > 0 && taskFilter === 'pending' && (
-        <div className="m-overdue-banner" role="alert">
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 7,
-              fontWeight: 900,
-              fontSize: 14.5,
-              color: 'var(--w-red)',
-              marginBottom: 6,
-            }}
-          >
-            <AlertTriangle size={16} />
-            <span>
-              {overdueRows.length} overdue {overdueRows.length === 1 ? 'task' : 'tasks'}
-            </span>
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 14, fontWeight: 700, color: 'var(--w-ink)' }}>
-            {overdueRows.map((r) => (
-              <div key={r.id}>
-                {r.worker.full_name} · {r.sop.title} (due {formatDueTime(r.dueTime)})
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Same Pending / Completed Filter Control as Worker App */}
+      {/* Pending / Completed Filter Buttons (same as Worker app) */}
       <div className="w-filter-row" role="tablist" aria-label="Task filter">
         <button
           type="button"
@@ -424,7 +539,7 @@ export default function TodayProgress({ sops, workers, completions, managerName 
                       {r.overdue ? <AlertTriangle size={14} /> : <Clock size={14} />}
                       <span>
                         {r.overdue
-                          ? `Overdue · Due ${formatDueTime(r.dueTime)}`
+                          ? `Delayed · Due ${formatDueTime(r.dueTime)}`
                           : `Due by ${formatDueTime(r.dueTime)}`}
                       </span>
                     </div>

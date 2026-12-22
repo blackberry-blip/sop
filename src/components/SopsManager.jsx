@@ -81,10 +81,15 @@ export default function SopsManager({ sops, workers, completions = [], restauran
       Object.entries(stepCs).forEach(([stepId, sc]) => {
         if (sc.done && sc.ts) {
           const step = sop.steps.find((s) => s.id === stepId);
+          const d = new Date(sc.ts);
+          const dateKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
           events.push({
             ts: sc.ts,
+            dateKey,
             type: 'step',
+            workerId: worker.id,
             workerName: worker.full_name,
+            sopId: sop.id,
             sopTitle: sop.title,
             department: getSopDepartment(sop),
             stepText: step?.text || '',
@@ -92,16 +97,21 @@ export default function SopsManager({ sops, workers, completions = [], restauran
         }
       });
       if (comp.completed_at) {
+        const d = new Date(comp.completed_at);
+        const dateKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
         events.push({
-          ts: new Date(comp.completed_at).getTime(),
+          ts: d.getTime(),
+          dateKey,
           type: 'complete',
+          workerId: worker.id,
           workerName: worker.full_name,
+          sopId: sop.id,
           sopTitle: sop.title,
           department: getSopDepartment(sop),
         });
       }
     });
-    return events.sort((a, b) => b.ts - a.ts).slice(0, 30);
+    return events.sort((a, b) => b.ts - a.ts);
   }, [completions, sops, workers]);
 
   const blank = () => ({
@@ -256,22 +266,16 @@ export default function SopsManager({ sops, workers, completions = [], restauran
 
   return (
     <div>
-      {/* Solid Sky-Blue Header Box matching Worker greeting box */}
-      <section
-        className="w-greeting-box"
-        style={{ boxShadow: '0 12px 28px rgba(29, 78, 216, 0.2), inset 0 1px 0 rgba(255,255,255,0.24)' }}
-      >
-        <h1 className="w-greeting-title">SOPs</h1>
-        <p className="w-greeting-sub w-num">
-          {sops.length} {sops.length === 1 ? 'checklist' : 'checklists'} across {departments.length || 1}{' '}
-          {departments.length === 1 ? 'department' : 'departments'}
-        </p>
-      </section>
-
-      {/* Toolbar: Live activity button + New SOP */}
-      <div className="m-toolbar">
-        <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--w-muted)' }}>
-          Manage by department
+      {/* Clean Header without colored box */}
+      <div className="m-toolbar" style={{ marginBottom: 16 }}>
+        <div>
+          <h1 style={{ fontSize: 26, fontWeight: 900, letterSpacing: '-0.02em', margin: 0, color: 'var(--w-ink)' }}>
+            SOPs
+          </h1>
+          <div className="m-meta-line w-num">
+            {sops.length} {sops.length === 1 ? 'checklist' : 'checklists'} across {departments.length || 1}{' '}
+            {departments.length === 1 ? 'department' : 'departments'}
+          </div>
         </div>
         <div className="m-toolbar-actions">
           <button
@@ -340,7 +344,7 @@ export default function SopsManager({ sops, workers, completions = [], restauran
                 {items.length} {items.length === 1 ? 'task' : 'tasks'}
               </span>
             </div>
-            <div className="m-grid-2">
+            <div className="w-task-list">
               {items.map((sop) => {
                 const due = getSopDueTime(sop);
                 const photoCount = (sop.steps || []).filter((s) => s.requirePhoto).length;
@@ -349,33 +353,40 @@ export default function SopsManager({ sops, workers, completions = [], restauran
                   .filter(Boolean);
 
                 return (
-                  <div key={sop.id} className="w-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    <div style={{ fontSize: 17.5, fontWeight: 900, color: 'var(--w-ink)' }}>
-                      {sop.title}
-                    </div>
-                    {sop.description && (
-                      <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--w-muted)', lineHeight: 1.4 }}>
-                        {sop.description}
+                  <div
+                    key={sop.id}
+                    className="w-card"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 14,
+                      flexWrap: 'wrap',
+                      padding: '15px 18px',
+                    }}
+                  >
+                    <div style={{ flex: '1 1 220px', minWidth: 0 }}>
+                      <div style={{ fontSize: 16.5, fontWeight: 900, color: 'var(--w-ink)' }}>
+                        {sop.title}
                       </div>
-                    )}
-                    <div className="m-meta-line w-num">
-                      {sop.type === 'recurring' ? 'Daily' : 'One-time'} · {sop.steps.length} steps
-                      {photoCount > 0 ? ` · ${photoCount} photo` : ''}
-                      {due ? ` · Due ${formatDueTime(due)}` : ''}
-                    </div>
-                    <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--w-ink)' }}>
-                      {assignedNames.length === 0 ? (
-                        <span style={{ color: 'var(--w-muted)' }}>Unassigned</span>
-                      ) : (
-                        assignedNames.join(', ')
-                      )}
+                      <div className="m-meta-line w-num">
+                        {sop.type === 'recurring' ? 'Daily' : 'One-time'} · {sop.steps.length} steps
+                        {photoCount > 0 ? ` · ${photoCount} photo` : ''}
+                        {due ? ` · Due ${formatDueTime(due)}` : ''}
+                      </div>
+                      <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--w-ink)', marginTop: 3 }}>
+                        {assignedNames.length === 0 ? (
+                          <span style={{ color: 'var(--w-muted)' }}>Unassigned</span>
+                        ) : (
+                          assignedNames.join(', ')
+                        )}
+                      </div>
                     </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 'auto', paddingTop: 6 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
                       <button
                         type="button"
                         className="w-btn w-btn-subtle w-btn-sm"
-                        style={{ flex: 1 }}
                         onClick={(e) =>
                           openEditor(
                             {
@@ -444,10 +455,12 @@ export default function SopsManager({ sops, workers, completions = [], restauran
         />
       )}
 
-      {/* Live Activity Modal (moved from Today tab) */}
+      {/* Live Activity Modal with today-default date, employee, and task filters */}
       {showActivity && (
         <LiveActivityModal
           events={feedEvents}
+          workers={workers}
+          sops={sops}
           origin={activityOrigin}
           closing={activityClosing}
           onClose={closeActivity}
@@ -756,10 +769,30 @@ function SopEditorModal({
   );
 }
 
-function LiveActivityModal({ events, origin, closing, onClose }) {
+function todayDateInputKey() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function LiveActivityModal({ events, workers, sops, origin, closing, onClose }) {
+  const todayStr = useMemo(() => todayDateInputKey(), []);
+  const [dateFilter, setDateFilter] = useState(todayStr);
+  const [workerFilter, setWorkerFilter] = useState('all');
+  const [taskFilter, setTaskFilter] = useState('all');
+
+  const filteredEvents = useMemo(() => {
+    return events.filter((ev) => {
+      if (dateFilter && ev.dateKey !== dateFilter) return false;
+      if (workerFilter !== 'all' && ev.workerId !== workerFilter) return false;
+      if (taskFilter !== 'all' && ev.sopId !== taskFilter) return false;
+      return true;
+    });
+  }, [events, dateFilter, workerFilter, taskFilter]);
+
   const vw = typeof window !== 'undefined' ? window.innerWidth : 400;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
   const sheetStyle = {
+    maxWidth: 540,
     '--pop-dx': `${origin ? Math.round(origin.x - vw / 2) : 0}px`,
     '--pop-dy': `${origin ? Math.round(origin.y - vh / 2) : 40}px`,
   };
@@ -780,20 +813,85 @@ function LiveActivityModal({ events, origin, closing, onClose }) {
         <div className="w-modal-head">
           <div>
             <h2 className="w-modal-title">Live activity</h2>
-            <div className="w-modal-sub w-num">{events.length} recent updates</div>
+            <div className="w-modal-sub w-num">
+              {filteredEvents.length} {filteredEvents.length === 1 ? 'update' : 'updates'}
+              {dateFilter === todayStr ? ' today' : dateFilter ? ` on ${dateFilter}` : ' (all dates)'}
+            </div>
           </div>
           <button type="button" className="w-icon-btn" onClick={onClose} aria-label="Close">
             <X size={22} />
           </button>
         </div>
 
-        {events.length === 0 ? (
-          <div style={{ padding: '32px 12px', textAlign: 'center', color: 'var(--w-muted)', fontWeight: 700 }}>
-            No updates yet. Activity will appear here as staff complete steps.
+        {/* Employee, Task, and Date Filters (Today by default) */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 14 }}>
+          <div className="m-grid-2">
+            <div>
+              <label className="w-label" htmlFor="act-worker">Employee</label>
+              <select
+                id="act-worker"
+                className="m-select"
+                style={{ minHeight: 42, fontSize: 14, background: '#f8fafc', borderColor: '#e2e8f0' }}
+                value={workerFilter}
+                onChange={(e) => setWorkerFilter(e.target.value)}
+              >
+                <option value="all">All employees</option>
+                {workers.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.full_name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="w-label" htmlFor="act-task">Task</label>
+              <select
+                id="act-task"
+                className="m-select"
+                style={{ minHeight: 42, fontSize: 14, background: '#f8fafc', borderColor: '#e2e8f0' }}
+                value={taskFilter}
+                onChange={(e) => setTaskFilter(e.target.value)}
+              >
+                <option value="all">All tasks</option>
+                {sops.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>
+            <div style={{ flex: 1 }}>
+              <label className="w-label" htmlFor="act-date">Date</label>
+              <input
+                id="act-date"
+                type="date"
+                className="w-input"
+                style={{ minHeight: 42, fontSize: 14, background: '#f8fafc', borderColor: '#e2e8f0' }}
+                value={dateFilter}
+                onChange={(e) => setDateFilter(e.target.value)}
+              />
+            </div>
+            <button
+              type="button"
+              className="w-btn w-btn-subtle w-btn-sm"
+              style={{ minHeight: 42 }}
+              onClick={() => setDateFilter(dateFilter ? '' : todayStr)}
+            >
+              {dateFilter ? 'All dates' : 'Today'}
+            </button>
+          </div>
+        </div>
+
+        {filteredEvents.length === 0 ? (
+          <div style={{ padding: '28px 12px', textAlign: 'center', color: 'var(--w-muted)', fontWeight: 700 }}>
+            No matching activity found.
           </div>
         ) : (
           <div>
-            {events.map((ev, i) => (
+            {filteredEvents.map((ev, i) => (
               <div key={i} className="m-activity-row">
                 <div
                   style={{
@@ -823,7 +921,8 @@ function LiveActivityModal({ events, origin, closing, onClose }) {
                     </div>
                   )}
                   <div className="w-num" style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--w-muted)', marginTop: 3 }}>
-                    {ev.department} · {new Date(ev.ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                    {ev.department} · {ev.dateKey === todayStr ? 'Today' : ev.dateKey} ·{' '}
+                    {new Date(ev.ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
                   </div>
                 </div>
               </div>
