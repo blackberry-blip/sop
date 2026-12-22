@@ -265,10 +265,11 @@ body {
   --w-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
   min-height: 100vh;
+  min-height: 100dvh;
   padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
   background: var(--w-bg);
   background-image: var(--w-bg-grad);
-  background-attachment: fixed;
   color: var(--w-ink);
   font-family: 'Nunito', system-ui, -apple-system, sans-serif;
   font-size: 16px;

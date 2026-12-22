@@ -6,25 +6,27 @@ export const TAB_THEME_COLORS = {
   manager: '#eef0ec',
 };
 
-function upsertMeta(name, content) {
-  let metas = document.querySelectorAll(`meta[name="${name}"]`);
-  if (metas.length === 0) {
-    const meta = document.createElement('meta');
-    meta.setAttribute('name', name);
-    document.head.appendChild(meta);
-    metas = [meta];
+function replaceMeta(name, content) {
+  const existing = document.querySelectorAll(`meta[name="${name}"]`);
+  if (existing.length > 0) {
+    existing.forEach((node) => node.remove());
   }
-  metas.forEach((meta) => meta.setAttribute('content', content));
+  const meta = document.createElement('meta');
+  meta.setAttribute('name', name);
+  meta.setAttribute('content', content);
+  document.head.appendChild(meta);
 }
 
 /**
- * Syncs browser chrome, Android status/nav bars, and root overscroll background
+ * Syncs browser chrome, Android status/gesture bars, and root background
  * with the active tab color.
  */
 export function applyThemeColor(color) {
   if (typeof document === 'undefined' || !color) return;
-  upsertMeta('theme-color', color);
-  upsertMeta('msapplication-navbutton-color', color);
+  replaceMeta('color-scheme', 'light');
+  replaceMeta('theme-color', color);
+  replaceMeta('msapplication-navbutton-color', color);
+  document.documentElement.style.colorScheme = 'light';
   document.documentElement.style.backgroundColor = color;
   document.body.style.backgroundColor = color;
 }
