@@ -1,5 +1,5 @@
 import { useState, useMemo, useRef, useEffect } from 'react';
-import { Plus, Trash2, X, Check, Edit3, QrCode } from 'lucide-react';
+import { Plus, Trash2, X, Check, Edit3 } from 'lucide-react';
 import { supabase } from '../lib/supabase.js';
 import { createWorker } from '../lib/api.js';
 import {
@@ -10,7 +10,6 @@ import {
   addCustomDepartment,
   getKnownDepartments,
 } from '../lib/departments.js';
-import { getEntityOutletId, saveEntityOutletFallback } from '../lib/outlets.js';
 
 function getOriginFromEvent(e) {
   const rect = e?.currentTarget?.getBoundingClientRect?.();
@@ -18,14 +17,7 @@ function getOriginFromEvent(e) {
   return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
 }
 
-export default function WorkersManager({
-  workers,
-  sops = [],
-  outlets = [],
-  activeOutletId = 'all',
-  onOpenAttendanceQr,
-  onChange,
-}) {
+export default function WorkersManager({ workers, sops = [], onChange }) {
   const [selectedDept, setSelectedDept] = useState('All');
   const [showAdd, setShowAdd] = useState(false);
   const [addOrigin, setAddOrigin] = useState(null);
@@ -41,7 +33,6 @@ export default function WorkersManager({
     password: '',
     workerRole: '',
     department: 'Kitchen',
-    outletId: '',
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -92,7 +83,6 @@ export default function WorkersManager({
       password: '',
       workerRole: '',
       department: selectedDept !== 'All' ? selectedDept : 'Kitchen',
-      outletId: activeOutletId !== 'all' ? activeOutletId : outlets[0]?.id || '',
     });
     setAddOrigin(getOriginFromEvent(e));
     setAddClosing(false);
@@ -121,7 +111,6 @@ export default function WorkersManager({
       phone: worker.phone || '',
       worker_role: worker.worker_role || '',
       department: getWorkerDepartment(worker),
-      outlet_id: getEntityOutletId('worker', worker, outlets[0]?.id || ''),
     });
   };
 
@@ -149,23 +138,20 @@ export default function WorkersManager({
     setBusy(true);
     setError('');
     const cleanPhone = form.phone.trim();
-    const createRes = await createWorker({
+    const { data, error: createErr } = await createWorker({
       name: form.name.trim(),
       phone: cleanPhone,
       password: form.password,
       workerRole: form.workerRole.trim(),
     });
     setBusy(false);
-    if (createRes?.error) {
-      setError(createRes.error.message || 'Could not add staff member.');
+    if (createErr) {
+      setError(createErr.message || 'Could not add staff member.');
       return;
     }
-    const newId = createRes?.workerId || createRes?.data?.workerId;
+    const newId = data?.workerId;
     if (newId && form.department) {
       saveWorkerDepartmentFallback(newId, form.department);
-    }
-    if (newId && form.outletId) {
-      saveEntityOutletFallback('worker', newId, form.outletId);
     }
     closeAdd();
     onChange();
@@ -194,7 +180,6 @@ export default function WorkersManager({
     const dept = (updated.department || 'General').trim() || 'General';
     addCustomDepartment(dept);
     saveWorkerDepartmentFallback(updated.id, dept);
-    saveEntityOutletFallback('worker', updated.id, updated.outlet_id || null);
     closeEdit();
     onChange();
   };
@@ -209,7 +194,6 @@ export default function WorkersManager({
       return;
     }
     deleteWorkerDepartmentFallback(id);
-    saveEntityOutletFallback('worker', id, null);
     closeEdit();
     onChange();
   };
@@ -227,18 +211,10 @@ export default function WorkersManager({
             {activeDepartments.length || 1} {activeDepartments.length === 1 ? 'department' : 'departments'}
           </div>
         </div>
-        <div className="m-toolbar-actions">
-          {onOpenAttendanceQr && (
-            <button type="button" className="w-btn w-btn-subtle w-btn-sm" onClick={onOpenAttendanceQr}>
-              <QrCode size={16} />
-              <span>Attendance QR</span>
-            </button>
-          )}
-          <button type="button" className="w-btn w-btn-primary w-btn-sm" onClick={openAdd}>
-            <Plus size={16} />
-            <span>Add staff</span>
-          </button>
-        </div>
+        <button type="button" className="w-btn w-btn-primary w-btn-sm" onClick={openAdd}>
+          <Plus size={16} />
+          <span>Add staff</span>
+        </button>
       </div>
 
       {/* Department Filter Pills */}
@@ -349,7 +325,6 @@ export default function WorkersManager({
           form={form}
           setForm={setForm}
           departments={knownDepartments}
-          outlets={outlets}
           origin={addOrigin}
           closing={addClosing}
           busy={busy}
@@ -365,7 +340,6 @@ export default function WorkersManager({
           worker={editingWorker}
           setWorker={setEditingWorker}
           departments={knownDepartments}
-          outlets={outlets}
           origin={editOrigin}
           closing={editClosing}
           busy={busy}
@@ -379,7 +353,7 @@ export default function WorkersManager({
   );
 }
 
-function AddStaffModal({ form, setForm, departments, outlets = [], origin, closing, busy, error, onSubmit, onClose }) {
+function AddStaffModal({ form, setForm, departments, origin, closing, busy, error, onSubmit, onClose }) {
   const vw = typeof window !== 'undefined' ? window.innerWidth : 400;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
   const sheetStyle = {
@@ -474,25 +448,6 @@ function AddStaffModal({ form, setForm, departments, outlets = [], origin, closi
           </div>
         </div>
 
-        {outlets.length > 1 && (
-          <>
-            <div style={{ height: 12 }} />
-            <label className="w-label" htmlFor="add-outlet">Outlet</label>
-            <select
-              id="add-outlet"
-              className="m-select"
-              value={form.outletId || ''}
-              onChange={(e) => setForm({ ...form, outletId: e.target.value })}
-            >
-              {outlets.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.name}
-                </option>
-              ))}
-            </select>
-          </>
-        )}
-
         {error && (
           <div style={{ color: 'var(--w-red)', fontSize: 13.5, fontWeight: 700, marginTop: 10 }}>
             {error}
@@ -517,7 +472,6 @@ function EditStaffModal({
   worker,
   setWorker,
   departments,
-  outlets = [],
   origin,
   closing,
   busy,
@@ -609,25 +563,6 @@ function EditStaffModal({
             />
           </div>
         </div>
-
-        {outlets.length > 1 && (
-          <>
-            <div style={{ height: 12 }} />
-            <label className="w-label" htmlFor="edit-outlet">Outlet</label>
-            <select
-              id="edit-outlet"
-              className="m-select"
-              value={worker.outlet_id || ''}
-              onChange={(e) => setWorker({ ...worker, outlet_id: e.target.value })}
-            >
-              {outlets.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.name}
-                </option>
-              ))}
-            </select>
-          </>
-        )}
 
         {error && (
           <div style={{ color: 'var(--w-red)', fontSize: 13.5, fontWeight: 700, marginTop: 10 }}>

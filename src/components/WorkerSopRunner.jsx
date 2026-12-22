@@ -1,19 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
-import { Check, Camera, Image, X, ArrowLeft, AlertTriangle, Banknote, Package, Thermometer, Calendar } from 'lucide-react';
+import { Check, Camera, Image, X, ArrowLeft } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
 import { supabase } from '../lib/supabase.js';
 import { dayKeyFor, computeProgress, isFullyComplete, uploadStepPhoto } from '../lib/api.js';
-import {
-  getStepType,
-  CASH_DENOMINATIONS,
-  calcCashTotal,
-  formatCashAmount,
-  calcInventoryDiff,
-  evaluateTemperature,
-  evaluateExpiry,
-  isStepDataReady,
-} from '../lib/stepLogs.js';
-import { getCompletionReview, clearReviewOnResubmit } from '../lib/reviews.js';
 
 export default function WorkerSopRunner({
   sop,
@@ -46,7 +35,6 @@ export default function WorkerSopRunner({
   const prog = computeProgress(sop, completion);
   const allDone = isFullyComplete(sop, completion);
   const alreadyDone = Boolean(completion?.completed_at);
-  const review = getCompletionReview(completion);
 
   useEffect(() => {
     return () => {
@@ -216,14 +204,7 @@ export default function WorkerSopRunner({
     setErrorMsg('');
 
     const completedAt = new Date().toISOString();
-    clearReviewOnResubmit(current);
-    const optimisticDone = {
-      ...current,
-      completed_at: completedAt,
-      updated_at: completedAt,
-      review_status: null,
-      review_reason: null,
-    };
+    const optimisticDone = { ...current, completed_at: completedAt, updated_at: completedAt };
     completionRef.current = optimisticDone;
     setCompletion(optimisticDone);
     if (onOptimisticChange) onOptimisticChange(optimisticDone);
@@ -254,45 +235,11 @@ export default function WorkerSopRunner({
   const toggleStep = (step) => {
     if (alreadyDone) return;
     const cs = stepCs[step.id] || {};
-    const stepType = getStepType(step);
-    if (!cs.done && stepType !== 'check' && !isStepDataReady(step, cs)) {
-      const label =
-        stepType === 'cash'
-          ? 'Enter bill or coin counts first.'
-          : stepType === 'inventory'
-          ? 'Enter both opening and closing counts first.'
-          : stepType === 'temperature'
-          ? 'Enter the temperature reading first.'
-          : 'Pick the expiry date first.';
-      setErrorMsg(label);
-      return;
-    }
     if (step.requirePhoto && !cs.photo_url && !cs.done) {
       setErrorMsg('Photo needed for this step.');
       return;
     }
     updateStep(step.id, { done: !cs.done });
-  };
-
-  const updateCashCount = (step, denom, rawVal) => {
-    if (alreadyDone) return;
-    const cs = stepCs[step.id] || {};
-    const prevCounts = cs.cash_counts || {};
-    const clean = rawVal === '' ? '' : Math.max(0, Math.floor(Number(rawVal) || 0));
-    const nextCounts = { ...prevCounts, [denom]: clean };
-    const total = calcCashTotal(nextCounts);
-    const hasAny = CASH_DENOMINATIONS.some((d) => Number(nextCounts[d] || nextCounts[String(d)] || 0) > 0);
-    const autoDone = hasAny && (!step.requirePhoto || Boolean(cs.photo_url));
-    updateStep(step.id, { cash_counts: nextCounts, cash_total: total, done: autoDone });
-  };
-
-  const updateStructured = (step, patch) => {
-    if (alreadyDone) return;
-    const cs = stepCs[step.id] || {};
-    const merged = { ...cs, ...patch };
-    const ready = isStepDataReady(step, merged);
-    const autoDone = ready && (!step.requirePhoto || Boolean(merged.photo_url));
-    updateStep(step.id, { ...patch, done: autoDone });
   };
 
   const popStyle = origin
@@ -343,52 +290,6 @@ export default function WorkerSopRunner({
           </p>
         )}
 
-        {review.status === 'rejected' && !alreadyDone && (
-          <div
-            role="alert"
-            style={{
-              marginBottom: 14,
-              padding: '12px 14px',
-              borderRadius: 16,
-              background: '#fef2f2',
-              border: '1.5px solid #fecaca',
-              color: '#991b1b',
-              display: 'flex',
-              gap: 10,
-              alignItems: 'flex-start',
-            }}
-          >
-            <AlertTriangle size={18} style={{ flexShrink: 0, marginTop: 2 }} />
-            <div>
-              <div style={{ fontSize: 14.5, fontWeight: 900 }}>Redo requested by manager</div>
-              <div style={{ fontSize: 13.5, fontWeight: 700, marginTop: 2 }}>
-                {review.reason || 'Please double-check and resubmit this task.'}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {review.status === 'approved' && (
-          <div
-            style={{
-              marginBottom: 14,
-              padding: '11px 14px',
-              borderRadius: 16,
-              background: '#ecfdf5',
-              border: '1.5px solid #a7f3d0',
-              color: '#065f46',
-              display: 'flex',
-              gap: 8,
-              alignItems: 'center',
-              fontSize: 14,
-              fontWeight: 900,
-            }}
-          >
-            <Check size={17} strokeWidth={3} />
-            <span>Approved by manager</span>
-          </div>
-        )}
-
         {errorMsg && (
           <div
             role="alert"
@@ -409,12 +310,6 @@ export default function WorkerSopRunner({
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {steps.map((step, i) => {
             const cs = stepCs[step.id] || {};
-            const stepType = getStepType(step);
-            const cashTotal = stepType === 'cash' ? calcCashTotal(cs.cash_counts) : 0;
-            const invDiff = stepType === 'inventory' ? calcInventoryDiff(cs.opening_count, cs.closing_count) : null;
-            const tempEval = stepType === 'temperature' ? evaluateTemperature(cs.temp_c, step.minTemp, step.maxTemp) : null;
-            const expEval = stepType === 'expiry' ? evaluateExpiry(cs.expiry_date) : null;
-
             return (
               <div key={step.id} className={`w-step-card ${cs.done ? 'done' : ''}`}>
                 <button
@@ -442,159 +337,6 @@ export default function WorkerSopRunner({
                     </span>
                     {step.text}
                   </div>
-
-                  {/* Cash Denomination Counter (no POS target required) */}
-                  {stepType === 'cash' && (
-                    <div style={{ marginTop: 10, padding: 12, borderRadius: 14, background: 'rgba(255,255,255,0.72)', border: '1px solid #e2e8f0' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12.5, fontWeight: 800, color: 'var(--w-muted)' }}>
-                          <Banknote size={14} /> Count drawer bills & coins
-                        </span>
-                        <span className="w-num" style={{ fontSize: 16, fontWeight: 900, color: '#0b5d40' }}>
-                          {formatCashAmount(cashTotal)}
-                        </span>
-                      </div>
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
-                        {CASH_DENOMINATIONS.map((denom) => (
-                          <label key={denom} style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 12, fontWeight: 800, color: 'var(--w-muted)' }}>
-                            <span className="w-num">₹{denom}</span>
-                            <input
-                              type="number"
-                              min="0"
-                              inputMode="numeric"
-                              disabled={alreadyDone}
-                              className="w-input w-num"
-                              style={{ minHeight: 38, fontSize: 14, padding: '0 8px', background: '#fff' }}
-                              value={cs.cash_counts?.[denom] ?? ''}
-                              onChange={(e) => updateCashCount(step, denom, e.target.value)}
-                              placeholder="0"
-                            />
-                          </label>
-                        ))}
-                      </div>
-                      <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--w-muted)', marginTop: 8 }}>
-                        Total drawer cash sent to manager for POS matching.
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Inventory Opening / Closing Count */}
-                  {stepType === 'inventory' && (
-                    <div style={{ marginTop: 10, padding: 12, borderRadius: 14, background: 'rgba(255,255,255,0.72)', border: '1px solid #e2e8f0' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12.5, fontWeight: 800, color: 'var(--w-muted)' }}>
-                          <Package size={14} /> Stock count {step.unit ? `(${step.unit})` : ''}
-                        </span>
-                        {invDiff !== null && (
-                          <span className="w-num" style={{ fontSize: 13.5, fontWeight: 900, color: invDiff < 0 ? '#b91c1c' : '#0b5d40' }}>
-                            Used: {invDiff}{step.unit ? ` ${step.unit}` : ''}
-                          </span>
-                        )}
-                      </div>
-                      <div className="m-grid-2">
-                        <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 12, fontWeight: 800, color: 'var(--w-muted)' }}>
-                          <span>Opening count</span>
-                          <input
-                            type="number"
-                            step="any"
-                            inputMode="decimal"
-                            disabled={alreadyDone}
-                            className="w-input w-num"
-                            style={{ minHeight: 40, fontSize: 14, background: '#fff' }}
-                            value={cs.opening_count ?? ''}
-                            onChange={(e) => updateStructured(step, { opening_count: e.target.value })}
-                            placeholder="0"
-                          />
-                        </label>
-                        <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 12, fontWeight: 800, color: 'var(--w-muted)' }}>
-                          <span>Closing count</span>
-                          <input
-                            type="number"
-                            step="any"
-                            inputMode="decimal"
-                            disabled={alreadyDone}
-                            className="w-input w-num"
-                            style={{ minHeight: 40, fontSize: 14, background: '#fff' }}
-                            value={cs.closing_count ?? ''}
-                            onChange={(e) => updateStructured(step, { closing_count: e.target.value })}
-                            placeholder="0"
-                          />
-                        </label>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Temperature Log */}
-                  {stepType === 'temperature' && (
-                    <div style={{ marginTop: 10, padding: 12, borderRadius: 14, background: 'rgba(255,255,255,0.72)', border: '1px solid #e2e8f0' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12.5, fontWeight: 800, color: 'var(--w-muted)' }}>
-                          <Thermometer size={14} /> Temperature (°C)
-                          {(step.minTemp !== undefined || step.maxTemp !== undefined) && (
-                            <span className="w-num">
-                              ({step.minTemp ?? '—'} to {step.maxTemp ?? '—'}°C)
-                            </span>
-                          )}
-                        </span>
-                        {tempEval?.label && (
-                          <span style={{ fontSize: 12.5, fontWeight: 900, color: tempEval.ok ? '#0b5d40' : '#b91c1c' }}>
-                            {tempEval.label}
-                          </span>
-                        )}
-                      </div>
-                      <input
-                        type="number"
-                        step="0.1"
-                        inputMode="decimal"
-                        disabled={alreadyDone}
-                        className="w-input w-num"
-                        style={{ minHeight: 40, fontSize: 15, background: '#fff' }}
-                        value={cs.temp_c ?? ''}
-                        onChange={(e) => updateStructured(step, { temp_c: e.target.value })}
-                        placeholder="e.g. 4.0"
-                      />
-                    </div>
-                  )}
-
-                  {/* Expiry Date Log */}
-                  {stepType === 'expiry' && (
-                    <div style={{ marginTop: 10, padding: 12, borderRadius: 14, background: 'rgba(255,255,255,0.72)', border: '1px solid #e2e8f0' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12.5, fontWeight: 800, color: 'var(--w-muted)' }}>
-                          <Calendar size={14} /> Expiry date
-                        </span>
-                        {expEval?.label && (
-                          <span
-                            style={{
-                              fontSize: 12.5,
-                              fontWeight: 900,
-                              color: expEval.status === 'expired' ? '#b91c1c' : expEval.status === 'soon' ? '#b8540b' : '#0b5d40',
-                            }}
-                          >
-                            {expEval.label}
-                          </span>
-                        )}
-                      </div>
-                      <div className="m-grid-2">
-                        <input
-                          type="date"
-                          disabled={alreadyDone}
-                          className="w-input w-num"
-                          style={{ minHeight: 40, fontSize: 14, background: '#fff' }}
-                          value={cs.expiry_date ?? ''}
-                          onChange={(e) => updateStructured(step, { expiry_date: e.target.value })}
-                        />
-                        <input
-                          disabled={alreadyDone}
-                          className="w-input"
-                          style={{ minHeight: 40, fontSize: 14, background: '#fff' }}
-                          value={cs.expiry_note ?? ''}
-                          onChange={(e) => updateStructured(step, { expiry_note: e.target.value })}
-                          placeholder="Batch / note (opt)"
-                        />
-                      </div>
-                    </div>
-                  )}
 
                   {step.requirePhoto && (
                     <div style={{ marginTop: 10 }}>

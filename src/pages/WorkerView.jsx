@@ -12,12 +12,10 @@ import {
   Clock,
   AlertTriangle,
   Calendar,
-  QrCode,
-  ShieldCheck,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
 import { supabase } from '../lib/supabase.js';
-import { todayKey, dayKeyFor, computeProgress } from '../lib/api.js';
+import { dayKeyFor, computeProgress } from '../lib/api.js';
 import { computeWorkerMetrics, getTimeGreeting } from '../lib/workerStats.js';
 import { listWorkerQueries, QUERIES_CHANGED_EVENT } from '../lib/queries.js';
 import {
@@ -36,14 +34,10 @@ import {
   isTaskOverdue,
   reportOverdueIfNeeded,
 } from '../lib/dueTime.js';
-import { listOutlets, OUTLETS_CHANGED_EVENT } from '../lib/outlets.js';
-import { listAttendanceLogs, ATTENDANCE_CHANGED_EVENT } from '../lib/attendance.js';
-import { getCompletionReview, REVIEW_CHANGED_EVENT } from '../lib/reviews.js';
 import { applyThemeColor, TAB_THEME_COLORS } from '../lib/themeColor.js';
 import WorkerSopRunner from '../components/WorkerSopRunner.jsx';
 import WorkerQueryTab from '../components/WorkerQueryTab.jsx';
 import AttendanceReportModal from '../components/AttendanceReportModal.jsx';
-import WorkerCheckInModal from '../components/WorkerCheckInModal.jsx';
 
 const TAB_ORDER = ['tasks', 'query', 'profile'];
 
@@ -57,10 +51,6 @@ export default function WorkerView() {
   const [queries, setQueries] = useState([]);
   const [unreadNotices, setUnreadNotices] = useState([]);
   const [holidays, setHolidays] = useState([]);
-  const [outlets, setOutlets] = useState([]);
-  const [todayCheckIn, setTodayCheckIn] = useState(null);
-  const [showCheckIn, setShowCheckIn] = useState(false);
-  const [checkInOrigin, setCheckInOrigin] = useState(null);
   const [taskFilter, setTaskFilter] = useState('active');
   const [ackingNoticeId, setAckingNoticeId] = useState(null);
   const [activeSop, setActiveSop] = useState(null);
@@ -202,29 +192,13 @@ export default function WorkerView() {
     setHolidays(data || []);
   }, [profile.restaurant_id]);
 
-  const loadOutlets = useCallback(async () => {
-    const { data } = await listOutlets(profile.restaurant_id, restaurant?.name || 'Main Outlet');
-    setOutlets(data || []);
-  }, [profile.restaurant_id, restaurant?.name]);
-
-  const loadTodayAttendance = useCallback(async () => {
-    const { data } = await listAttendanceLogs({
-      restaurantId: profile.restaurant_id,
-      workerId: profile.id,
-      dayKey: todayKey(),
-    });
-    setTodayCheckIn((data || [])[0] || null);
-  }, [profile.restaurant_id, profile.id]);
-
   useEffect(() => {
     loadSops();
     loadCompletions();
     loadQueries();
     loadNotices();
     loadHolidays();
-    loadOutlets();
-    loadTodayAttendance();
-  }, [loadSops, loadCompletions, loadQueries, loadNotices, loadHolidays, loadOutlets, loadTodayAttendance]);
+  }, [loadSops, loadCompletions, loadQueries, loadNotices, loadHolidays]);
 
   // Automatic overdue task check & report to manager inbox (deduplicated per task+worker+day)
   useEffect(() => {
@@ -272,35 +246,22 @@ export default function WorkerView() {
     const onLocalQueries = () => loadQueries();
     const onLocalNotices = () => loadNotices();
     const onLocalHolidays = () => loadHolidays();
-    const onLocalOutlets = () => loadOutlets();
-    const onLocalAttendance = () => loadTodayAttendance();
-    const onLocalReviews = () => loadCompletions();
     window.addEventListener(QUERIES_CHANGED_EVENT, onLocalQueries);
     window.addEventListener(NOTICES_CHANGED_EVENT, onLocalNotices);
     window.addEventListener(HOLIDAYS_CHANGED_EVENT, onLocalHolidays);
-    window.addEventListener(OUTLETS_CHANGED_EVENT, onLocalOutlets);
-    window.addEventListener(ATTENDANCE_CHANGED_EVENT, onLocalAttendance);
-    window.addEventListener(REVIEW_CHANGED_EVENT, onLocalReviews);
     window.addEventListener('storage', onLocalQueries);
     window.addEventListener('storage', onLocalNotices);
     window.addEventListener('storage', onLocalHolidays);
-    window.addEventListener('storage', onLocalAttendance);
-    window.addEventListener('storage', onLocalReviews);
     return () => {
       supabase.removeChannel(channel);
       window.removeEventListener(QUERIES_CHANGED_EVENT, onLocalQueries);
       window.removeEventListener(NOTICES_CHANGED_EVENT, onLocalNotices);
       window.removeEventListener(HOLIDAYS_CHANGED_EVENT, onLocalHolidays);
-      window.removeEventListener(OUTLETS_CHANGED_EVENT, onLocalOutlets);
-      window.removeEventListener(ATTENDANCE_CHANGED_EVENT, onLocalAttendance);
-      window.removeEventListener(REVIEW_CHANGED_EVENT, onLocalReviews);
       window.removeEventListener('storage', onLocalQueries);
       window.removeEventListener('storage', onLocalNotices);
       window.removeEventListener('storage', onLocalHolidays);
-      window.removeEventListener('storage', onLocalAttendance);
-      window.removeEventListener('storage', onLocalReviews);
     };
-  }, [profile.id, loadQueries, loadNotices, loadHolidays, loadOutlets, loadTodayAttendance, loadCompletions]);
+  }, [profile.id, loadQueries, loadNotices, loadHolidays]);
 
   useEffect(() => {
     return () => {
@@ -388,8 +349,7 @@ export default function WorkerView() {
       const photoCount = (sop.steps || []).filter((s) => s.requirePhoto).length;
       const dueTime = getSopDueTime(sop);
       const isOverdue = !isDone && isTaskOverdue(sop, completion);
-      const review = getCompletionReview(completion);
-      return { sop, completion, prog, isDone, isInProgress, photoCount, dueTime, isOverdue, review };
+      return { sop, completion, prog, isDone, isInProgress, photoCount, dueTime, isOverdue };
     });
   }, [sops, completions]);
 
@@ -544,67 +504,6 @@ export default function WorkerView() {
                     </section>
                   )}
 
-                  {/* Daily QR + GPS Check-in Strip */}
-                  <button
-                    type="button"
-                    className="w-card"
-                    style={{
-                      width: '100%',
-                      marginTop: 12,
-                      padding: '12px 16px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 12,
-                      cursor: 'pointer',
-                      textAlign: 'left',
-                      background: todayCheckIn ? 'rgba(209, 250, 229, 0.85)' : 'rgba(255, 255, 255, 0.82)',
-                      border: todayCheckIn ? '1px solid #6ee7b7' : '1px solid rgba(255, 255, 255, 0.9)',
-                    }}
-                    onClick={(e) => {
-                      setCheckInOrigin(getOriginFromEvent(e));
-                      setShowCheckIn(true);
-                    }}
-                  >
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                      <span
-                        style={{
-                          width: 36,
-                          height: 36,
-                          borderRadius: 11,
-                          background: todayCheckIn ? '#0f8a5f' : 'var(--w-tab-soft)',
-                          color: todayCheckIn ? '#fff' : 'var(--w-tab-accent)',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          flexShrink: 0,
-                        }}
-                      >
-                        {todayCheckIn ? <Check size={19} strokeWidth={3} /> : <QrCode size={19} />}
-                      </span>
-                      <span style={{ minWidth: 0 }}>
-                        <span style={{ display: 'block', fontSize: 15, fontWeight: 900, color: todayCheckIn ? '#065f46' : 'var(--w-ink)' }}>
-                          {todayCheckIn ? 'Checked in today' : 'Mark attendance'}
-                        </span>
-                        <span className="w-num" style={{ display: 'block', fontSize: 12.5, fontWeight: 700, color: todayCheckIn ? '#0b5d40' : 'var(--w-muted)' }}>
-                          {todayCheckIn
-                            ? `Verified at ${new Date(todayCheckIn.checked_in_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
-                            : 'Scan daily counter QR code'}
-                        </span>
-                      </span>
-                    </span>
-                    <span
-                      style={{
-                        fontSize: 13,
-                        fontWeight: 900,
-                        color: todayCheckIn ? '#065f46' : 'var(--w-tab-accent)',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {todayCheckIn ? 'Verified' : 'Check in'}
-                    </span>
-                  </button>
-
                   {loadingData ? (
                     <div className="spinner" />
                   ) : taskItems.length === 0 ? (
@@ -640,95 +539,76 @@ export default function WorkerView() {
                       {taskFilter === 'active' ? (
                         openTasks.length > 0 ? (
                           <div className="w-task-list">
-                            {openTasks.map(({ sop, prog, isInProgress, photoCount, dueTime, isOverdue, review }) => {
-                              const isRejected = review?.status === 'rejected';
-                              return (
-                                <div
-                                  key={sop.id}
-                                  className={`w-task-card ${isOverdue || isRejected ? 'is-overdue' : ''}`}
-                                  role="button"
-                                  tabIndex={0}
-                                  onClick={(e) => openTask(sop, e)}
-                                  onKeyDown={(e) => {
-                                    if (e.key === 'Enter' || e.key === ' ') {
-                                      e.preventDefault();
-                                      openTask(sop, e);
-                                    }
-                                  }}
-                                >
-                                  <div style={{ flex: 1, minWidth: 0 }}>
-                                    <div style={{ fontSize: 17.5, fontWeight: 800, color: 'var(--w-ink)' }}>
-                                      {sop.title}
-                                    </div>
+                            {openTasks.map(({ sop, prog, isInProgress, photoCount, dueTime, isOverdue }) => (
+                              <div
+                                key={sop.id}
+                                className={`w-task-card ${isOverdue ? 'is-overdue' : ''}`}
+                                role="button"
+                                tabIndex={0}
+                                onClick={(e) => openTask(sop, e)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    openTask(sop, e);
+                                  }
+                                }}
+                              >
+                                <div style={{ flex: 1, minWidth: 0 }}>
+                                  <div style={{ fontSize: 17.5, fontWeight: 800, color: 'var(--w-ink)' }}>
+                                    {sop.title}
+                                  </div>
+                                  <div
+                                    className="w-num"
+                                    style={{
+                                      fontSize: 14,
+                                      fontWeight: 700,
+                                      color: 'var(--w-muted)',
+                                      marginTop: 3,
+                                    }}
+                                  >
+                                    {sop.type === 'onetime' ? 'One-time' : 'Daily'} · {prog.done}/{prog.total} steps
+                                    {photoCount > 0 ? ' · Photo' : ''}
+                                  </div>
+                                  {dueTime && (
                                     <div
                                       className="w-num"
                                       style={{
-                                        fontSize: 14,
-                                        fontWeight: 700,
-                                        color: 'var(--w-muted)',
-                                        marginTop: 3,
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: 5,
+                                        marginTop: 5,
+                                        fontSize: 13.5,
+                                        fontWeight: 800,
+                                        color: isOverdue ? 'var(--w-red)' : 'var(--w-tab-accent)',
                                       }}
                                     >
-                                      {sop.type === 'onetime' ? 'One-time' : 'Daily'} · {prog.done}/{prog.total} steps
-                                      {photoCount > 0 ? ' · Photo' : ''}
+                                      {isOverdue ? <AlertTriangle size={14} /> : <Clock size={14} />}
+                                      <span>
+                                        {isOverdue
+                                          ? `Overdue · Due ${formatDueTime(dueTime)}`
+                                          : `Due by ${formatDueTime(dueTime)}`}
+                                      </span>
                                     </div>
-                                    {isRejected && (
-                                      <div
-                                        style={{
-                                          display: 'inline-flex',
-                                          alignItems: 'center',
-                                          gap: 5,
-                                          marginTop: 5,
-                                          fontSize: 13.5,
-                                          fontWeight: 800,
-                                          color: 'var(--w-red)',
-                                        }}
-                                      >
-                                        <AlertTriangle size={14} />
-                                        <span>Redo: {review.reason || 'Please check and resubmit'}</span>
-                                      </div>
-                                    )}
-                                    {dueTime && !isRejected && (
-                                      <div
-                                        className="w-num"
-                                        style={{
-                                          display: 'inline-flex',
-                                          alignItems: 'center',
-                                          gap: 5,
-                                          marginTop: 5,
-                                          fontSize: 13.5,
-                                          fontWeight: 800,
-                                          color: isOverdue ? 'var(--w-red)' : 'var(--w-tab-accent)',
-                                        }}
-                                      >
-                                        {isOverdue ? <AlertTriangle size={14} /> : <Clock size={14} />}
-                                        <span>
-                                          {isOverdue
-                                            ? `Overdue · Due ${formatDueTime(dueTime)}`
-                                            : `Due by ${formatDueTime(dueTime)}`}
-                                        </span>
-                                      </div>
-                                    )}
-                                    {prog.done > 0 && (
-                                      <div className="w-progress" style={{ marginTop: 10 }}>
-                                        <div className="w-progress-fill" style={{ width: `${prog.pct}%` }} />
-                                      </div>
-                                    )}
-                                  </div>
-
-                                  <button
-                                    type="button"
-                                    className={`w-btn w-btn-sm ${isRejected ? 'w-btn-danger' : isInProgress ? 'w-btn-green' : 'w-btn-primary'}`}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      openTask(sop, e);
-                                    }}
-                                  >
-                                    {isRejected ? 'Redo' : isInProgress ? 'Continue' : 'Start'}
-                                  </button>
+                                  )}
+                                  {prog.done > 0 && (
+                                    <div className="w-progress" style={{ marginTop: 10 }}>
+                                      <div className="w-progress-fill" style={{ width: `${prog.pct}%` }} />
+                                    </div>
+                                  )}
                                 </div>
-                              );
-                            })}
+
+                                <button
+                                  type="button"
+                                  className={`w-btn w-btn-sm ${isInProgress ? 'w-btn-green' : 'w-btn-primary'}`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openTask(sop, e);
+                                  }}
+                                >
+                                  {isInProgress ? 'Continue' : 'Start'}
+                                </button>
+                              </div>
+                            ))}
                           </div>
                         ) : (
                           <div className="w-card" style={{ textAlign: 'center', padding: '36px 20px' }}>
@@ -750,53 +630,44 @@ export default function WorkerView() {
                         )
                       ) : doneTasks.length > 0 ? (
                         <div className="w-task-list">
-                          {doneTasks.map(({ sop, prog, review }) => {
-                            const isApproved = review?.status === 'approved';
-                            return (
-                              <div
-                                key={sop.id}
-                                className="w-task-card is-done"
-                                role="button"
-                                tabIndex={0}
-                                onClick={(e) => openTask(sop, e)}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter' || e.key === ' ') {
-                                    e.preventDefault();
-                                    openTask(sop, e);
-                                  }
+                          {doneTasks.map(({ sop, prog }) => (
+                            <div
+                              key={sop.id}
+                              className="w-task-card is-done"
+                              role="button"
+                              tabIndex={0}
+                              onClick={(e) => openTask(sop, e)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  openTask(sop, e);
+                                }
+                              }}
+                            >
+                              <div style={{ flex: 1, minWidth: 0 }}>
+                                <div style={{ fontSize: 16.5, fontWeight: 800, color: 'var(--w-muted)' }}>
+                                  {sop.title}
+                                </div>
+                                <div
+                                  className="w-num"
+                                  style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--w-green-ink)', marginTop: 2 }}
+                                >
+                                  {prog.total}/{prog.total} finished
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                className="w-btn w-btn-sm w-btn-subtle"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openTask(sop, e);
                                 }}
                               >
-                                <div style={{ flex: 1, minWidth: 0 }}>
-                                  <div style={{ fontSize: 16.5, fontWeight: 800, color: 'var(--w-muted)' }}>
-                                    {sop.title}
-                                  </div>
-                                  <div
-                                    className="w-num"
-                                    style={{
-                                      fontSize: 13.5,
-                                      fontWeight: 800,
-                                      color: isApproved ? 'var(--w-green-ink)' : '#1d4ed8',
-                                      marginTop: 2,
-                                    }}
-                                  >
-                                    {isApproved ? 'Approved by manager' : `${prog.total}/${prog.total} submitted · awaiting review`}
-                                  </div>
-                                </div>
-                                <button
-                                  type="button"
-                                  className="w-btn w-btn-sm w-btn-subtle"
-                                  style={isApproved ? { color: 'var(--w-green-ink)' } : undefined}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    openTask(sop, e);
-                                  }}
-                                >
-                                  {isApproved ? <ShieldCheck size={15} strokeWidth={2.6} /> : <Check size={15} strokeWidth={3} />}
-                                  <span>{isApproved ? 'Approved' : 'Submitted'}</span>
-                                </button>
-                              </div>
-                            );
-                          })}
+                                <Check size={15} strokeWidth={3} />
+                                <span>Done</span>
+                              </button>
+                            </div>
+                          ))}
                         </div>
                       ) : (
                         <div className="w-card" style={{ textAlign: 'center', padding: '36px 20px' }}>
@@ -1026,17 +897,6 @@ export default function WorkerView() {
         metrics={metrics}
         workerName={profile.full_name}
         origin={attendanceOrigin}
-      />
-
-      <WorkerCheckInModal
-        open={showCheckIn}
-        onClose={() => setShowCheckIn(false)}
-        outlets={outlets}
-        restaurantId={profile.restaurant_id}
-        workerId={profile.id}
-        alreadyCheckedIn={Boolean(todayCheckIn)}
-        onCheckedIn={loadTodayAttendance}
-        origin={checkInOrigin}
       />
     </div>
   );

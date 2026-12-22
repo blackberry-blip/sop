@@ -11,27 +11,11 @@ import {
   AlertTriangle,
   Megaphone,
   ChevronRight,
-  ShieldCheck,
-  XCircle,
-  Banknote,
-  Package,
-  Thermometer,
-  Calendar,
 } from 'lucide-react';
 import { todayKey, dayKeyFor, computeProgress } from '../lib/api.js';
 import { formatDueTime, getSopDueTime, isTaskOverdue } from '../lib/dueTime.js';
 import { getSopDepartment } from '../lib/departments.js';
 import { getTimeGreeting } from '../lib/workerStats.js';
-import { getCompletionReview, approveCompletion, rejectCompletion } from '../lib/reviews.js';
-import {
-  getStepType,
-  CASH_DENOMINATIONS,
-  calcCashTotal,
-  formatCashAmount,
-  calcInventoryDiff,
-  evaluateTemperature,
-  evaluateExpiry,
-} from '../lib/stepLogs.js';
 
 function getOriginFromEvent(e) {
   const rect = e?.currentTarget?.getBoundingClientRect?.();
@@ -46,12 +30,9 @@ export default function TodayProgress({
   queries = [],
   notices = [],
   managerName,
-  restaurantId,
-  managerId,
-  onReviewed,
   onOpenInbox,
 }) {
-  const [taskFilter, setTaskFilter] = useState('pending'); // 'pending' | 'completed' | 'approved'
+  const [taskFilter, setTaskFilter] = useState('pending'); // 'pending' | 'completed'
   const [viewing, setViewing] = useState(null);
   const [viewOrigin, setViewOrigin] = useState(null);
   const [viewClosing, setViewClosing] = useState(false);
@@ -96,16 +77,13 @@ export default function TodayProgress({
           (c) => c.sop_id === sop.id && c.worker_id === workerId && c.day_key === dKey
         );
 
-        const review = getCompletionReview(completion);
-
         if (sop.type === 'onetime' && completion?.completed_at) {
           out.push({
             id: `${sop.id}-${workerId}`,
             sop,
             worker,
             department,
-            status: review.status === 'approved' ? 'approved' : 'done-prior',
-            review,
+            status: 'done-prior',
             completion,
             prog: { done: sop.steps.length, total: sop.steps.length, pct: 100 },
             dueTime: getSopDueTime(sop),
@@ -118,9 +96,7 @@ export default function TodayProgress({
         const dueTime = getSopDueTime(sop);
         const overdue = isTaskOverdue(sop, completion);
         let status;
-        if (completion?.completed_at && review.status === 'approved') status = 'approved';
-        else if (completion?.completed_at) status = 'done';
-        else if (review.status === 'rejected') status = 'rejected';
+        if (completion?.completed_at) status = 'done';
         else if (prog.done > 0) status = 'in-progress';
         else status = 'not-started';
 
@@ -130,7 +106,6 @@ export default function TodayProgress({
           worker,
           department,
           status,
-          review,
           completion,
           prog,
           dueTime,
@@ -141,12 +116,8 @@ export default function TodayProgress({
     return out;
   }, [sops, workers, completions, today]);
 
-  const approvedRows = rows.filter((r) => r.status === 'approved');
   const completedRows = rows.filter((r) => r.status === 'done' || r.status === 'done-prior');
-  const pendingRows = rows.filter(
-    (r) => r.status !== 'approved' && r.status !== 'done' && r.status !== 'done-prior'
-  );
-  const rejectedRows = rows.filter((r) => r.status === 'rejected');
+  const pendingRows = rows.filter((r) => r.status !== 'done' && r.status !== 'done-prior');
   const overdueRows = rows.filter((r) => r.overdue);
 
   // Open non-duplicate staff queries / issues from the last 6 hours
@@ -159,12 +130,9 @@ export default function TodayProgress({
     [openIssues]
   );
 
-  const attentionCount = overdueRows.length + rejectedRows.length + manualIssues.length;
+  const attentionCount = overdueRows.length + manualIssues.length;
   const totalAssigned = rows.length;
-  const totalFinishedCount = approvedRows.length + completedRows.length;
-  const approvedPct = totalAssigned > 0 ? Math.round((approvedRows.length / totalAssigned) * 100) : 0;
-  const completedOnlyPct = totalAssigned > 0 ? Math.round((completedRows.length / totalAssigned) * 100) : 0;
-  const taskDonePct = totalAssigned > 0 ? Math.round((totalFinishedCount / totalAssigned) * 100) : 0;
+  const taskDonePct = totalAssigned > 0 ? Math.round((completedRows.length / totalAssigned) * 100) : 0;
 
   // Compact department rows (shows exact done/total ratio)
   const deptBreakdown = useMemo(() => {
@@ -175,7 +143,7 @@ export default function TodayProgress({
       }
       const entry = map.get(r.department);
       entry.total += 1;
-      if (r.status === 'approved' || r.status === 'done' || r.status === 'done-prior') entry.done += 1;
+      if (r.status === 'done' || r.status === 'done-prior') entry.done += 1;
     });
     return Array.from(map.values())
       .map((d) => ({
@@ -193,12 +161,7 @@ export default function TodayProgress({
     day: 'numeric',
   });
 
-  const shownRows =
-    taskFilter === 'pending'
-      ? pendingRows
-      : taskFilter === 'approved'
-      ? approvedRows
-      : completedRows;
+  const shownRows = taskFilter === 'pending' ? pendingRows : completedRows;
 
   return (
     <div>
@@ -229,64 +192,33 @@ export default function TodayProgress({
           </div>
         </div>
 
-        {/* 4 Clear Glanceable Tiles: Approved · Needs review · Not done · Delayed / Issues */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 10 }}>
+        {/* 3 Super-Clear Big Numbers: Done · Left · Delayed/Issues */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
           <div
             style={{
-              background: 'rgba(209, 250, 229, 0.85)',
+              background: 'rgba(209, 250, 229, 0.78)',
               borderRadius: 16,
-              padding: '13px 12px',
+              padding: '14px 12px',
               textAlign: 'center',
             }}
           >
-            <div className="w-num" style={{ fontSize: 26, fontWeight: 900, color: '#0b5d40', lineHeight: 1.05 }}>
-              {approvedRows.length}
-            </div>
-            <div style={{ fontSize: 12.5, fontWeight: 800, color: '#0b5d40', marginTop: 4 }}>
-              Approved
-            </div>
-          </div>
-
-          <div
-            style={{
-              background: completedRows.length > 0 ? 'rgba(219, 234, 254, 0.85)' : 'rgba(255, 255, 255, 0.6)',
-              borderRadius: 16,
-              padding: '13px 12px',
-              textAlign: 'center',
-            }}
-          >
-            <div
-              className="w-num"
-              style={{
-                fontSize: 26,
-                fontWeight: 900,
-                color: completedRows.length > 0 ? '#1d4ed8' : 'var(--w-muted)',
-                lineHeight: 1.05,
-              }}
-            >
+            <div className="w-num" style={{ fontSize: 28, fontWeight: 900, color: '#0b5d40', lineHeight: 1.05 }}>
               {completedRows.length}
             </div>
-            <div
-              style={{
-                fontSize: 12.5,
-                fontWeight: 800,
-                color: completedRows.length > 0 ? '#1d4ed8' : 'var(--w-muted)',
-                marginTop: 4,
-              }}
-            >
-              Needs review
+            <div style={{ fontSize: 12.5, fontWeight: 800, color: '#0b5d40', marginTop: 4 }}>
+              Done
             </div>
           </div>
 
           <div
             style={{
-              background: 'rgba(255, 255, 255, 0.72)',
+              background: 'rgba(255, 255, 255, 0.7)',
               borderRadius: 16,
-              padding: '13px 12px',
+              padding: '14px 12px',
               textAlign: 'center',
             }}
           >
-            <div className="w-num" style={{ fontSize: 26, fontWeight: 900, color: 'var(--w-ink)', lineHeight: 1.05 }}>
+            <div className="w-num" style={{ fontSize: 28, fontWeight: 900, color: 'var(--w-ink)', lineHeight: 1.05 }}>
               {pendingRows.length}
             </div>
             <div style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--w-muted)', marginTop: 4 }}>
@@ -298,14 +230,14 @@ export default function TodayProgress({
             style={{
               background: attentionCount > 0 ? 'rgba(254, 226, 226, 0.9)' : 'rgba(255, 255, 255, 0.52)',
               borderRadius: 16,
-              padding: '13px 12px',
+              padding: '14px 12px',
               textAlign: 'center',
             }}
           >
             <div
               className="w-num"
               style={{
-                fontSize: 26,
+                fontSize: 28,
                 fontWeight: 900,
                 color: attentionCount > 0 ? '#b91c1c' : 'var(--w-muted)',
                 lineHeight: 1.05,
@@ -326,7 +258,7 @@ export default function TodayProgress({
           </div>
         </div>
 
-        {/* Stacked Progress Bar: Approved (green) + Needs review (blue) */}
+        {/* Single Clear Progress Bar */}
         <div
           style={{
             marginTop: 14,
@@ -334,33 +266,25 @@ export default function TodayProgress({
             borderRadius: 999,
             background: 'rgba(255, 255, 255, 0.65)',
             overflow: 'hidden',
-            display: 'flex',
           }}
-          aria-label={`${approvedRows.length} approved, ${completedRows.length} awaiting review of ${totalAssigned}`}
+          aria-label={`${completedRows.length} of ${totalAssigned} tasks completed`}
         >
           <div
             style={{
               height: '100%',
-              width: `${approvedPct}%`,
+              width: `${taskDonePct}%`,
+              borderRadius: 999,
               background: '#0f8a5f',
-              transition: 'width 0.35s cubic-bezier(0.22,1,0.36,1)',
-            }}
-          />
-          <div
-            style={{
-              height: '100%',
-              width: `${completedOnlyPct}%`,
-              background: '#3b82f6',
               transition: 'width 0.35s cubic-bezier(0.22,1,0.36,1)',
             }}
           />
         </div>
         <div className="w-num m-meta-line" style={{ marginTop: 6 }}>
-          {approvedRows.length} approved · {completedRows.length} submitted · {pendingRows.length} pending
+          {completedRows.length} of {totalAssigned} tasks finished today
         </div>
 
-        {/* Delayed Tasks, Redo Requests, Issues & Notices inside the report box */}
-        {(overdueRows.length > 0 || rejectedRows.length > 0 || manualIssues.length > 0) && (
+        {/* Delayed Tasks, Issues & Notices inside the report box */}
+        {(overdueRows.length > 0 || manualIssues.length > 0) && (
           <>
             <div className="m-report-divider" />
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -423,23 +347,6 @@ export default function TodayProgress({
                 >
                   <strong style={{ color: '#b91c1c' }}>Delayed:</strong> {r.sop.title} · {r.worker.full_name} (due{' '}
                   {formatDueTime(r.dueTime)})
-                </div>
-              ))}
-
-              {rejectedRows.map((r) => (
-                <div
-                  key={`rej-${r.id}`}
-                  style={{
-                    background: 'rgba(254, 242, 242, 0.9)',
-                    borderRadius: 12,
-                    padding: '9px 12px',
-                    fontSize: 13.5,
-                    fontWeight: 700,
-                    color: 'var(--w-ink)',
-                  }}
-                >
-                  <strong style={{ color: '#b91c1c' }}>Redo sent:</strong> {r.sop.title} · {r.worker.full_name}
-                  {r.review?.reason ? ` — ${r.review.reason}` : ''}
                 </div>
               ))}
 
@@ -542,14 +449,13 @@ export default function TodayProgress({
         )}
       </section>
 
-      {/* Pending / Completed / Approved Filter Buttons */}
+      {/* Pending / Completed Filter Buttons (same as Worker app) */}
       <div className="w-filter-row" role="tablist" aria-label="Task filter">
         <button
           type="button"
           role="tab"
           aria-selected={taskFilter === 'pending'}
           className={`w-filter-btn w-num ${taskFilter === 'pending' ? 'active' : ''}`}
-          style={{ fontSize: 13.5, padding: '10px 6px' }}
           onClick={() => setTaskFilter('pending')}
         >
           Pending ({pendingRows.length})
@@ -559,20 +465,9 @@ export default function TodayProgress({
           role="tab"
           aria-selected={taskFilter === 'completed'}
           className={`w-filter-btn w-num ${taskFilter === 'completed' ? 'active' : ''}`}
-          style={{ fontSize: 13.5, padding: '10px 6px' }}
           onClick={() => setTaskFilter('completed')}
         >
           Completed ({completedRows.length})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={taskFilter === 'approved'}
-          className={`w-filter-btn w-num ${taskFilter === 'approved' ? 'active' : ''}`}
-          style={{ fontSize: 13.5, padding: '10px 6px' }}
-          onClick={() => setTaskFilter('approved')}
-        >
-          Approved ({approvedRows.length})
         </button>
       </div>
 
@@ -587,31 +482,22 @@ export default function TodayProgress({
       ) : shownRows.length === 0 ? (
         <div className="w-card" style={{ textAlign: 'center', padding: '36px 20px' }}>
           <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 4 }}>
-            {taskFilter === 'pending'
-              ? 'Everything submitted'
-              : taskFilter === 'approved'
-              ? 'No approved tasks yet'
-              : 'Nothing awaiting review'}
+            {taskFilter === 'pending' ? 'Everything done today' : 'No completed tasks yet'}
           </div>
           <div style={{ fontSize: 15, color: 'var(--w-muted)', fontWeight: 600 }}>
             {taskFilter === 'pending'
-              ? 'All assigned checklists are completed.'
-              : taskFilter === 'approved'
-              ? 'Approve submitted tasks from Completed.'
-              : 'Submitted tasks waiting for review appear here.'}
+              ? 'All assigned checklists are finished.'
+              : 'Completed checklists will show up here.'}
           </div>
         </div>
       ) : (
         <div className="w-task-list">
           {shownRows.map((r) => {
-            const isApproved = r.status === 'approved';
-            const isSubmitted = r.status === 'done' || r.status === 'done-prior';
-            const isDone = isApproved || isSubmitted;
-            const isRejected = r.status === 'rejected';
+            const isDone = r.status === 'done' || r.status === 'done-prior';
             return (
               <div
                 key={r.id}
-                className={`w-task-card ${isDone ? 'is-done' : ''} ${r.overdue || isRejected ? 'is-overdue' : ''}`}
+                className={`w-task-card ${isDone ? 'is-done' : ''} ${r.overdue ? 'is-overdue' : ''}`}
                 role={r.completion ? 'button' : undefined}
                 tabIndex={r.completion ? 0 : undefined}
                 style={{ cursor: r.completion ? 'pointer' : 'default' }}
@@ -628,7 +514,7 @@ export default function TodayProgress({
                     style={{
                       fontSize: 17,
                       fontWeight: 800,
-                      color: isApproved ? 'var(--w-muted)' : 'var(--w-ink)',
+                      color: isDone ? 'var(--w-muted)' : 'var(--w-ink)',
                     }}
                   >
                     {r.sop.title}
@@ -637,24 +523,7 @@ export default function TodayProgress({
                     {r.department} · {r.worker.full_name} · {r.sop.type === 'onetime' ? 'One-time' : 'Daily'}
                   </div>
 
-                  {isRejected && (
-                    <div
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 5,
-                        marginTop: 5,
-                        fontSize: 13,
-                        fontWeight: 800,
-                        color: 'var(--w-red)',
-                      }}
-                    >
-                      <XCircle size={14} />
-                      <span>Redo sent{r.review?.reason ? `: ${r.review.reason}` : ''}</span>
-                    </div>
-                  )}
-
-                  {r.dueTime && !isDone && !isRejected && (
+                  {r.dueTime && !isDone && (
                     <div
                       className="w-num"
                       style={{
@@ -687,7 +556,7 @@ export default function TodayProgress({
                     </div>
                   )}
 
-                  {isApproved && (
+                  {isDone && (
                     <div
                       className="w-num"
                       style={{
@@ -700,29 +569,11 @@ export default function TodayProgress({
                         marginTop: 4,
                       }}
                     >
-                      <ShieldCheck size={15} strokeWidth={2.5} />
-                      <span>Approved</span>
-                    </div>
-                  )}
-
-                  {isSubmitted && (
-                    <div
-                      className="w-num"
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 5,
-                        fontSize: 13.5,
-                        fontWeight: 800,
-                        color: '#1d4ed8',
-                        marginTop: 4,
-                      }}
-                    >
                       <Check size={14} strokeWidth={3} />
                       <span>
                         {r.status === 'done-prior'
-                          ? 'Submitted earlier · review'
-                          : `${r.prog.total}/${r.prog.total} submitted · review`}
+                          ? 'Completed earlier'
+                          : `${r.prog.total}/${r.prog.total} completed today`}
                       </span>
                     </div>
                   )}
@@ -731,15 +582,15 @@ export default function TodayProgress({
                 {r.completion ? (
                   <button
                     type="button"
-                    className={`w-btn w-btn-sm ${isSubmitted ? 'w-btn-primary' : 'w-btn-subtle'}`}
+                    className="w-btn w-btn-sm w-btn-subtle"
                     onClick={(e) => {
                       e.stopPropagation();
                       openViewer(r, e);
                     }}
-                    aria-label={`${isSubmitted ? 'Review' : 'View'} ${r.sop.title}`}
+                    aria-label={`View ${r.sop.title} progress`}
                   >
                     <Eye size={15} />
-                    <span>{isSubmitted ? 'Review' : 'View'}</span>
+                    <span>View</span>
                   </button>
                 ) : (
                   <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--w-muted)', whiteSpace: 'nowrap' }}>
@@ -755,15 +606,9 @@ export default function TodayProgress({
       {viewing && (
         <CompletionViewer
           viewing={viewing}
-          restaurantId={restaurantId}
-          managerId={managerId}
           origin={viewOrigin}
           closing={viewClosing}
           onClose={closeViewer}
-          onReviewed={() => {
-            closeViewer();
-            if (onReviewed) onReviewed();
-          }}
           onOpenPhoto={(photoUrl) => setActivePhoto(photoUrl)}
         />
       )}
@@ -775,66 +620,9 @@ export default function TodayProgress({
   );
 }
 
-const REJECT_PRESETS = [
-  'Unclear photo',
-  'Needs more cleaning',
-  'Wrong area',
-  'Recount needed',
-];
-
-function CompletionViewer({
-  viewing,
-  restaurantId,
-  managerId,
-  origin,
-  closing,
-  onClose,
-  onReviewed,
-  onOpenPhoto,
-}) {
-  const { sop, worker, department, completion, review } = viewing;
+function CompletionViewer({ viewing, origin, closing, onClose, onOpenPhoto }) {
+  const { sop, worker, department, completion } = viewing;
   const stepCs = completion.step_completions || {};
-  const [showRejectBox, setShowRejectBox] = useState(false);
-  const [reason, setReason] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
-
-  const canReview = Boolean(completion.completed_at) && review?.status !== 'approved';
-
-  const handleApprove = async () => {
-    setBusy(true);
-    setErrorMsg('');
-    const { error } = await approveCompletion({ completion, managerId });
-    setBusy(false);
-    if (error) {
-      setErrorMsg(error.message || 'Could not approve task.');
-      return;
-    }
-    if (onReviewed) onReviewed();
-  };
-
-  const handleReject = async () => {
-    const clean = reason.trim();
-    if (!clean) {
-      setErrorMsg('Please pick a quick reason or write what needs fixing.');
-      return;
-    }
-    setBusy(true);
-    setErrorMsg('');
-    const { error } = await rejectCompletion({
-      completion,
-      sop,
-      managerId,
-      restaurantId,
-      reason: clean,
-    });
-    setBusy(false);
-    if (error) {
-      setErrorMsg(error.message || 'Could not send back for redo.');
-      return;
-    }
-    if (onReviewed) onReviewed();
-  };
 
   const vw = typeof window !== 'undefined' ? window.innerWidth : 400;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
@@ -868,35 +656,9 @@ function CompletionViewer({
           </button>
         </div>
 
-        {review?.status === 'approved' && (
-          <div
-            style={{
-              marginBottom: 12,
-              padding: '10px 14px',
-              borderRadius: 14,
-              background: '#ecfdf5',
-              color: '#065f46',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              fontSize: 14,
-              fontWeight: 900,
-            }}
-          >
-            <ShieldCheck size={17} />
-            <span>Approved</span>
-          </div>
-        )}
-
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {sop.steps.map((step, i) => {
             const s = stepCs[step.id];
-            const stepType = getStepType(step);
-            const cashTotal = stepType === 'cash' ? calcCashTotal(s?.cash_counts) : 0;
-            const invDiff = stepType === 'inventory' ? calcInventoryDiff(s?.opening_count, s?.closing_count) : null;
-            const tempEval = stepType === 'temperature' ? evaluateTemperature(s?.temp_c, step.minTemp, step.maxTemp) : null;
-            const expEval = stepType === 'expiry' ? evaluateExpiry(s?.expiry_date) : null;
-
             return (
               <div
                 key={step.id}
@@ -931,133 +693,8 @@ function CompletionViewer({
                     </span>
                     {step.text}
                   </div>
-
-                  {/* Cash Denomination Breakdown */}
-                  {stepType === 'cash' && s?.cash_counts && (
-                    <div
-                      style={{
-                        marginTop: 8,
-                        padding: '9px 11px',
-                        borderRadius: 12,
-                        background: '#ffffff',
-                        border: '1px solid #d1fae5',
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12.5, fontWeight: 800, color: 'var(--w-muted)' }}>
-                          <Banknote size={14} /> Drawer cash total
-                        </span>
-                        <span className="w-num" style={{ fontSize: 16, fontWeight: 900, color: '#065f46' }}>
-                          {formatCashAmount(cashTotal)}
-                        </span>
-                      </div>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                        {CASH_DENOMINATIONS.filter((d) => Number(s.cash_counts[d] || s.cash_counts[String(d)] || 0) > 0).map(
-                          (d) => (
-                            <span
-                              key={d}
-                              className="w-num"
-                              style={{
-                                fontSize: 12,
-                                fontWeight: 800,
-                                padding: '3px 8px',
-                                borderRadius: 8,
-                                background: '#f1f5f9',
-                                color: 'var(--w-ink)',
-                              }}
-                            >
-                              ₹{d} × {s.cash_counts[d] || s.cash_counts[String(d)]}
-                            </span>
-                          )
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Inventory Diff Breakdown */}
-                  {stepType === 'inventory' && (s?.opening_count !== undefined || s?.closing_count !== undefined) && (
-                    <div
-                      className="w-num"
-                      style={{
-                        marginTop: 8,
-                        padding: '8px 11px',
-                        borderRadius: 12,
-                        background: '#ffffff',
-                        border: '1px solid #e2e8f0',
-                        fontSize: 13.5,
-                        fontWeight: 800,
-                        display: 'flex',
-                        flexWrap: 'wrap',
-                        gap: 10,
-                        alignItems: 'center',
-                      }}
-                    >
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--w-muted)' }}>
-                        <Package size={14} />
-                        Open: {s.opening_count ?? '—'} → Close: {s.closing_count ?? '—'} {step.unit || ''}
-                      </span>
-                      {invDiff !== null && (
-                        <span style={{ color: invDiff < 0 ? '#b91c1c' : '#065f46' }}>
-                          Used: {invDiff} {step.unit || ''}
-                        </span>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Temperature Log Breakdown */}
-                  {stepType === 'temperature' && s?.temp_c !== undefined && s?.temp_c !== '' && (
-                    <div
-                      className="w-num"
-                      style={{
-                        marginTop: 8,
-                        padding: '8px 11px',
-                        borderRadius: 12,
-                        background: tempEval?.ok === false ? '#fef2f2' : '#ffffff',
-                        border: `1px solid ${tempEval?.ok === false ? '#fecaca' : '#e2e8f0'}`,
-                        fontSize: 13.5,
-                        fontWeight: 900,
-                        color: tempEval?.ok === false ? '#b91c1c' : '#065f46',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 6,
-                      }}
-                    >
-                      <Thermometer size={14} />
-                      <span>
-                        {s.temp_c}°C {tempEval?.label ? `· ${tempEval.label}` : ''}
-                      </span>
-                    </div>
-                  )}
-
-                  {/* Expiry Date Log Breakdown */}
-                  {stepType === 'expiry' && s?.expiry_date && (
-                    <div
-                      className="w-num"
-                      style={{
-                        marginTop: 8,
-                        padding: '8px 11px',
-                        borderRadius: 12,
-                        background: expEval?.status === 'expired' ? '#fef2f2' : expEval?.status === 'soon' ? '#fff7ed' : '#ffffff',
-                        border: `1px solid ${expEval?.status === 'expired' ? '#fecaca' : expEval?.status === 'soon' ? '#fed7aa' : '#e2e8f0'}`,
-                        fontSize: 13.5,
-                        fontWeight: 800,
-                        color: expEval?.status === 'expired' ? '#b91c1c' : expEval?.status === 'soon' ? '#b8540b' : '#065f46',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 6,
-                      }}
-                    >
-                      <Calendar size={14} />
-                      <span>
-                        {s.expiry_date}
-                        {expEval?.label ? ` · ${expEval.label}` : ''}
-                        {s.expiry_note ? ` (${s.expiry_note})` : ''}
-                      </span>
-                    </div>
-                  )}
-
                   {s?.ts && (
-                    <div className="w-num" style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--w-muted)', marginTop: 4 }}>
+                    <div className="w-num" style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--w-muted)', marginTop: 3 }}>
                       Completed {new Date(s.ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
                     </div>
                   )}
@@ -1083,108 +720,6 @@ function CompletionViewer({
             );
           })}
         </div>
-
-        {/* Easy Manager Approve / Reject Actions */}
-        {canReview && (
-          <div
-            style={{
-              marginTop: 18,
-              paddingTop: 14,
-              borderTop: '1px solid rgba(15, 28, 24, 0.08)',
-            }}
-          >
-            {showRejectBox ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div style={{ fontSize: 14, fontWeight: 900, color: '#991b1b' }}>
-                  Tell {worker.full_name} what to redo:
-                </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                  {REJECT_PRESETS.map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      className={`m-chip-btn ${reason === preset ? 'active' : ''}`}
-                      style={{
-                        borderColor: reason === preset ? '#dc2626' : '#e2e8f0',
-                        background: reason === preset ? '#fee2e2' : '#f8fafc',
-                        color: reason === preset ? '#991b1b' : 'var(--w-ink)',
-                        fontSize: 12.5,
-                        padding: '6px 10px',
-                      }}
-                      onClick={() => setReason(preset)}
-                    >
-                      {preset}
-                    </button>
-                  ))}
-                </div>
-                <input
-                  className="w-input"
-                  style={{ background: '#f8fafc' }}
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                  placeholder="Write a short reason..."
-                />
-                {errorMsg && (
-                  <div style={{ color: 'var(--w-red)', fontSize: 13, fontWeight: 700 }}>{errorMsg}</div>
-                )}
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <button
-                    type="button"
-                    className="w-btn w-btn-subtle w-btn-sm"
-                    style={{ flex: 1 }}
-                    disabled={busy}
-                    onClick={() => {
-                      setShowRejectBox(false);
-                      setErrorMsg('');
-                    }}
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    className="w-btn w-btn-danger w-btn-sm"
-                    style={{ flex: 2, background: '#dc2626', color: '#fff', borderColor: '#dc2626' }}
-                    disabled={busy}
-                    onClick={handleReject}
-                  >
-                    <XCircle size={16} />
-                    <span>{busy ? 'Sending...' : 'Send back to redo'}</span>
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <>
-                {errorMsg && (
-                  <div style={{ color: 'var(--w-red)', fontSize: 13, fontWeight: 700, marginBottom: 8 }}>
-                    {errorMsg}
-                  </div>
-                )}
-                <div style={{ display: 'flex', gap: 10 }}>
-                  <button
-                    type="button"
-                    className="w-btn w-btn-danger"
-                    style={{ flex: 1 }}
-                    disabled={busy}
-                    onClick={() => setShowRejectBox(true)}
-                  >
-                    <XCircle size={17} />
-                    <span>Reject</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="w-btn w-btn-green"
-                    style={{ flex: 1.4 }}
-                    disabled={busy}
-                    onClick={handleApprove}
-                  >
-                    <ShieldCheck size={17} />
-                    <span>{busy ? 'Approving...' : 'Approve'}</span>
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        )}
       </div>
     </div>
   );
