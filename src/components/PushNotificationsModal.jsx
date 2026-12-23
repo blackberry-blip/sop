@@ -158,9 +158,9 @@ export default function PushNotificationsModal({ open, onClose, userId, restaura
             {iosNeedsInstall && (
               <div
                 style={{
-                  background: '#eff6ff',
-                  border: '1px solid #bfdbfe',
-                  color: '#1d4ed8',
+                  background: 'rgba(20, 20, 20, 0.06)',
+                  border: '1px solid rgba(20, 20, 20, 0.14)',
+                  color: '#141414',
                   borderRadius: 12,
                   padding: '10px 12px',
                   fontSize: 13,
@@ -181,9 +181,9 @@ export default function PushNotificationsModal({ open, onClose, userId, restaura
             {!supported && !iosNeedsInstall && (
               <div
                 style={{
-                  background: '#eff6ff',
-                  border: '1px solid #bfdbfe',
-                  color: '#1d4ed8',
+                  background: 'rgba(20, 20, 20, 0.06)',
+                  border: '1px solid rgba(20, 20, 20, 0.14)',
+                  color: '#141414',
                   borderRadius: 12,
                   padding: '10px 12px',
                   fontSize: 13,
@@ -198,9 +198,9 @@ export default function PushNotificationsModal({ open, onClose, userId, restaura
             {supported && serverStatus.authError && (
               <div
                 style={{
-                  background: '#fef3c7',
-                  border: '1px solid #fcd34d',
-                  color: '#92400e',
+                  background: '#fef2f2',
+                  border: '1px solid #fecaca',
+                  color: '#b91c1c',
                   borderRadius: 12,
                   padding: '10px 12px',
                   fontSize: 12.5,
@@ -216,9 +216,9 @@ export default function PushNotificationsModal({ open, onClose, userId, restaura
             {supported && !serverStatus.authError && !serverStatus.configured && (
               <div
                 style={{
-                  background: '#eff6ff',
-                  border: '1px solid #bfdbfe',
-                  color: '#1d4ed8',
+                  background: 'rgba(20, 20, 20, 0.06)',
+                  border: '1px solid rgba(20, 20, 20, 0.14)',
+                  color: '#141414',
                   borderRadius: 12,
                   padding: '10px 12px',
                   fontSize: 12.5,
@@ -242,12 +242,12 @@ export default function PushNotificationsModal({ open, onClose, userId, restaura
                 gap: 12,
                 padding: '12px 14px',
                 borderRadius: 14,
-                background: subscribed ? 'rgba(16, 185, 129, 0.1)' : 'rgba(229, 227, 252, 0.45)',
+                background: subscribed ? 'rgba(20, 20, 20, 0.08)' : 'rgba(20, 20, 20, 0.04)',
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
                 {subscribed ? (
-                  <Bell size={20} color="#0f8a5f" />
+                  <Bell size={20} color="#141414" />
                 ) : (
                   <BellOff size={20} color="var(--w-muted)" />
                 )}
@@ -370,16 +370,16 @@ export default function PushNotificationsModal({ open, onClose, userId, restaura
                   borderRadius: 10,
                   background:
                     message.tone === 'ok'
-                      ? '#ecfdf5'
+                      ? '#141414'
                       : message.tone === 'warn'
-                      ? '#fef3c7'
-                      : '#eff6ff',
+                      ? '#fef2f2'
+                      : 'rgba(20, 20, 20, 0.06)',
                   color:
                     message.tone === 'ok'
-                      ? '#0f8a5f'
+                      ? '#ffffff'
                       : message.tone === 'warn'
-                      ? '#b45309'
-                      : '#1d4ed8',
+                      ? '#b91c1c'
+                      : '#141414',
                 }}
                 role="status"
               >
@@ -440,7 +440,7 @@ function ToggleRow({ label, desc, checked, onChange }) {
           width: 40,
           height: 24,
           borderRadius: 999,
-          background: checked ? 'var(--w-tab-accent, #4c43d6)' : 'rgba(15, 28, 24, 0.16)',
+          background: checked ? '#141414' : 'rgba(20, 20, 20, 0.16)',
           position: 'relative',
           flexShrink: 0,
           transition: 'background 160ms ease',

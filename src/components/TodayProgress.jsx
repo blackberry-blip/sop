@@ -375,17 +375,18 @@ export default function TodayProgress({
                 className={`m-report-tile-btn ${taskFilter === 'approved' ? 'is-selected-green' : ''}`}
                 onClick={() => jumpToFilter('approved')}
                 style={{
-                  background: 'rgba(209, 250, 229, 0.85)',
+                  background: '#141414',
+                  color: '#ffffff',
                   borderRadius: 16,
                   padding: '13px 12px',
                   textAlign: 'center',
                 }}
                 aria-label={`View ${approvedRows.length} approved tasks`}
               >
-                <div className="w-num" style={{ fontSize: 26, fontWeight: 900, color: '#0b5d40', lineHeight: 1.05 }}>
+                <div className="w-num" style={{ fontSize: 26, fontWeight: 900, color: '#ffffff', lineHeight: 1.05 }}>
                   {approvedRows.length}
                 </div>
-                <div style={{ fontSize: 12.5, fontWeight: 800, color: '#0b5d40', marginTop: 4 }}>
+                <div style={{ fontSize: 12.5, fontWeight: 800, color: 'rgba(255, 255, 255, 0.85)', marginTop: 4 }}>
                   Approved
                 </div>
               </button>
@@ -493,7 +494,7 @@ export default function TodayProgress({
                 style={{
                   height: '100%',
                   width: `${approvedPct}%`,
-                  background: '#0f8a5f',
+                  background: '#141414',
                   transition: 'width 0.35s cubic-bezier(0.22,1,0.36,1)',
                 }}
               />
@@ -501,7 +502,7 @@ export default function TodayProgress({
                 style={{
                   height: '100%',
                   width: `${completedOnlyPct}%`,
-                  background: '#4c43d6',
+                  background: '#73736e',
                   transition: 'width 0.35s cubic-bezier(0.22,1,0.36,1)',
                 }}
               />
@@ -685,7 +686,7 @@ export default function TodayProgress({
                           className="m-dept-bar-fill"
                           style={{
                             width: `${dept.pct}%`,
-                            background: dept.done === dept.total ? '#0f8a5f' : 'var(--w-tab-accent)',
+                            background: dept.done === dept.total ? '#141414' : '#52524e',
                           }}
                         />
                       </div>
@@ -993,8 +994,8 @@ function CompletionViewer({
               marginBottom: 12,
               padding: '10px 14px',
               borderRadius: 14,
-              background: '#ecfdf5',
-              color: '#065f46',
+              background: '#141414',
+              color: '#ffffff',
               display: 'flex',
               alignItems: 'center',
               gap: 8,
@@ -1050,7 +1051,7 @@ function CompletionViewer({
                   alignItems: 'flex-start',
                   padding: 12,
                   borderRadius: 16,
-                  background: s?.done ? '#ecfdf5' : '#f8fafc',
+                  background: s?.done ? 'rgba(20, 20, 20, 0.06)' : 'rgba(255, 255, 255, 0.72)',
                 }}
               >
                 <div
@@ -1058,7 +1059,7 @@ function CompletionViewer({
                     width: 28,
                     height: 28,
                     borderRadius: 9,
-                    background: s?.done ? '#0f8a5f' : '#e2e8f0',
+                    background: s?.done ? '#141414' : 'rgba(20, 20, 20, 0.14)',
                     color: '#ffffff',
                     display: 'flex',
                     alignItems: 'center',
@@ -1084,14 +1085,14 @@ function CompletionViewer({
                         padding: '9px 11px',
                         borderRadius: 12,
                         background: '#ffffff',
-                        border: '1px solid #d1fae5',
+                        border: '1px solid rgba(20, 20, 20, 0.14)',
                       }}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12.5, fontWeight: 800, color: 'var(--w-muted)' }}>
                           <Banknote size={14} /> Drawer cash total
                         </span>
-                        <span className="w-num" style={{ fontSize: 16, fontWeight: 900, color: '#065f46' }}>
+                        <span className="w-num" style={{ fontSize: 16, fontWeight: 900, color: '#141414' }}>
                           {formatCashAmount(cashTotal)}
                         </span>
                       </div>
@@ -1147,7 +1148,7 @@ function CompletionViewer({
                         Open: {s.opening_count ?? '—'} → Close: {s.closing_count ?? '—'} {step.unit || ''}
                       </span>
                       {invDiff !== null && (
-                        <span style={{ color: invDiff < 0 ? '#b91c1c' : '#065f46' }}>
+                        <span style={{ color: invDiff < 0 ? '#dc2626' : '#141414' }}>
                           Used: {invDiff} {step.unit || ''}
                         </span>
                       )}
@@ -1166,7 +1167,7 @@ function CompletionViewer({
                         border: `1px solid ${tempEval?.ok === false ? '#fecaca' : '#e2e8f0'}`,
                         fontSize: 13.5,
                         fontWeight: 900,
-                        color: tempEval?.ok === false ? '#b91c1c' : '#065f46',
+                        color: tempEval?.ok === false ? '#dc2626' : '#141414',
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: 6,
@@ -1187,11 +1188,11 @@ function CompletionViewer({
                         marginTop: 8,
                         padding: '8px 11px',
                         borderRadius: 12,
-                        background: expEval?.status === 'expired' ? '#fef2f2' : expEval?.status === 'soon' ? '#fff7ed' : '#ffffff',
-                        border: `1px solid ${expEval?.status === 'expired' ? '#fecaca' : expEval?.status === 'soon' ? '#fed7aa' : '#e2e8f0'}`,
+                        background: expEval?.status === 'expired' ? '#fef2f2' : '#ffffff',
+                        border: `1px solid ${expEval?.status === 'expired' ? '#fecaca' : 'rgba(20, 20, 20, 0.14)'}`,
                         fontSize: 13.5,
                         fontWeight: 800,
-                        color: expEval?.status === 'expired' ? '#b91c1c' : expEval?.status === 'soon' ? '#b8540b' : '#065f46',
+                        color: expEval?.status === 'expired' ? '#dc2626' : expEval?.status === 'soon' ? '#dc2626' : '#141414',
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: 6,
@@ -1214,10 +1215,10 @@ function CompletionViewer({
                         padding: '8px 11px',
                         borderRadius: 12,
                         background: s.answer === 'no' ? '#fef2f2' : '#ffffff',
-                        border: `1px solid ${s.answer === 'no' ? '#fecaca' : '#d1fae5'}`,
+                        border: `1px solid ${s.answer === 'no' ? '#fecaca' : 'rgba(20, 20, 20, 0.14)'}`,
                         fontSize: 13.5,
                         fontWeight: 800,
-                        color: s.answer === 'no' ? '#991b1b' : '#065f46',
+                        color: s.answer === 'no' ? '#dc2626' : '#141414',
                       }}
                     >
                       <div>{s.answer === 'yes' ? 'Yes' : 'No'}</div>
@@ -1268,7 +1269,7 @@ function CompletionViewer({
                           border: `1px solid ${outOfRange ? '#fecaca' : '#e2e8f0'}`,
                           fontSize: 13.5,
                           fontWeight: 900,
-                          color: outOfRange ? '#b91c1c' : '#065f46',
+                          color: outOfRange ? '#dc2626' : '#141414',
                           display: 'inline-flex',
                           alignItems: 'center',
                           gap: 6,
@@ -1303,8 +1304,8 @@ function CompletionViewer({
                             fontWeight: 800,
                             padding: '4px 9px',
                             borderRadius: 8,
-                            background: '#e5e3fc',
-                            color: '#4c43d6',
+                            background: 'rgba(20, 20, 20, 0.08)',
+                            color: '#141414',
                           }}
                         >
                           {opt}
@@ -1345,7 +1346,7 @@ function CompletionViewer({
                           border: '1px solid #e2e8f0',
                           fontSize: 13,
                           fontWeight: 800,
-                          color: '#4c43d6',
+                          color: '#141414',
                           textDecoration: 'none',
                         }}
                       >
@@ -1403,10 +1404,10 @@ function CompletionViewer({
                         padding: '7px 11px',
                         borderRadius: 10,
                         background: '#ffffff',
-                        border: '1px solid #d1fae5',
+                        border: '1px solid rgba(20, 20, 20, 0.14)',
                         fontSize: 13,
                         fontWeight: 800,
-                        color: '#065f46',
+                        color: '#141414',
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: 6,
@@ -1430,7 +1431,7 @@ function CompletionViewer({
                         border: '1px solid #e2e8f0',
                         fontSize: 13,
                         fontWeight: 800,
-                        color: s.approval_status === 'approved' ? '#065f46' : '#4c43d6',
+                        color: '#141414',
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: 6,
@@ -1484,7 +1485,7 @@ function CompletionViewer({
                         border: '1px solid #e2e8f0',
                         fontSize: 13.5,
                         fontWeight: 900,
-                        color: '#4c43d6',
+                        color: '#141414',
                       }}
                     >
                       <span className="w-num" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
@@ -1506,13 +1507,13 @@ function CompletionViewer({
                         padding: '8px 11px',
                         borderRadius: 12,
                         background: '#ffffff',
-                        border: '1px solid #d6d2fa',
+                        border: '1px solid rgba(20, 20, 20, 0.14)',
                         display: 'flex',
                         flexDirection: 'column',
                         gap: 4,
                       }}
                     >
-                      <div style={{ fontSize: 12, fontWeight: 800, color: '#4c43d6' }}>
+                      <div style={{ fontSize: 12, fontWeight: 800, color: '#141414' }}>
                         Repeat checks ({s.history.length})
                       </div>
                       {s.history.map((h, hIdx) => (

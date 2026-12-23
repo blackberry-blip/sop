@@ -143,7 +143,7 @@ export default function App() {
     );
   }
 
-  if (location.pathname === '/admin' || location.pathname.startsWith('/admin/')) {
+  if (location.pathname === '/hihi' || location.pathname.startsWith('/hihi/')) {
     return (
       <>
         {bannerNode}
@@ -187,10 +187,9 @@ export default function App() {
           </div>
           <h1 className="adm-auth-title">No profile linked yet</h1>
           <p className="adm-auth-desc">
-            You are signed in, but this login has no staff or organization profile row yet. If this is your supervisor login, open the admin console below.
+            You are signed in, but this login has no staff or organization profile row yet. Contact your administrator to finish setting up your account.
           </p>
           <div className="adm-denied-actions">
-            <Link to="/admin" className="adm-btn adm-btn-primary">Open /admin</Link>
             <button type="button" className="adm-btn adm-btn-secondary" onClick={signOut}>
               Sign out
             </button>

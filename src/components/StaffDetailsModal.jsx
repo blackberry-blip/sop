@@ -226,21 +226,21 @@ export default function StaffDetailsModal({
 
   const ratingColor =
     metrics.ratingTone === 'good'
-      ? '#0f8a5f'
+      ? '#141414'
       : metrics.ratingTone === 'warn'
-      ? '#b45309'
+      ? '#52524e'
       : metrics.ratingTone === 'bad'
       ? '#dc2626'
       : 'var(--w-muted)';
 
   const ratingBg =
     metrics.ratingTone === 'good'
-      ? '#ecfdf5'
+      ? 'rgba(20, 20, 20, 0.08)'
       : metrics.ratingTone === 'warn'
-      ? '#fef3c7'
+      ? 'rgba(20, 20, 20, 0.05)'
       : metrics.ratingTone === 'bad'
       ? '#fee2e2'
-      : 'rgba(229, 227, 252, 0.45)';
+      : 'rgba(20, 20, 20, 0.04)';
 
   const dept = getWorkerDepartment(worker);
 
@@ -321,7 +321,7 @@ export default function StaffDetailsModal({
                   <span className="w-num">
                     In {formatTime(todayLog.checked_in_at)} · Out {formatTime(todayLog.checked_out_at)}{durText}
                     {todayEarly?.isEarly ? (
-                      <span style={{ color: '#b45309', fontWeight: 800 }}>
+                      <span style={{ color: '#dc2626', fontWeight: 800 }}>
                         {` · Left ${todayEarly.earlyLabel} early`}
                       </span>
                     ) : null}
@@ -418,7 +418,7 @@ export default function StaffDetailsModal({
                 <span>{calendar.monthLeave} leave day{calendar.monthLeave === 1 ? '' : 's'}</span>
               )}
               {calendar.monthEarly > 0 && (
-                <span style={{ color: '#b45309', fontWeight: 800 }}>
+                <span style={{ color: '#dc2626', fontWeight: 800 }}>
                   {calendar.monthEarly} early check-out{calendar.monthEarly === 1 ? '' : 's'}
                 </span>
               )}
@@ -512,7 +512,7 @@ export default function StaffDetailsModal({
                       .filter(Boolean)
                       .join(' · ')}
                     {selectedEarly?.isEarly ? (
-                      <span style={{ color: '#b45309', fontWeight: 800 }}>
+                      <span style={{ color: '#dc2626', fontWeight: 800 }}>
                         {` · Left ${selectedEarly.earlyLabel} early`}
                       </span>
                     ) : null}

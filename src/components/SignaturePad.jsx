@@ -42,7 +42,7 @@ export default function SignaturePad({ value = '', onChange, disabled = false })
     ctx.lineWidth = 3;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.strokeStyle = '#1b1a33';
+    ctx.strokeStyle = '#141414';
     ctx.lineTo(pt.x, pt.y);
     ctx.stroke();
     setHasInk(true);
@@ -121,7 +121,7 @@ export default function SignaturePad({ value = '', onChange, disabled = false })
               pointerEvents: 'none',
               fontSize: 13,
               fontWeight: 700,
-              color: 'rgba(76, 67, 214, 0.42)',
+              color: 'rgba(20, 20, 20, 0.35)',
             }}
           >
             Sign here

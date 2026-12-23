@@ -624,9 +624,9 @@ export default function WorkerSopRunner({
               marginBottom: 14,
               padding: '11px 14px',
               borderRadius: 16,
-              background: '#ecfdf5',
-              border: '1.5px solid #a7f3d0',
-              color: '#065f46',
+              background: '#141414',
+              border: '1.5px solid #141414',
+              color: '#ffffff',
               display: 'flex',
               gap: 8,
               alignItems: 'center',
@@ -762,7 +762,7 @@ export default function WorkerSopRunner({
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12.5, fontWeight: 800, color: 'var(--w-muted)' }}>
                           <Banknote size={14} /> Count drawer bills & coins
                         </span>
-                        <span className="w-num" style={{ fontSize: 16, fontWeight: 900, color: '#0b5d40' }}>
+                        <span className="w-num" style={{ fontSize: 16, fontWeight: 900, color: '#141414' }}>
                           {formatCashAmount(cashTotal)}
                         </span>
                       </div>
@@ -802,7 +802,7 @@ export default function WorkerSopRunner({
                           <Package size={14} /> Stock count {step.unit ? `(${step.unit})` : ''}
                         </span>
                         {invDiff !== null && (
-                          <span className="w-num" style={{ fontSize: 13.5, fontWeight: 900, color: invDiff < 0 ? '#b91c1c' : '#0b5d40' }}>
+                          <span className="w-num" style={{ fontSize: 13.5, fontWeight: 900, color: invDiff < 0 ? '#dc2626' : '#141414' }}>
                             Used: {invDiff}{step.unit ? ` ${step.unit}` : ''}
                           </span>
                         )}
@@ -853,7 +853,7 @@ export default function WorkerSopRunner({
                           )}
                         </span>
                         {tempEval?.label && (
-                          <span style={{ fontSize: 12.5, fontWeight: 900, color: tempEval.ok ? '#0b5d40' : '#b91c1c' }}>
+                          <span style={{ fontSize: 12.5, fontWeight: 900, color: tempEval.ok ? '#141414' : '#dc2626' }}>
                             {tempEval.label}
                           </span>
                         )}
@@ -884,7 +884,7 @@ export default function WorkerSopRunner({
                             style={{
                               fontSize: 12.5,
                               fontWeight: 900,
-                              color: expEval.status === 'expired' ? '#b91c1c' : expEval.status === 'soon' ? '#b8540b' : '#0b5d40',
+                              color: expEval.status === 'expired' ? '#dc2626' : expEval.status === 'soon' ? '#dc2626' : '#141414',
                             }}
                           >
                             {expEval.label}
@@ -917,8 +917,8 @@ export default function WorkerSopRunner({
                     <div style={{ marginTop: 10, padding: 12, borderRadius: 14, background: 'rgba(255,255,255,0.72)', border: '1px solid #e2e8f0' }}>
                       <div className="m-grid-2">
                         {[
-                          { val: 'yes', label: 'Yes', activeBg: '#ecfdf5', activeBorder: '#0f8a5f', activeColor: '#065f46' },
-                          { val: 'no', label: 'No', activeBg: '#fef2f2', activeBorder: '#dc2626', activeColor: '#991b1b' },
+                          { val: 'yes', label: 'Yes', activeBg: '#141414', activeBorder: '#141414', activeColor: '#ffffff' },
+                          { val: 'no', label: 'No', activeBg: '#fef2f2', activeBorder: '#dc2626', activeColor: '#dc2626' },
                         ].map((opt) => {
                           const selected = cs.answer === opt.val;
                           return (
@@ -1046,9 +1046,9 @@ export default function WorkerSopRunner({
                                   style={{
                                     minHeight: 38,
                                     padding: '0 12px',
-                                    background: active ? '#e5e3fc' : '#fff',
-                                    borderColor: active ? '#4c43d6' : '#e2e8f0',
-                                    color: active ? '#4c43d6' : 'var(--w-ink)',
+                                    background: active ? '#141414' : 'rgba(255, 255, 255, 0.86)',
+                                    borderColor: active ? '#141414' : 'rgba(20, 20, 20, 0.14)',
+                                    color: active ? '#ffffff' : 'var(--w-ink)',
                                   }}
                                   onClick={() => toggleChoice(step, opt)}
                                 >
@@ -1132,7 +1132,7 @@ export default function WorkerSopRunner({
                               gap: 6,
                               fontSize: 13.5,
                               fontWeight: 800,
-                              color: '#4c43d6',
+                              color: '#141414',
                               textDecoration: 'none',
                               minWidth: 0,
                             }}
@@ -1223,7 +1223,7 @@ export default function WorkerSopRunner({
                           gap: 6,
                           fontSize: 13,
                           fontWeight: 800,
-                          color: cs.approval_status === 'approved' ? '#065f46' : cs.approval_requested ? '#4c43d6' : 'var(--w-muted)',
+                          color: cs.approval_status === 'approved' ? '#141414' : cs.approval_requested ? '#141414' : 'var(--w-muted)',
                         }}
                       >
                         <ShieldCheck size={16} />
@@ -1286,7 +1286,7 @@ export default function WorkerSopRunner({
                             <Star size={14} /> Rating (1–{scale})
                           </span>
                           {currentRating > 0 && (
-                            <span className="w-num" style={{ fontSize: 13.5, fontWeight: 900, color: '#4c43d6' }}>
+                            <span className="w-num" style={{ fontSize: 13.5, fontWeight: 900, color: '#141414' }}>
                               {currentRating}/{scale}
                             </span>
                           )}
@@ -1304,9 +1304,9 @@ export default function WorkerSopRunner({
                                   minWidth: 36,
                                   minHeight: 36,
                                   padding: '0 8px',
-                                  background: active ? '#e5e3fc' : '#fff',
-                                  borderColor: active ? '#4c43d6' : '#e2e8f0',
-                                  color: active ? '#4c43d6' : 'var(--w-ink)',
+                                  background: active ? '#141414' : 'rgba(255, 255, 255, 0.86)',
+                                  borderColor: active ? '#141414' : 'rgba(20, 20, 20, 0.14)',
+                                  color: active ? '#ffffff' : 'var(--w-ink)',
                                 }}
                                 onClick={() => updateStructured(step, { rating_value: n })}
                               >
@@ -1395,11 +1395,11 @@ export default function WorkerSopRunner({
                         marginTop: 8,
                         padding: '8px 11px',
                         borderRadius: 12,
-                        background: repeatState.isDueNow && repeatState.lastTs ? '#fef3c7' : 'rgba(229, 227, 252, 0.45)',
-                        border: `1px solid ${repeatState.isDueNow && repeatState.lastTs ? '#fde68a' : '#d6d2fa'}`,
+                        background: repeatState.isDueNow && repeatState.lastTs ? '#fef2f2' : 'rgba(20, 20, 20, 0.06)',
+                        border: `1px solid ${repeatState.isDueNow && repeatState.lastTs ? '#fecaca' : 'rgba(20, 20, 20, 0.14)'}`,
                         fontSize: 12.5,
                         fontWeight: 700,
-                        color: repeatState.isDueNow && repeatState.lastTs ? '#92400e' : '#4c43d6',
+                        color: repeatState.isDueNow && repeatState.lastTs ? '#dc2626' : '#141414',
                         display: 'flex',
                         flexDirection: 'column',
                         gap: 6,

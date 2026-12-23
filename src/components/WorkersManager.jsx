@@ -428,7 +428,7 @@ export default function WorkersManager({
                           ? ` · Out ${new Date(todayLog.checked_out_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
                           : ''}
                         {earlyOut?.isEarly ? (
-                          <span style={{ color: '#b45309', fontWeight: 800 }}>
+                          <span style={{ color: '#dc2626', fontWeight: 800 }}>
                             {` · Early ${earlyOut.earlyLabel}`}
                           </span>
                         ) : null}

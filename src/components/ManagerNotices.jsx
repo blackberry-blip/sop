@@ -301,11 +301,11 @@ export function HolidaysSection({ holidays = [], restaurantId, managerId, onHoli
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <form className="w-card" onSubmit={handleAddHoliday}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-          <Calendar size={19} color="#1d4ed8" />
+          <Calendar size={19} color="#141414" />
           <h2 style={{ fontSize: 19, fontWeight: 900, margin: 0 }}>Post a holiday</h2>
         </div>
         <div className="m-meta-line" style={{ marginBottom: 14 }}>
-          Appears as a blue calendar card below all tasks on every worker’s screen.
+          Appears as a calendar card below all tasks on every worker’s screen.
         </div>
 
         <div className="m-grid-2">

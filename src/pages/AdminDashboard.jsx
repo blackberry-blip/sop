@@ -5,6 +5,7 @@ import {
   CalendarClock,
   Check,
   Clock,
+  Globe,
   IndianRupee,
   LayoutDashboard,
   LogOut,
@@ -17,6 +18,11 @@ import {
 import { useAuth } from '../lib/auth.jsx';
 import { isMockSupabase } from '../lib/supabase.js';
 import { applyThemeColor } from '../lib/themeColor.js';
+import {
+  DEFAULT_SITE_SETTINGS,
+  loadSiteSettings,
+  saveSiteSettings,
+} from '../lib/siteSettings.js';
 import {
   MODULAR_ADDONS_INR,
   SAAS_PLANS,
@@ -39,6 +45,7 @@ const NAV_ITEMS = [
   { id: 'pending', label: 'Pending approvals', icon: Clock },
   { id: 'expiring', label: 'Expiring soon', icon: CalendarClock },
   { id: 'pricing', label: 'Pricing guide', icon: IndianRupee },
+  { id: 'site', label: 'Site & contact', icon: Globe },
 ];
 
 const STATUS_FILTERS = [
@@ -133,7 +140,7 @@ function AdminSignInCard({ onSignedIn }) {
           )}
 
           <button type="submit" className="adm-btn adm-btn-primary adm-btn-full" disabled={busy}>
-            {busy ? 'Signing in...' : 'Sign in to /admin'}
+            {busy ? 'Signing in...' : 'Sign in'}
           </button>
         </form>
 
@@ -816,6 +823,183 @@ function PricingGuideView() {
   );
 }
 
+function SiteSettingsView({ onSaved }) {
+  const [form, setForm] = useState(DEFAULT_SITE_SETTINGS);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    loadSiteSettings().then((settings) => {
+      if (!active) return;
+      setForm(settings);
+      setLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const update = (key, value) => {
+    setForm((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const handleSave = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    setError('');
+    const { data, error: saveErr, localOnly } = await saveSiteSettings(form);
+    setSaving(false);
+    if (saveErr) {
+      setError(saveErr.message || 'Could not save site contact settings.');
+      return;
+    }
+    setForm(data);
+    onSaved(
+      localOnly
+        ? 'Footer contact details saved (preview/local mode)'
+        : 'Footer contact details updated live'
+    );
+  };
+
+  if (loading) {
+    return <div className="adm-loading-text">Loading website settings...</div>;
+  }
+
+  return (
+    <div>
+      <div className="adm-section-head">
+        <h1 className="adm-page-title">Site &amp; contact details</h1>
+        <p className="adm-page-sub">
+          Update the address, email, phone, and WhatsApp details shown in the public website footer.
+        </p>
+      </div>
+
+      <form className="adm-pricing-bottom" onSubmit={handleSave}>
+        <div className="adm-card">
+          <div className="adm-card-title">Footer contact information</div>
+          <p className="adm-card-sub">
+            Changes appear immediately on the marketing website footer.
+          </p>
+
+          <div className="adm-field">
+            <label className="adm-label" htmlFor="site-brand-name">Brand name</label>
+            <input
+              id="site-brand-name"
+              className="adm-input"
+              value={form.brandName}
+              onChange={(e) => update('brandName', e.target.value)}
+              placeholder="Churmuri Task"
+              maxLength={80}
+            />
+          </div>
+
+          <div className="adm-field">
+            <label className="adm-label" htmlFor="site-tagline">Short tagline</label>
+            <textarea
+              id="site-tagline"
+              className="adm-input"
+              rows={2}
+              value={form.tagline}
+              onChange={(e) => update('tagline', e.target.value)}
+              placeholder="Daily checklists, photo proof, and attendance for multi-branch teams."
+              maxLength={220}
+            />
+          </div>
+
+          <div className="adm-field">
+            <label className="adm-label" htmlFor="site-address">Office address</label>
+            <textarea
+              id="site-address"
+              className="adm-input"
+              rows={2}
+              value={form.address}
+              onChange={(e) => update('address', e.target.value)}
+              placeholder="Street, Area, City, State, PIN Code"
+              maxLength={280}
+            />
+          </div>
+
+          <div className="adm-row-2">
+            <div className="adm-field">
+              <label className="adm-label" htmlFor="site-email">Support email</label>
+              <input
+                id="site-email"
+                type="email"
+                className="adm-input"
+                value={form.email}
+                onChange={(e) => update('email', e.target.value)}
+                placeholder="support@churmuritask.app"
+              />
+            </div>
+            <div className="adm-field">
+              <label className="adm-label" htmlFor="site-phone">Contact phone</label>
+              <input
+                id="site-phone"
+                className="adm-input adm-num"
+                value={form.phone}
+                onChange={(e) => update('phone', e.target.value)}
+                placeholder="+91 98765 43210"
+              />
+            </div>
+          </div>
+
+          <div className="adm-row-2">
+            <div className="adm-field">
+              <label className="adm-label" htmlFor="site-whatsapp">WhatsApp number (digits with country code)</label>
+              <input
+                id="site-whatsapp"
+                className="adm-input adm-num"
+                value={form.whatsapp}
+                onChange={(e) => update('whatsapp', e.target.value.replace(/\D/g, ''))}
+                placeholder="919876543210"
+              />
+            </div>
+            <div className="adm-field">
+              <label className="adm-label" htmlFor="site-hours">Support hours</label>
+              <input
+                id="site-hours"
+                className="adm-input"
+                value={form.hours}
+                onChange={(e) => update('hours', e.target.value)}
+                placeholder="Mon – Sat · 9:00 AM – 7:00 PM IST"
+              />
+            </div>
+          </div>
+
+          {error && <div className="adm-error" role="alert">{error}</div>}
+
+          <div className="adm-site-actions">
+            <button type="submit" className="adm-btn adm-btn-primary" disabled={saving}>
+              <Check size={15} />
+              <span>{saving ? 'Saving...' : 'Save footer details'}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="adm-card">
+          <div className="adm-card-title">Live footer preview</div>
+          <p className="adm-card-sub">
+            How visitors see your contact block at the bottom of the website.
+          </p>
+          <div className="adm-footer-preview">
+            <div className="adm-footer-preview-brand">{form.brandName || 'Churmuri Task'}</div>
+            <p className="adm-footer-preview-tag">{form.tagline}</p>
+            <div className="adm-footer-preview-list">
+              {form.address && <div><strong>Address:</strong> {form.address}</div>}
+              {form.email && <div><strong>Email:</strong> {form.email}</div>}
+              {form.phone && <div><strong>Phone:</strong> {form.phone}</div>}
+              {form.whatsapp && <div><strong>WhatsApp:</strong> +{form.whatsapp}</div>}
+              {form.hours && <div><strong>Hours:</strong> {form.hours}</div>}
+            </div>
+          </div>
+        </div>
+      </form>
+    </div>
+  );
+}
+
 export default function AdminDashboard() {
   const { session, loading: authLoading, signOut } = useAuth();
 
@@ -1086,6 +1270,8 @@ export default function AdminDashboard() {
 
           {activeSection === 'pricing' ? (
             <PricingGuideView />
+          ) : activeSection === 'site' ? (
+            <SiteSettingsView onSaved={(msg) => flash(msg)} />
           ) : (
             <>
               <div className="adm-section-head">

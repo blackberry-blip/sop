@@ -2,18 +2,26 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
-  Camera,
   Check,
+  ChevronDown,
   Clock,
-  IndianRupee,
-  ListChecks,
+  Mail,
+  MapPin,
   Menu,
-  QrCode,
-  RotateCcw,
+  MessageCircle,
+  Phone,
   X,
 } from 'lucide-react';
+import LiveDemoPhones from '../components/LiveDemoPhones.jsx';
+import OnboardingModal from '../components/OnboardingModal.jsx';
 import { INDUSTRY_BLUEPRINTS } from '../lib/onboarding.js';
 import { SAAS_PLANS, formatInr } from '../lib/admin.js';
+import {
+  DEFAULT_SITE_SETTINGS,
+  SITE_SETTINGS_UPDATED_EVENT,
+  formatWhatsAppLink,
+  loadSiteSettings,
+} from '../lib/siteSettings.js';
 import { applyThemeColor } from '../lib/themeColor.js';
 
 const SIX_POINTS = [
@@ -25,55 +33,46 @@ const SIX_POINTS = [
   { title: 'Multi-outlet', line: 'One owner login, every branch.' },
 ];
 
-const CASH_NOTES = [
-  { value: 500, label: '₹500' },
-  { value: 200, label: '₹200' },
-  { value: 100, label: '₹100' },
-  { value: 50, label: '₹50' },
-  { value: 1, label: 'Coins' },
+const FAQ_ITEMS = [
+  {
+    q: 'How does approval and setup work after I submit a request?',
+    a: 'Just fill in your organization name, type, location, and owner details in the quick popup. Our supervisor admin verifies your request, configures your workspace, and sends your confirmation directly on WhatsApp.',
+  },
+  {
+    q: 'Do my staff need email addresses to log in?',
+    a: 'No. Every manager and worker logs in using only their phone number and password — no email verification links or OTP delays.',
+  },
+  {
+    q: 'Can managers see photo proof and approve or request redo?',
+    a: 'Yes. Workers upload real camera proof for required steps, and managers get an instant notification to review, approve, or send a task back with a clear redo reason.',
+  },
+  {
+    q: 'Does it work for multiple branches or outlets?',
+    a: 'Yes. Owners can manage unlimited outlets under one login, filter daily progress by branch, and verify attendance with rotating QR codes and GPS radius checks.',
+  },
+  {
+    q: 'Will staff get reminders even when the app is closed?',
+    a: 'Yes. Churmuri Task works as an installable web app on Android, iPhone, and desktop with task reminders, overdue alerts, approval updates, and notice broadcasts.',
+  },
+  {
+    q: 'Can we start with one branch and add more later?',
+    a: 'Absolutely. You can launch at a single outlet during your 14-day trial and expand to additional branches, departments, and managers anytime.',
+  },
 ];
-
-const REDO_CHIPS = ['Retake photo', 'Recount cash', 'Re-wipe'];
-
-function nowTime() {
-  return new Date().toLocaleTimeString('en-IN', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: true,
-  });
-}
-
-const INITIAL_CHECKS = {
-  lights: true,
-  tables: true,
-  photo: false,
-};
-
-const INITIAL_CASH = {
-  500: '10',
-  200: '8',
-  100: '12',
-  50: '6',
-  1: '45',
-};
 
 export default function LandingPage() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // Dual-phone live synced state
-  const [mobilePhoneFocus, setMobilePhoneFocus] = useState('worker');
-  const [workerTab, setWorkerTab] = useState('tasks');
-  const [checks, setChecks] = useState(INITIAL_CHECKS);
-  const [tempVal, setTempVal] = useState('3.5');
-  const [cash, setCash] = useState(INITIAL_CASH);
-  const [checkedIn, setCheckedIn] = useState(true);
-  const [shiftStatus, setShiftStatus] = useState('in_progress'); // in_progress | submitted | approved | redo
-  const [redoNote, setRedoNote] = useState('Retake photo');
-  const [ownerToast, setOwnerToast] = useState('Raju checked in · 09:04 am');
-  const [feed, setFeed] = useState([
-    { id: 1, text: 'Raju checked in', time: '09:04 am' },
-    { id: 2, text: 'Sanitize tables done', time: '09:08 am' },
-  ]);
+  // Onboarding popup state
+  const [requestOpen, setRequestOpen] = useState(false);
+  const [requestIndustry, setRequestIndustry] = useState('restaurant');
+  const [requestPlan, setRequestPlan] = useState('growth');
+
+  // Public contact info managed from Super Admin panel
+  const [site, setSite] = useState(DEFAULT_SITE_SETTINGS);
+
+  // FAQ accordion state
+  const [openFaq, setOpenFaq] = useState(0);
 
   // Industries & pricing
   const [selectedIndustry, setSelectedIndustry] = useState('restaurant');
@@ -84,99 +83,29 @@ export default function LandingPage() {
   useEffect(() => {
     applyThemeColor('#fbfbfa');
     document.documentElement.classList.add('mkt-html-active');
+
+    let active = true;
+    loadSiteSettings().then((settings) => {
+      if (active) setSite(settings);
+    });
+
+    const onUpdated = (e) => {
+      if (e?.detail) setSite(e.detail);
+    };
+    window.addEventListener(SITE_SETTINGS_UPDATED_EVENT, onUpdated);
+
     return () => {
+      active = false;
+      window.removeEventListener(SITE_SETTINGS_UPDATED_EVENT, onUpdated);
       document.documentElement.classList.remove('mkt-html-active');
     };
   }, []);
 
-  const pushEvent = (text) => {
-    const time = nowTime();
-    setOwnerToast(`${text} · ${time}`);
-    setFeed((prev) => [{ id: Date.now() + Math.random(), text, time }, ...prev].slice(0, 3));
-  };
-
-  const doneCount = useMemo(() => {
-    let n = Object.values(checks).filter(Boolean).length;
-    if (tempVal.trim() !== '') n += 1;
-    return n;
-  }, [checks, tempVal]);
-
-  const cashTotal = useMemo(
-    () =>
-      CASH_NOTES.reduce((sum, d) => {
-        const qty = Number(cash[d.value]);
-        return sum + (Number.isFinite(qty) && qty > 0 ? qty * d.value : 0);
-      }, 0),
-    [cash]
-  );
-
-  const toggleCheck = (key, label) => {
-    setChecks((prev) => {
-      const nextVal = !prev[key];
-      if (shiftStatus === 'redo' || shiftStatus === 'approved') {
-        setShiftStatus('in_progress');
-      }
-      pushEvent(nextVal ? `${label} done` : `${label} unchecked`);
-      return { ...prev, [key]: nextVal };
-    });
-  };
-
-  const handleTempChange = (raw) => {
-    setTempVal(raw);
-    if (raw.trim() !== '') {
-      pushEvent(`Chiller temp ${raw}°C`);
-    }
-  };
-
-  const handleCashChange = (denom, raw) => {
-    const cleaned = raw.replace(/[^0-9]/g, '');
-    setCash((prev) => {
-      const next = { ...prev, [denom]: cleaned };
-      const total = CASH_NOTES.reduce((s, d) => {
-        const q = Number(next[d.value]);
-        return s + (Number.isFinite(q) && q > 0 ? q * d.value : 0);
-      }, 0);
-      setOwnerToast(`Cash drawer · ${formatInr(total)}`);
-      return next;
-    });
-  };
-
-  const toggleAttendance = () => {
-    setCheckedIn((prev) => {
-      const next = !prev;
-      pushEvent(next ? 'Raju checked in' : 'Raju checked out');
-      return next;
-    });
-  };
-
-  const handleSubmitShift = () => {
-    setShiftStatus('submitted');
-    pushEvent('Ready for review');
-  };
-
-  const handleOwnerApprove = () => {
-    setShiftStatus('approved');
-    pushEvent('Owner approved shift');
-  };
-
-  const handleOwnerRedo = () => {
-    setShiftStatus('redo');
-    pushEvent(`Redo sent: ${redoNote}`);
-  };
-
-  const resetDemo = () => {
-    setChecks(INITIAL_CHECKS);
-    setTempVal('3.5');
-    setCash(INITIAL_CASH);
-    setCheckedIn(true);
-    setShiftStatus('in_progress');
-    setRedoNote('Retake photo');
-    setWorkerTab('tasks');
-    setOwnerToast('Raju checked in · 09:04 am');
-    setFeed([
-      { id: 1, text: 'Raju checked in', time: '09:04 am' },
-      { id: 2, text: 'Sanitize tables done', time: '09:08 am' },
-    ]);
+  const openRequestModal = (industry = selectedIndustry, plan = 'growth') => {
+    setRequestIndustry(industry);
+    setRequestPlan(plan);
+    setMobileMenuOpen(false);
+    setRequestOpen(true);
   };
 
   const currentBlueprint = useMemo(
@@ -194,33 +123,35 @@ export default function LandingPage() {
   const calcSubtotal = calcUnit * calcOutlets;
   const calcTotal = calcSubtotal + Math.round(calcSubtotal * 0.18);
 
-  const statusLabel =
-    shiftStatus === 'approved'
-      ? 'Approved'
-      : shiftStatus === 'redo'
-      ? 'Redo requested'
-      : shiftStatus === 'submitted'
-      ? 'Ready for review'
-      : 'In progress';
+  const brandName = site.brandName || 'Churmuri Task';
+  const waHref = formatWhatsAppLink(
+    site.whatsapp,
+    `Hi ${brandName}, I would like to know more about setting up my team.`
+  );
 
   return (
     <div className="mkt-page">
       {/* Minimal 3-zone header */}
       <header className="mkt-header">
         <div className="mkt-header-inner">
-          <Link to="/" className="mkt-brand">Churmuri Task</Link>
+          <Link to="/" className="mkt-brand">{brandName}</Link>
 
           <nav className="mkt-nav" aria-label="Main navigation">
-            <a href="#demo" className="mkt-nav-link">Demo</a>
+            <a href="#demo" className="mkt-nav-link">Live demo</a>
             <a href="#features" className="mkt-nav-link">Features</a>
             <a href="#pricing" className="mkt-nav-link">Pricing</a>
+            <a href="#faq" className="mkt-nav-link">FAQ</a>
           </nav>
 
           <div className="mkt-header-actions">
             <Link to="/login" className="mkt-nav-link mkt-desktop-only">Sign in</Link>
-            <Link to="/onboarding" className="mkt-btn mkt-btn-primary mkt-btn-header">
-              Start free trial
-            </Link>
+            <button
+              type="button"
+              className="mkt-btn mkt-btn-primary mkt-btn-header"
+              onClick={() => openRequestModal(selectedIndustry, 'growth')}
+            >
+              Request access
+            </button>
             <button
               type="button"
               className="mkt-menu-btn"
@@ -235,339 +166,66 @@ export default function LandingPage() {
 
         {mobileMenuOpen && (
           <div className="mkt-mobile-menu">
-            <a href="#demo" onClick={() => setMobileMenuOpen(false)}>Demo</a>
+            <a href="#demo" onClick={() => setMobileMenuOpen(false)}>Live demo</a>
             <a href="#features" onClick={() => setMobileMenuOpen(false)}>Features</a>
             <a href="#pricing" onClick={() => setMobileMenuOpen(false)}>Pricing</a>
+            <a href="#faq" onClick={() => setMobileMenuOpen(false)}>FAQ</a>
             <Link to="/login" onClick={() => setMobileMenuOpen(false)}>Sign in</Link>
-            <Link to="/onboarding" className="mkt-btn mkt-btn-primary" onClick={() => setMobileMenuOpen(false)}>
-              Start free trial
-            </Link>
+            <button
+              type="button"
+              className="mkt-btn mkt-btn-primary"
+              onClick={() => openRequestModal(selectedIndustry, 'growth')}
+            >
+              Request access
+            </button>
           </div>
         )}
       </header>
 
       <main>
-        {/* Hero + Live Dual-Phone Stage */}
-        <section id="demo" className="mkt-hero-min">
-          <div className="mkt-container">
-            <div className="mkt-hero-center">
-              <h1 className="mkt-hero-title-min">Daily tasks. Zero chasing.</h1>
-              <p className="mkt-hero-sub-min">Worker taps. Owner sees.</p>
-              <div className="mkt-hero-cta-min">
-                <Link to="/onboarding" className="mkt-btn mkt-btn-primary mkt-btn-lg">
-                  <span>Start 14-day trial</span>
-                  <ArrowRight size={15} />
-                </Link>
-                <Link to="/login" className="mkt-text-link">Sign in</Link>
-              </div>
-            </div>
-
-            {/* Mobile toggle between Worker & Owner phones */}
-            <div className="ph-mobile-switch" role="tablist" aria-label="Choose phone view">
+        {/* 1st Page: Pure Centered 2x Hero Phrase */}
+        <section className="mkt-hero-2x">
+          <div className="mkt-container mkt-hero-2x-inner">
+            <h1 className="mkt-hero-title-2x">
+              Daily tasks.
+              <br />
+              Zero chasing.
+            </h1>
+            <p className="mkt-hero-sub-2x">
+              Worker taps. Manager reviews. Every branch stays on track.
+            </p>
+            <div className="mkt-hero-cta-min">
               <button
                 type="button"
-                role="tab"
-                aria-selected={mobilePhoneFocus === 'worker'}
-                className={`ph-switch-btn ${mobilePhoneFocus === 'worker' ? 'is-active' : ''}`}
-                onClick={() => setMobilePhoneFocus('worker')}
+                className="mkt-btn mkt-btn-primary mkt-btn-lg"
+                onClick={() => openRequestModal(selectedIndustry, 'growth')}
               >
-                Worker phone
+                <span>Request access</span>
+                <ArrowRight size={16} />
               </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mobilePhoneFocus === 'owner'}
-                className={`ph-switch-btn ${mobilePhoneFocus === 'owner' ? 'is-active' : ''}`}
-                onClick={() => setMobilePhoneFocus('owner')}
-              >
-                Owner phone
-              </button>
-            </div>
-
-            {/* Dual Synced Phones */}
-            <div className="ph-stage">
-              {/* WORKER PHONE */}
-              <div className={`ph-col ${mobilePhoneFocus === 'owner' ? 'is-mobile-hidden' : ''}`}>
-                <div className="ph-caption">Worker · Raju</div>
-                <div className="ph-frame" aria-label="Interactive worker phone">
-                  <div className="ph-notch" aria-hidden="true" />
-                  <div className="ph-statusbar mkt-num">
-                    <span>9:04</span>
-                    <span>5G</span>
-                  </div>
-
-                  <div className="ph-screen">
-                    <div className="ph-app-head">
-                      <div>
-                        <div className="ph-app-title">Kitchen</div>
-                        <div className="ph-app-sub">
-                          {checkedIn ? 'Checked in' : 'Checked out'} · {doneCount}/4 done
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        className="ph-mini-qr"
-                        onClick={toggleAttendance}
-                        title={checkedIn ? 'Check out' : 'Check in'}
-                      >
-                        <QrCode size={14} />
-                        <span>{checkedIn ? 'Out' : 'In'}</span>
-                      </button>
-                    </div>
-
-                    {shiftStatus === 'redo' && (
-                      <div className="ph-banner is-redo">
-                        Redo: {redoNote}
-                      </div>
-                    )}
-                    {shiftStatus === 'approved' && (
-                      <div className="ph-banner is-good">
-                        Approved by owner
-                      </div>
-                    )}
-
-                    <div className="ph-body">
-                      {workerTab === 'tasks' && (
-                        <div className="ph-list">
-                          <button
-                            type="button"
-                            className={`ph-row ${checks.lights ? 'is-done' : ''}`}
-                            onClick={() => toggleCheck('lights', 'Lights & AC')}
-                          >
-                            <span className="ph-box">{checks.lights && <Check size={11} strokeWidth={3} />}</span>
-                            <span className="ph-row-text">Lights &amp; AC</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            className={`ph-row ${checks.tables ? 'is-done' : ''}`}
-                            onClick={() => toggleCheck('tables', 'Sanitize tables')}
-                          >
-                            <span className="ph-box">{checks.tables && <Check size={11} strokeWidth={3} />}</span>
-                            <span className="ph-row-text">Sanitize tables</span>
-                          </button>
-
-                          <div className="ph-row is-static">
-                            <span className={`ph-box ${tempVal.trim() !== '' ? 'is-on' : ''}`}>
-                              {tempVal.trim() !== '' && <Check size={11} strokeWidth={3} />}
-                            </span>
-                            <span className="ph-row-text">Chiller °C</span>
-                            <input
-                              type="number"
-                              step="0.5"
-                              className="ph-inline-num mkt-num"
-                              value={tempVal}
-                              onChange={(e) => handleTempChange(e.target.value)}
-                              aria-label="Chiller temperature"
-                            />
-                          </div>
-
-                          <button
-                            type="button"
-                            className={`ph-row ${checks.photo ? 'is-done' : ''}`}
-                            onClick={() => toggleCheck('photo', 'Opening photo')}
-                          >
-                            <span className="ph-box">{checks.photo && <Check size={11} strokeWidth={3} />}</span>
-                            <span className="ph-row-text">Opening photo</span>
-                            <span className="ph-row-meta">
-                              <Camera size={12} />
-                              <span>{checks.photo ? 'Saved' : 'Snap'}</span>
-                            </span>
-                          </button>
-
-                          <button
-                            type="button"
-                            className="ph-primary-btn"
-                            onClick={handleSubmitShift}
-                          >
-                            {shiftStatus === 'submitted' ? 'Submitted' : 'Submit shift'}
-                          </button>
-                        </div>
-                      )}
-
-                      {workerTab === 'cash' && (
-                        <div className="ph-cash">
-                          {CASH_NOTES.map((d) => (
-                            <div key={d.value} className="ph-cash-row">
-                              <span className="ph-cash-label">{d.label}</span>
-                              <input
-                                type="text"
-                                inputMode="numeric"
-                                className="ph-inline-num mkt-num"
-                                value={cash[d.value]}
-                                onChange={(e) => handleCashChange(d.value, e.target.value)}
-                                aria-label={d.label}
-                              />
-                            </div>
-                          ))}
-                          <div className="ph-cash-total mkt-num">
-                            <span>Total</span>
-                            <strong>{formatInr(cashTotal)}</strong>
-                          </div>
-                        </div>
-                      )}
-
-                      {workerTab === 'qr' && (
-                        <div className="ph-qr-panel">
-                          <div className="ph-qr-box">
-                            <QrCode size={58} strokeWidth={1.5} />
-                          </div>
-                          <div className="ph-qr-state">
-                            {checkedIn ? 'Checked in · 09:04 am' : 'Not checked in'}
-                          </div>
-                          <button
-                            type="button"
-                            className="ph-primary-btn"
-                            onClick={toggleAttendance}
-                          >
-                            {checkedIn ? 'Scan · Check out' : 'Scan · Check in'}
-                          </button>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="ph-bottom-nav" role="tablist" aria-label="Worker phone tabs">
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={workerTab === 'tasks'}
-                        className={`ph-tab ${workerTab === 'tasks' ? 'is-active' : ''}`}
-                        onClick={() => setWorkerTab('tasks')}
-                      >
-                        <ListChecks size={15} />
-                        <span>Tasks</span>
-                      </button>
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={workerTab === 'cash'}
-                        className={`ph-tab ${workerTab === 'cash' ? 'is-active' : ''}`}
-                        onClick={() => setWorkerTab('cash')}
-                      >
-                        <IndianRupee size={15} />
-                        <span>Cash</span>
-                      </button>
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={workerTab === 'qr'}
-                        className={`ph-tab ${workerTab === 'qr' ? 'is-active' : ''}`}
-                        onClick={() => setWorkerTab('qr')}
-                      >
-                        <QrCode size={15} />
-                        <span>QR</span>
-                      </button>
-                    </div>
-                  </div>
-                  <div className="ph-home-bar" aria-hidden="true" />
-                </div>
-              </div>
-
-              {/* OWNER PHONE */}
-              <div className={`ph-col ${mobilePhoneFocus === 'worker' ? 'is-mobile-hidden' : ''}`}>
-                <div className="ph-caption">Owner · Indiranagar</div>
-                <div className="ph-frame is-owner" aria-label="Interactive owner phone">
-                  <div className="ph-notch" aria-hidden="true" />
-                  <div className="ph-statusbar mkt-num">
-                    <span>9:04</span>
-                    <span>5G</span>
-                  </div>
-
-                  <div className="ph-screen">
-                    <div className="ph-push-toast" role="status">
-                      {ownerToast}
-                    </div>
-
-                    <div className="ph-app-head">
-                      <div>
-                        <div className="ph-app-title">Today</div>
-                        <div className="ph-app-sub">{statusLabel}</div>
-                      </div>
-                      <div className="ph-big-frac mkt-num">{doneCount}/4</div>
-                    </div>
-
-                    <div className="ph-progress-track">
-                      <div
-                        className="ph-progress-fill"
-                        style={{ width: `${(doneCount / 4) * 100}%` }}
-                      />
-                    </div>
-
-                    <div className="ph-body">
-                      <div className="ph-stats-3 mkt-num">
-                        <div className="ph-stat-cell">
-                          <span>Cash</span>
-                          <strong>{formatInr(cashTotal)}</strong>
-                        </div>
-                        <div className="ph-stat-cell">
-                          <span>Chiller</span>
-                          <strong>{tempVal || '—'}°C</strong>
-                        </div>
-                        <div className="ph-stat-cell">
-                          <span>Raju</span>
-                          <strong>{checkedIn ? 'In' : 'Out'}</strong>
-                        </div>
-                      </div>
-
-                      <div className="ph-review-box">
-                        <div className="ph-chip-row">
-                          {REDO_CHIPS.map((chip) => (
-                            <button
-                              key={chip}
-                              type="button"
-                              className={`ph-chip ${redoNote === chip ? 'is-active' : ''}`}
-                              onClick={() => setRedoNote(chip)}
-                            >
-                              {chip}
-                            </button>
-                          ))}
-                        </div>
-                        <div className="ph-review-btns">
-                          <button
-                            type="button"
-                            className="ph-primary-btn"
-                            onClick={handleOwnerApprove}
-                          >
-                            Approve
-                          </button>
-                          <button
-                            type="button"
-                            className="ph-secondary-btn"
-                            onClick={handleOwnerRedo}
-                          >
-                            Redo
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="ph-feed">
-                        {feed.map((ev) => (
-                          <div key={ev.id} className="ph-feed-row">
-                            <Clock size={11} />
-                            <span className="ph-feed-text">{ev.text}</span>
-                            <span className="ph-feed-time mkt-num">{ev.time}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="ph-home-bar" aria-hidden="true" />
-                </div>
-              </div>
-            </div>
-
-            <div className="ph-reset-wrap">
-              <span className="ph-hint">Tap either phone — both stay in sync.</span>
-              <button type="button" className="mkt-demo-reset" onClick={resetDemo}>
-                <RotateCcw size={12} />
-                <span>Reset</span>
-              </button>
+              <a href="#demo" className="mkt-btn mkt-btn-secondary mkt-btn-lg">
+                Watch live demo
+              </a>
+              <Link to="/login" className="mkt-text-link">Sign in</Link>
             </div>
           </div>
         </section>
 
+        {/* 2nd Page: Live Animated Dual Phones (Exact Real App UI & UX) */}
+        <section id="demo" className="mkt-section mkt-demo-page">
+          <div className="mkt-container">
+            <div className="mkt-demo-head">
+              <h2 className="mkt-section-title">Live workflow in action</h2>
+              <p className="mkt-section-sub">
+                The exact worker and manager experience — watch checklists, alerts, and approvals sync in real time.
+              </p>
+            </div>
+            <LiveDemoPhones brandName={brandName} />
+          </div>
+        </section>
+
         {/* Minimal 6-item Features Grid */}
-        <section id="features" className="mkt-section mkt-section-paper">
+        <section id="features" className="mkt-section">
           <div className="mkt-container">
             <div className="mkt-min-grid">
               {SIX_POINTS.map((p) => (
@@ -581,7 +239,7 @@ export default function LandingPage() {
         </section>
 
         {/* Compact Industry Tabs */}
-        <section className="mkt-section">
+        <section className="mkt-section mkt-section-paper">
           <div className="mkt-container">
             <div className="mkt-industry-tabs" role="tablist" aria-label="Business types">
               {INDUSTRY_BLUEPRINTS.map((bp) => (
@@ -609,19 +267,20 @@ export default function LandingPage() {
                   </div>
                 ))}
               </div>
-              <Link
-                to={`/onboarding?industry=${currentBlueprint.id}`}
+              <button
+                type="button"
                 className="mkt-btn mkt-btn-secondary"
+                onClick={() => openRequestModal(currentBlueprint.id, 'growth')}
               >
-                <span>Use {currentBlueprint.label.toLowerCase()} setup</span>
+                <span>Request {currentBlueprint.label.toLowerCase()} setup</span>
                 <ArrowRight size={14} />
-              </Link>
+              </button>
             </div>
           </div>
         </section>
 
         {/* Minimal Pricing */}
-        <section id="pricing" className="mkt-section mkt-section-paper">
+        <section id="pricing" className="mkt-section">
           <div className="mkt-container">
             <div className="mkt-pricing-head">
               <div>
@@ -675,14 +334,15 @@ export default function LandingPage() {
                         </li>
                       ))}
                     </ul>
-                    <Link
-                      to={`/onboarding?plan=${plan.id}`}
+                    <button
+                      type="button"
                       className={`mkt-btn mkt-btn-full ${
                         plan.recommended ? 'mkt-btn-primary' : 'mkt-btn-secondary'
                       }`}
+                      onClick={() => openRequestModal(selectedIndustry, plan.id)}
                     >
-                      {isCustom ? 'Request setup' : 'Start trial'}
-                    </Link>
+                      {isCustom ? 'Request setup' : 'Request access'}
+                    </button>
                   </article>
                 );
               })}
@@ -720,14 +380,54 @@ export default function LandingPage() {
           </div>
         </section>
 
+        {/* Frequently Asked Questions */}
+        <section id="faq" className="mkt-section mkt-section-paper">
+          <div className="mkt-container mkt-faq-container">
+            <div className="mkt-faq-head">
+              <h2 className="mkt-section-title">Frequently asked questions</h2>
+              <p className="mkt-section-sub">
+                Quick answers about onboarding, staff sign-in, and daily operations.
+              </p>
+            </div>
+
+            <div className="mkt-faq-list">
+              {FAQ_ITEMS.map((item, idx) => {
+                const isOpen = openFaq === idx;
+                return (
+                  <div key={item.q} className={`mkt-faq-item ${isOpen ? 'is-open' : ''}`}>
+                    <button
+                      type="button"
+                      className="mkt-faq-trigger"
+                      aria-expanded={isOpen}
+                      onClick={() => setOpenFaq(isOpen ? -1 : idx)}
+                    >
+                      <span>{item.q}</span>
+                      <ChevronDown size={18} className="mkt-faq-chevron" />
+                    </button>
+                    {isOpen && (
+                      <div className="mkt-faq-answer">
+                        <p>{item.a}</p>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
         {/* Quiet Closing CTA */}
         <section className="mkt-cta-band">
           <div className="mkt-container mkt-cta-inner">
             <h2 className="mkt-cta-title">Try it at one branch.</h2>
             <div className="mkt-hero-cta-row">
-              <Link to="/onboarding" className="mkt-btn mkt-btn-primary mkt-btn-lg">
-                Start 14-day trial
-              </Link>
+              <button
+                type="button"
+                className="mkt-btn mkt-btn-primary mkt-btn-lg"
+                onClick={() => openRequestModal(selectedIndustry, 'growth')}
+              >
+                Request access
+              </button>
               <Link to="/login" className="mkt-btn mkt-btn-secondary mkt-btn-lg">
                 Sign in
               </Link>
@@ -736,17 +436,98 @@ export default function LandingPage() {
         </section>
       </main>
 
-      <footer className="mkt-footer">
-        <div className="mkt-container mkt-footer-inner">
-          <span className="mkt-brand">Churmuri Task</span>
-          <nav className="mkt-footer-links" aria-label="Footer links">
-            <Link to="/onboarding">Start trial</Link>
-            <Link to="/login">Sign in</Link>
-            <Link to="/admin">Admin</Link>
-            <Link to="/privacy">Privacy</Link>
-          </nav>
+      {/* Proper Footer with Super Admin configurable contact info */}
+      <footer className="mkt-footer-rich">
+        <div className="mkt-container">
+          <div className="mkt-footer-grid">
+            <div className="mkt-footer-col mkt-footer-col-brand">
+              <div className="mkt-brand mkt-footer-logo">{brandName}</div>
+              <p className="mkt-footer-tagline">{site.tagline}</p>
+              {site.hours && (
+                <div className="mkt-footer-meta-row">
+                  <Clock size={14} />
+                  <span>{site.hours}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="mkt-footer-col">
+              <div className="mkt-footer-heading">Product</div>
+              <div className="mkt-footer-col-links">
+                <a href="#demo">Live demo</a>
+                <a href="#features">Features</a>
+                <a href="#pricing">Pricing</a>
+                <a href="#faq">FAQ</a>
+              </div>
+            </div>
+
+            <div className="mkt-footer-col">
+              <div className="mkt-footer-heading">Account</div>
+              <div className="mkt-footer-col-links">
+                <button
+                  type="button"
+                  className="mkt-footer-link-btn"
+                  onClick={() => openRequestModal(selectedIndustry, 'growth')}
+                >
+                  Request access
+                </button>
+                <Link to="/login">Sign in</Link>
+                <Link to="/privacy">Privacy policy</Link>
+              </div>
+            </div>
+
+            <div className="mkt-footer-col mkt-footer-col-contact">
+              <div className="mkt-footer-heading">Contact</div>
+              <div className="mkt-footer-contact-list">
+                {site.address && (
+                  <div className="mkt-footer-contact-row">
+                    <MapPin size={15} />
+                    <span>{site.address}</span>
+                  </div>
+                )}
+                {site.email && (
+                  <a href={`mailto:${site.email}`} className="mkt-footer-contact-row is-link">
+                    <Mail size={15} />
+                    <span>{site.email}</span>
+                  </a>
+                )}
+                {site.phone && (
+                  <a
+                    href={`tel:${site.phone.replace(/[^\d+]/g, '')}`}
+                    className="mkt-footer-contact-row is-link mkt-num"
+                  >
+                    <Phone size={15} />
+                    <span>{site.phone}</span>
+                  </a>
+                )}
+                {waHref && (
+                  <a
+                    href={waHref}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="mkt-footer-contact-row is-link"
+                  >
+                    <MessageCircle size={15} />
+                    <span>Chat on WhatsApp</span>
+                  </a>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="mkt-footer-bottom">
+            <span>© {new Date().getFullYear()} {brandName}. All rights reserved.</span>
+          </div>
         </div>
       </footer>
+
+      {/* Compact Onboarding Approval Request Popup */}
+      <OnboardingModal
+        open={requestOpen}
+        onClose={() => setRequestOpen(false)}
+        initialIndustry={requestIndustry}
+        planTier={requestPlan}
+      />
     </div>
   );
 }

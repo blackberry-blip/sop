@@ -118,8 +118,8 @@ export default function OutletsModal({
               alignItems: 'center',
               justifyContent: 'space-between',
               padding: '13px 16px',
-              background: activeOutletId === 'all' ? '#ecfdf5' : '#f8fafc',
-              borderColor: activeOutletId === 'all' ? '#0f8a5f' : '#e2e8f0',
+              background: activeOutletId === 'all' ? 'rgba(20, 20, 20, 0.08)' : 'rgba(255, 255, 255, 0.72)',
+              borderColor: activeOutletId === 'all' ? '#141414' : 'rgba(20, 20, 20, 0.12)',
               cursor: 'pointer',
               boxShadow: 'none',
             }}
@@ -129,10 +129,10 @@ export default function OutletsModal({
             }}
           >
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, fontWeight: 900, fontSize: 15.5 }}>
-              <Building2 size={18} color="#0f7655" />
+              <Building2 size={18} color="#141414" />
               All outlets ({outlets.length})
             </span>
-            {activeOutletId === 'all' && <Check size={18} color="#0f8a5f" strokeWidth={3} />}
+            {activeOutletId === 'all' && <Check size={18} color="#141414" strokeWidth={3} />}
           </button>
 
           {outlets.map((o) => {
@@ -147,8 +147,8 @@ export default function OutletsModal({
                   gap: 10,
                   padding: '12px 14px',
                   borderRadius: 16,
-                  background: active ? '#ecfdf5' : '#f8fafc',
-                  border: `1.5px solid ${active ? '#0f8a5f' : '#e2e8f0'}`,
+                  background: active ? 'rgba(20, 20, 20, 0.08)' : 'rgba(255, 255, 255, 0.72)',
+                  border: `1.5px solid ${active ? '#141414' : 'rgba(20, 20, 20, 0.12)'}`,
                 }}
               >
                 <button
@@ -176,7 +176,7 @@ export default function OutletsModal({
                     </span>
                   </div>
                 </button>
-                {active && <Check size={18} color="#0f8a5f" strokeWidth={3} />}
+                {active && <Check size={18} color="#141414" strokeWidth={3} />}
                 {!o.is_primary && outlets.length > 1 && (
                   confirmDeleteId === o.id ? (
                     <button

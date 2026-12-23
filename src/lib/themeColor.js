@@ -1,13 +1,13 @@
 export const TAB_THEME_COLORS = {
-  welcome: '#4c43d6',
-  tasks: '#e5e3fc',
-  query: '#e5e3fc',
-  profile: '#e5e3fc',
-  today: '#e5e3fc',
-  sops: '#e5e3fc',
-  team: '#e5e3fc',
-  inbox: '#e5e3fc',
-  manager: '#e5e3fc',
+  welcome: '#141414',
+  tasks: '#f4f4f2',
+  query: '#f4f4f2',
+  profile: '#f4f4f2',
+  today: '#f4f4f2',
+  sops: '#f4f4f2',
+  team: '#f4f4f2',
+  inbox: '#f4f4f2',
+  manager: '#f4f4f2',
 };
 
 function replaceMeta(name, content) {

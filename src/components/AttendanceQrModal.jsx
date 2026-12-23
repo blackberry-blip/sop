@@ -217,7 +217,7 @@ export default function AttendanceQrModal({
               style={{
                 height: '100%',
                 width: `${(secondsLeft / QR_ROTATION_SECONDS) * 100}%`,
-                background: secondsLeft <= 3 ? '#d97706' : 'var(--w-tab-accent)',
+                background: secondsLeft <= 3 ? '#dc2626' : 'var(--w-tab-accent)',
                 borderRadius: 999,
                 transition: 'width 0.45s linear, background-color 0.25s ease',
               }}
@@ -228,7 +228,7 @@ export default function AttendanceQrModal({
             style={{
               fontSize: 12.5,
               fontWeight: 800,
-              color: secondsLeft <= 3 ? '#b45309' : 'var(--w-tab-accent)',
+              color: secondsLeft <= 3 ? '#dc2626' : 'var(--w-tab-accent)',
               marginTop: 6,
               display: 'inline-flex',
               alignItems: 'center',
@@ -362,13 +362,13 @@ export default function AttendanceQrModal({
                       justifyContent: 'space-between',
                       padding: '10px 12px',
                       borderRadius: 12,
-                      background: '#ecfdf5',
+                      background: 'rgba(20, 20, 20, 0.06)',
                       fontSize: 14,
                       fontWeight: 700,
                     }}
                   >
                     <span>{w?.full_name || 'Staff member'}</span>
-                    <span className="w-num" style={{ fontSize: 12.5, color: '#0b5d40' }}>
+                    <span className="w-num" style={{ fontSize: 12.5, color: '#141414' }}>
                       {new Date(l.checked_in_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
                       {l.distance_meters !== null && l.distance_meters !== undefined ? ` · ${l.distance_meters}m` : ''}
                     </span>

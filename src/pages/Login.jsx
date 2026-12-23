@@ -1,8 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { ChevronRight } from 'lucide-react';
+import { Check, ChevronRight } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
-import { isMockSupabase } from '../lib/supabase.js';
 import { applyThemeColor, TAB_THEME_COLORS } from '../lib/themeColor.js';
 
 export default function Login() {
@@ -39,8 +38,8 @@ export default function Login() {
     >
       <div style={{ maxWidth: 400, width: '100%' }}>
         <div style={{ textAlign: 'center', marginBottom: 24 }}>
-          <div className="brand-mark" style={{ width: 52, height: 52, fontSize: 26, margin: '0 auto 14px' }}>
-            C
+          <div className="brand-mark" style={{ width: 52, height: 52, margin: '0 auto 14px', background: '#141414', color: '#ffffff', borderRadius: 14, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+            <Check size={28} strokeWidth={3.2} />
           </div>
           <h1 style={{ fontSize: 28, fontWeight: 900, margin: '0 0 4px', letterSpacing: '-0.02em' }}>
             Churmuri Task
@@ -57,7 +56,7 @@ export default function Login() {
             className="w-input"
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
-            placeholder="9000000010"
+            placeholder="Phone number"
             inputMode="tel"
             autoComplete="tel"
           />
@@ -101,13 +100,6 @@ export default function Login() {
           }}
         >
           Forgot your password? Ask your manager to reset it.
-          {isMockSupabase && (
-            <div style={{ marginTop: 8 }}>
-              Demo — Worker: <strong style={{ color: 'var(--w-ink)' }}>9000000010</strong> / Manager:{' '}
-              <strong style={{ color: 'var(--w-ink)' }}>9000000005</strong> (password:{' '}
-              <strong style={{ color: 'var(--w-ink)' }}>password</strong>)
-            </div>
-          )}
           <div style={{ marginTop: 12, display: 'flex', justifyContent: 'center', gap: 16, flexWrap: 'wrap' }}>
             <Link
               to="/onboarding"

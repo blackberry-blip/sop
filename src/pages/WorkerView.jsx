@@ -926,7 +926,7 @@ export default function WorkerView() {
                                     style={{
                                       fontSize: 13.5,
                                       fontWeight: 800,
-                                      color: dueRepeatCount > 0 ? '#b45309' : isApproved ? 'var(--w-green-ink)' : 'var(--w-tab-accent)',
+                                      color: dueRepeatCount > 0 ? '#dc2626' : isApproved ? '#141414' : 'var(--w-tab-accent)',
                                       marginTop: 2,
                                     }}
                                   >
@@ -940,7 +940,7 @@ export default function WorkerView() {
                                 <button
                                   type="button"
                                   className="w-btn w-btn-sm w-btn-subtle"
-                                  style={dueRepeatCount > 0 ? { color: '#b45309' } : isApproved ? { color: 'var(--w-green-ink)' } : undefined}
+                                  style={dueRepeatCount > 0 ? { color: '#dc2626' } : isApproved ? { color: '#141414' } : undefined}
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     openTask(sop, e, true);
