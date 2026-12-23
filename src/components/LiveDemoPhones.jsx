@@ -834,7 +834,7 @@ export default function LiveDemoPhones({ brandName = 'Churmuri Task' }) {
                         </div>
                         <span
                           className="w-btn w-btn-sm w-btn-subtle ld-action-btn"
-                          style={{ color: '#065f46', background: '#ecfdf5', borderColor: '#86efac' }}
+                          style={{ color: '#ffffff', background: '#16a34a', borderColor: '#16a34a' }}
                         >
                           <ShieldCheck size={13} strokeWidth={2.6} />
                           <span>Approved</span>

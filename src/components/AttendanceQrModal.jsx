@@ -362,7 +362,8 @@ export default function AttendanceQrModal({
                       justifyContent: 'space-between',
                       padding: '10px 12px',
                       borderRadius: 12,
-                      background: '#ecfdf5',
+                      background: 'rgba(255, 255, 255, 0.86)',
+                      border: '1px solid rgba(20, 20, 20, 0.1)',
                       fontSize: 14,
                       fontWeight: 700,
                     }}

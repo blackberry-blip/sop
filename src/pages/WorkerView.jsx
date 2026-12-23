@@ -944,7 +944,7 @@ export default function WorkerView() {
                                     dueRepeatCount > 0
                                       ? { color: '#dc2626' }
                                       : isApproved
-                                      ? { color: '#065f46', background: '#ecfdf5', borderColor: '#86efac' }
+                                      ? { color: '#ffffff', background: '#16a34a', borderColor: '#16a34a' }
                                       : undefined
                                   }
                                   onClick={(e) => {

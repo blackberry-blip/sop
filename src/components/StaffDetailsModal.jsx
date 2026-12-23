@@ -235,12 +235,12 @@ export default function StaffDetailsModal({
 
   const ratingBg =
     metrics.ratingTone === 'good'
-      ? '#ecfdf5'
+      ? '#ffffff'
       : metrics.ratingTone === 'warn'
-      ? 'rgba(20, 20, 20, 0.05)'
+      ? '#ffffff'
       : metrics.ratingTone === 'bad'
-      ? '#fee2e2'
-      : 'rgba(20, 20, 20, 0.04)';
+      ? '#ffffff'
+      : 'rgba(255, 255, 255, 0.72)';
 
   const dept = getWorkerDepartment(worker);
 

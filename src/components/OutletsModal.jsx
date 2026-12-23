@@ -118,7 +118,7 @@ export default function OutletsModal({
               alignItems: 'center',
               justifyContent: 'space-between',
               padding: '13px 16px',
-              background: activeOutletId === 'all' ? '#ecfdf5' : 'rgba(255, 255, 255, 0.72)',
+              background: activeOutletId === 'all' ? '#ffffff' : 'rgba(255, 255, 255, 0.72)',
               borderColor: activeOutletId === 'all' ? '#16a34a' : 'rgba(20, 20, 20, 0.12)',
               cursor: 'pointer',
               boxShadow: 'none',
@@ -147,7 +147,7 @@ export default function OutletsModal({
                   gap: 10,
                   padding: '12px 14px',
                   borderRadius: 16,
-                  background: active ? '#ecfdf5' : 'rgba(255, 255, 255, 0.72)',
+                  background: active ? '#ffffff' : 'rgba(255, 255, 255, 0.72)',
                   border: `1.5px solid ${active ? '#16a34a' : 'rgba(20, 20, 20, 0.12)'}`,
                 }}
               >

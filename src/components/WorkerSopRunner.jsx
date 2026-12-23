@@ -600,9 +600,9 @@ export default function WorkerSopRunner({
               marginBottom: 14,
               padding: '12px 14px',
               borderRadius: 16,
-              background: '#fef2f2',
-              border: '1.5px solid #fecaca',
-              color: '#991b1b',
+              background: '#ffffff',
+              border: '1.5px solid #dc2626',
+              color: '#b91c1c',
               display: 'flex',
               gap: 10,
               alignItems: 'flex-start',
@@ -624,9 +624,9 @@ export default function WorkerSopRunner({
               marginBottom: 14,
               padding: '11px 14px',
               borderRadius: 16,
-              background: '#ecfdf5',
-              border: '1.5px solid #86efac',
-              color: '#065f46',
+              background: '#16a34a',
+              border: '1.5px solid #16a34a',
+              color: '#ffffff',
               display: 'flex',
               gap: 8,
               alignItems: 'center',
@@ -917,8 +917,8 @@ export default function WorkerSopRunner({
                     <div style={{ marginTop: 10, padding: 12, borderRadius: 14, background: 'rgba(255,255,255,0.72)', border: '1px solid #e2e8f0' }}>
                       <div className="m-grid-2">
                         {[
-                          { val: 'yes', label: 'Yes', activeBg: '#ecfdf5', activeBorder: '#16a34a', activeColor: '#065f46' },
-                          { val: 'no', label: 'No', activeBg: '#fef2f2', activeBorder: '#dc2626', activeColor: '#dc2626' },
+                          { val: 'yes', label: 'Yes', activeBg: '#16a34a', activeBorder: '#16a34a', activeColor: '#ffffff' },
+                          { val: 'no', label: 'No', activeBg: '#dc2626', activeBorder: '#dc2626', activeColor: '#ffffff' },
                         ].map((opt) => {
                           const selected = cs.answer === opt.val;
                           return (
@@ -1395,8 +1395,8 @@ export default function WorkerSopRunner({
                         marginTop: 8,
                         padding: '8px 11px',
                         borderRadius: 12,
-                        background: repeatState.isDueNow && repeatState.lastTs ? '#fef2f2' : 'rgba(20, 20, 20, 0.06)',
-                        border: `1px solid ${repeatState.isDueNow && repeatState.lastTs ? '#fecaca' : 'rgba(20, 20, 20, 0.14)'}`,
+                        background: repeatState.isDueNow && repeatState.lastTs ? '#ffffff' : 'rgba(255, 255, 255, 0.72)',
+                        border: `1.5px solid ${repeatState.isDueNow && repeatState.lastTs ? '#dc2626' : 'rgba(20, 20, 20, 0.14)'}`,
                         fontSize: 12.5,
                         fontWeight: 700,
                         color: repeatState.isDueNow && repeatState.lastTs ? '#dc2626' : '#141414',

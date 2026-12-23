@@ -375,18 +375,18 @@ export default function TodayProgress({
                 className={`m-report-tile-btn ${taskFilter === 'approved' ? 'is-selected-green' : ''}`}
                 onClick={() => jumpToFilter('approved')}
                 style={{
-                  background: '#dcfce7',
-                  color: '#065f46',
+                  background: '#16a34a',
+                  color: '#ffffff',
                   borderRadius: 16,
                   padding: '13px 12px',
                   textAlign: 'center',
                 }}
                 aria-label={`View ${approvedRows.length} approved tasks`}
               >
-                <div className="w-num" style={{ fontSize: 26, fontWeight: 900, color: '#065f46', lineHeight: 1.05 }}>
+                <div className="w-num" style={{ fontSize: 26, fontWeight: 900, color: '#ffffff', lineHeight: 1.05 }}>
                   {approvedRows.length}
                 </div>
-                <div style={{ fontSize: 12.5, fontWeight: 800, color: '#047857', marginTop: 4 }}>
+                <div style={{ fontSize: 12.5, fontWeight: 800, color: 'rgba(255, 255, 255, 0.92)', marginTop: 4 }}>
                   Approved
                 </div>
               </button>
@@ -448,7 +448,7 @@ export default function TodayProgress({
 
               <div
                 style={{
-                  background: attentionCount > 0 ? 'rgba(254, 226, 226, 0.9)' : '#f8fafc',
+                  background: attentionCount > 0 ? '#dc2626' : '#f8fafc',
                   borderRadius: 16,
                   padding: '13px 12px',
                   textAlign: 'center',
@@ -459,7 +459,7 @@ export default function TodayProgress({
                   style={{
                     fontSize: 26,
                     fontWeight: 900,
-                    color: attentionCount > 0 ? '#b91c1c' : 'var(--w-muted)',
+                    color: attentionCount > 0 ? '#ffffff' : 'var(--w-muted)',
                     lineHeight: 1.05,
                   }}
                 >
@@ -469,7 +469,7 @@ export default function TodayProgress({
                   style={{
                     fontSize: 12.5,
                     fontWeight: 800,
-                    color: attentionCount > 0 ? '#b91c1c' : 'var(--w-muted)',
+                    color: attentionCount > 0 ? 'rgba(255, 255, 255, 0.92)' : 'var(--w-muted)',
                     marginTop: 4,
                   }}
                 >
@@ -568,7 +568,8 @@ export default function TodayProgress({
                     <div
                       key={`od-${r.id}`}
                       style={{
-                        background: 'rgba(254, 242, 242, 0.9)',
+                        background: '#ffffff',
+                        border: '1px solid #dc2626',
                         borderRadius: 12,
                         padding: '9px 12px',
                         fontSize: 13.5,
@@ -585,7 +586,8 @@ export default function TodayProgress({
                     <div
                       key={`rej-${r.id}`}
                       style={{
-                        background: 'rgba(254, 242, 242, 0.9)',
+                        background: '#ffffff',
+                        border: '1px solid #dc2626',
                         borderRadius: 12,
                         padding: '9px 12px',
                         fontSize: 13.5,
@@ -604,7 +606,8 @@ export default function TodayProgress({
                       <div
                         key={`iss-${q.id}`}
                         style={{
-                          background: 'rgba(255, 247, 237, 0.92)',
+                          background: '#ffffff',
+                          border: '1px solid rgba(20, 20, 20, 0.14)',
                           borderRadius: 12,
                           padding: '9px 12px',
                           fontSize: 13.5,
@@ -994,9 +997,8 @@ function CompletionViewer({
               marginBottom: 12,
               padding: '10px 14px',
               borderRadius: 14,
-              background: '#ecfdf5',
-              color: '#065f46',
-              border: '1px solid #86efac',
+              background: '#16a34a',
+              color: '#ffffff',
               display: 'flex',
               alignItems: 'center',
               gap: 8,
@@ -1015,8 +1017,9 @@ function CompletionViewer({
               marginBottom: 12,
               padding: '10px 14px',
               borderRadius: 14,
-              background: 'rgba(254, 226, 226, 0.9)',
-              color: '#991b1b',
+              background: '#ffffff',
+              border: '1.5px solid #dc2626',
+              color: '#b91c1c',
               display: 'flex',
               alignItems: 'flex-start',
               gap: 8,
@@ -1052,7 +1055,8 @@ function CompletionViewer({
                   alignItems: 'flex-start',
                   padding: 12,
                   borderRadius: 16,
-                  background: s?.done ? '#ecfdf5' : 'rgba(255, 255, 255, 0.72)',
+                  background: s?.done ? 'rgba(255, 255, 255, 0.92)' : 'rgba(255, 255, 255, 0.72)',
+                  border: s?.done ? '1px solid rgba(22, 163, 74, 0.4)' : '1px solid rgba(20, 20, 20, 0.06)',
                 }}
               >
                 <div
@@ -1164,8 +1168,8 @@ function CompletionViewer({
                         marginTop: 8,
                         padding: '8px 11px',
                         borderRadius: 12,
-                        background: tempEval?.ok === false ? '#fef2f2' : '#ffffff',
-                        border: `1px solid ${tempEval?.ok === false ? '#fecaca' : '#e2e8f0'}`,
+                        background: '#ffffff',
+                        border: `1.5px solid ${tempEval?.ok === false ? '#dc2626' : '#e2e8f0'}`,
                         fontSize: 13.5,
                         fontWeight: 900,
                         color: tempEval?.ok === false ? '#dc2626' : '#065f46',
@@ -1189,8 +1193,8 @@ function CompletionViewer({
                         marginTop: 8,
                         padding: '8px 11px',
                         borderRadius: 12,
-                        background: expEval?.status === 'expired' ? '#fef2f2' : '#ffffff',
-                        border: `1px solid ${expEval?.status === 'expired' ? '#fecaca' : 'rgba(20, 20, 20, 0.14)'}`,
+                        background: '#ffffff',
+                        border: `1.5px solid ${expEval?.status === 'expired' ? '#dc2626' : 'rgba(20, 20, 20, 0.14)'}`,
                         fontSize: 13.5,
                         fontWeight: 800,
                         color: expEval?.status === 'expired' ? '#dc2626' : expEval?.status === 'soon' ? '#dc2626' : '#065f46',
@@ -1215,8 +1219,8 @@ function CompletionViewer({
                         marginTop: 8,
                         padding: '8px 11px',
                         borderRadius: 12,
-                        background: s.answer === 'no' ? '#fef2f2' : '#ffffff',
-                        border: `1px solid ${s.answer === 'no' ? '#fecaca' : 'rgba(20, 20, 20, 0.14)'}`,
+                        background: '#ffffff',
+                        border: `1.5px solid ${s.answer === 'no' ? '#dc2626' : 'rgba(20, 20, 20, 0.14)'}`,
                         fontSize: 13.5,
                         fontWeight: 800,
                         color: s.answer === 'no' ? '#dc2626' : '#065f46',
@@ -1266,8 +1270,8 @@ function CompletionViewer({
                           marginTop: 8,
                           padding: '8px 11px',
                           borderRadius: 12,
-                          background: outOfRange ? '#fef2f2' : '#ffffff',
-                          border: `1px solid ${outOfRange ? '#fecaca' : '#e2e8f0'}`,
+                          background: '#ffffff',
+                          border: `1.5px solid ${outOfRange ? '#dc2626' : '#e2e8f0'}`,
                           fontSize: 13.5,
                           fontWeight: 900,
                           color: outOfRange ? '#dc2626' : '#065f46',
@@ -1589,8 +1593,8 @@ function CompletionViewer({
                       className={`m-chip-btn ${reason === preset ? 'active' : ''}`}
                       style={{
                         borderColor: reason === preset ? '#dc2626' : '#e2e8f0',
-                        background: reason === preset ? '#fee2e2' : '#f8fafc',
-                        color: reason === preset ? '#991b1b' : 'var(--w-ink)',
+                        background: reason === preset ? '#dc2626' : '#ffffff',
+                        color: reason === preset ? '#ffffff' : 'var(--w-ink)',
                         fontSize: 12.5,
                         padding: '6px 10px',
                       }}

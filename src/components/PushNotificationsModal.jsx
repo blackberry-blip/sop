@@ -180,8 +180,8 @@ export default function PushNotificationsModal({ open, onClose, userId, restaura
             {supported && serverStatus.authError && (
               <div
                 style={{
-                  background: '#fef2f2',
-                  border: '1px solid #fecaca',
+                  background: '#ffffff',
+                  border: '1.5px solid #dc2626',
                   color: '#b91c1c',
                   borderRadius: 12,
                   padding: '10px 12px',
@@ -224,7 +224,8 @@ export default function PushNotificationsModal({ open, onClose, userId, restaura
                 gap: 12,
                 padding: '12px 14px',
                 borderRadius: 14,
-                background: subscribed ? '#ecfdf5' : 'rgba(20, 20, 20, 0.04)',
+                background: subscribed ? 'rgba(255, 255, 255, 0.86)' : 'rgba(20, 20, 20, 0.04)',
+                border: subscribed ? '1.5px solid #16a34a' : '1.5px solid transparent',
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
@@ -352,15 +353,13 @@ export default function PushNotificationsModal({ open, onClose, userId, restaura
                   borderRadius: 10,
                   background:
                     message.tone === 'ok'
-                      ? '#ecfdf5'
+                      ? '#16a34a'
                       : message.tone === 'warn'
-                      ? '#fef2f2'
+                      ? '#dc2626'
                       : 'rgba(20, 20, 20, 0.06)',
                   color:
-                    message.tone === 'ok'
-                      ? '#065f46'
-                      : message.tone === 'warn'
-                      ? '#b91c1c'
+                    message.tone === 'ok' || message.tone === 'warn'
+                      ? '#ffffff'
                       : '#141414',
                 }}
                 role="status"

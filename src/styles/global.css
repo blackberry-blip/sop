@@ -21,7 +21,7 @@
   --warn: #52524e;
   --warn-soft: rgba(20, 20, 20, 0.08);
   --bad: #dc2626;
-  --bad-soft: rgba(254, 226, 226, 0.9);
+  --bad-soft: #dc2626;
   --radius-card: 16px;
   --radius-btn: 999px;
   --shadow: 0 10px 30px rgba(0, 0, 0, 0.05);
@@ -252,21 +252,21 @@ body {
   --w-tab-border: rgba(20, 20, 20, 0.16);
 
   --w-green: #16a34a;
-  --w-green-soft: rgba(220, 252, 231, 0.85);
+  --w-green-soft: #16a34a;
   --w-green-ink: #065f46;
 
   --w-blue: #2563eb;
-  --w-blue-soft: rgba(219, 234, 254, 0.9);
+  --w-blue-soft: #2563eb;
   --w-blue-ink: #1d4ed8;
 
   --w-amber: #52524e;
   --w-amber-soft: rgba(20, 20, 20, 0.09);
 
   --w-orange: #dc2626;
-  --w-orange-soft: rgba(254, 226, 226, 0.88);
+  --w-orange-soft: #dc2626;
 
   --w-red: #dc2626;
-  --w-red-soft: rgba(254, 226, 226, 0.88);
+  --w-red-soft: #dc2626;
 
   --w-radius: 22px;
   --w-ease: cubic-bezier(0.22, 1, 0.36, 1);
@@ -862,8 +862,11 @@ body {
   filter: brightness(0.96);
 }
 .w-btn-danger {
-  background: var(--w-red-soft);
-  color: var(--w-red);
+  background: #dc2626;
+  color: #ffffff;
+}
+.w-btn-danger:hover:not(:disabled) {
+  background: #b91c1c;
 }
 .w-btn-sm {
   min-height: 40px;
@@ -916,8 +919,8 @@ body {
   transform: scale(0.985);
 }
 .w-task-card.is-done {
-  background: rgba(236, 253, 245, 0.62);
-  border-color: rgba(134, 239, 172, 0.65);
+  background: rgba(255, 255, 255, 0.56);
+  border-color: rgba(255, 255, 255, 0.78);
   box-shadow: 0 4px 14px rgba(15, 28, 24, 0.04);
 }
 
@@ -1128,8 +1131,8 @@ body {
   transition: background 0.15s ease, border-color 0.15s ease;
 }
 .w-step-card.done {
-  background: rgba(220, 252, 231, 0.72);
-  border-color: rgba(22, 163, 74, 0.35);
+  background: rgba(255, 255, 255, 0.86);
+  border-color: rgba(22, 163, 74, 0.45);
 }
 .w-check-btn {
   width: 34px;
@@ -1306,8 +1309,8 @@ body {
   grid-template-columns: repeat(3, 1fr);
 }
 .w-att-stat {
-  background: rgba(220, 252, 231, 0.62);
-  border: 1.5px solid rgba(22, 163, 74, 0.24);
+  background: rgba(255, 255, 255, 0.78);
+  border: 1.5px solid rgba(20, 20, 20, 0.12);
   border-radius: 16px;
   padding: 12px 13px;
 }
@@ -1397,9 +1400,9 @@ body {
   border-color: #52524e;
 }
 .w-cal-day.absent {
-  background: #fee2e2;
-  color: #b91c1c;
-  border-color: #fca5a5;
+  background: #dc2626;
+  color: #ffffff;
+  border-color: #b91c1c;
 }
 .w-cal-day.today:not(.present):not(.leave):not(.absent) {
   border-color: #15803d;
@@ -1496,7 +1499,7 @@ body {
   max-width: 36px;
   height: 64px;
   border-radius: 10px;
-  background: #e6f2e8;
+  background: rgba(20, 20, 20, 0.08);
   display: flex;
   align-items: flex-end;
   overflow: hidden;
@@ -1700,9 +1703,9 @@ body {
   cursor: default;
 }
 .w-greeting-checkin-btn.is-checkout {
-  background: rgba(254, 242, 242, 0.96);
-  color: #b91c1c;
-  border-color: #fecaca;
+  background: #dc2626;
+  color: #ffffff;
+  border-color: #dc2626;
 }
 .w-report-icon-btn {
   position: relative;
@@ -1953,9 +1956,9 @@ body {
   margin-bottom: 14px;
 }
 .m-today-status.is-in {
-  background: #ecfdf5;
+  background: #ffffff;
   color: #065f46;
-  border: 1px solid #86efac;
+  border: 1.5px solid #16a34a;
 }
 .m-today-status.is-out {
   background: rgba(20, 20, 20, 0.06);
@@ -1974,12 +1977,14 @@ body {
   text-align: center;
 }
 .m-staff-stat.is-present {
-  background: #ecfdf5;
+  background: #ffffff;
   color: #065f46;
+  border: 1.5px solid #16a34a;
 }
 .m-staff-stat.is-absent {
-  background: #fef2f2;
+  background: #ffffff;
   color: #dc2626;
+  border: 1.5px solid #dc2626;
 }
 .m-staff-stat-head {
   display: inline-flex;
@@ -2127,7 +2132,7 @@ body {
 }
 .w-qr-code-input.has-error {
   border-color: #dc2626;
-  background: #fef2f2;
+  background: #ffffff;
   color: #dc2626;
 }
 .w-qr-error {
@@ -2177,7 +2182,8 @@ body {
   margin-top: 7px;
   padding: 7px 10px;
   border-radius: 10px;
-  background: rgba(254, 226, 226, 0.9);
+  background: #ffffff;
+  border: 1.5px solid #dc2626;
   color: #b91c1c;
   font-size: 12.5px;
   font-weight: 800;
@@ -2216,11 +2222,11 @@ body {
   transform: scale(0.985);
 }
 .w-checkin-card.is-done {
-  background: rgba(220, 252, 231, 0.78);
-  border-color: rgba(22, 163, 74, 0.35);
+  background: rgba(255, 255, 255, 0.82);
+  border-color: rgba(22, 163, 74, 0.45);
 }
 .w-checkin-card.is-done:hover {
-  background: rgba(209, 250, 229, 0.92);
+  background: rgba(255, 255, 255, 0.94);
 }
 .w-checkin-left {
   display: inline-flex;
@@ -2282,8 +2288,8 @@ body {
   flex-shrink: 0;
 }
 .w-checkin-card.is-done .w-checkin-action {
-  color: #065f46;
-  background: rgba(22, 163, 74, 0.14);
+  color: #ffffff;
+  background: #16a34a;
 }
 
 /* Clickable Manager Report Tiles */
@@ -6723,8 +6729,8 @@ html.mkt-html-active body {
 }
 
 .ld-step-card.is-done {
-  background: rgba(220, 252, 231, 0.85);
-  border-color: rgba(22, 163, 74, 0.35);
+  background: rgba(255, 255, 255, 0.88);
+  border-color: rgba(22, 163, 74, 0.45);
 }
 
 .ld-check {
@@ -6771,8 +6777,8 @@ html.mkt-html-active body {
 }
 
 .ld-step-pill.is-green {
-  background: #dcfce7;
-  color: #065f46;
+  background: #16a34a;
+  color: #ffffff;
 }
 
 .ld-submit-btn {
@@ -7103,8 +7109,8 @@ html.mkt-html-active body {
 .obm-error {
   padding: 10px 12px;
   border-radius: 8px;
-  background: #fef2f2;
-  border: 1px solid #fecaca;
+  background: #ffffff;
+  border: 1.5px solid #dc2626;
   color: #b91c1c;
   font-size: 13px;
   font-weight: 600;
