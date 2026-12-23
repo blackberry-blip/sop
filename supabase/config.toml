@@ -2,13 +2,17 @@
 [functions.create-worker]
 enabled = true
 verify_jwt = false
-import_map = "./functions/create-worker/deno.json"
-# Uncomment to specify a custom file path to the entrypoint.
-# Supported file extensions are: .ts, .js, .mjs, .jsx, .tsx
 entrypoint = "./functions/create-worker/index.ts"
-# Specifies static files to be bundled with the function. Supports glob patterns.
-# For example, if you want to serve static HTML pages in your function:
-# static_files = [ "./functions/create-worker/*.html" ]
+
+[functions.onboard-organization]
+enabled = true
+verify_jwt = false
+entrypoint = "./functions/onboard-organization/index.ts"
+
+[functions.platform-admin]
+enabled = true
+verify_jwt = false
+entrypoint = "./functions/platform-admin/index.ts"
 
 [functions.push-subscribe]
 enabled = true
