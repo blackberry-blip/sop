@@ -195,7 +195,25 @@ export default function PushNotificationsModal({ open, onClose, userId, restaura
               </div>
             )}
 
-            {supported && !serverStatus.configured && (
+            {supported && serverStatus.authError && (
+              <div
+                style={{
+                  background: '#fef3c7',
+                  border: '1px solid #fcd34d',
+                  color: '#92400e',
+                  borderRadius: 12,
+                  padding: '10px 12px',
+                  fontSize: 12.5,
+                  fontWeight: 700,
+                  lineHeight: 1.5,
+                }}
+              >
+                Your login session expired for push alerts. Sign out and sign back in to reconnect
+                live notifications.
+              </div>
+            )}
+
+            {supported && !serverStatus.authError && !serverStatus.configured && (
               <div
                 style={{
                   background: '#eff6ff',

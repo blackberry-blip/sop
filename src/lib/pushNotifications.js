@@ -100,22 +100,51 @@ export async function getCurrentPushSubscription() {
   }
 }
 
+async function invokePush(body) {
+  let session = null;
+  try {
+    const { data } = await supabase.auth.getSession();
+    session = data?.session || null;
+  } catch {
+    session = null;
+  }
+
+  // If token is missing or expires within 30s, try refreshing once
+  const expMs = session?.expires_at ? session.expires_at * 1000 : 0;
+  if (!session?.access_token || (expMs && expMs - Date.now() < 30000)) {
+    try {
+      const { data } = await supabase.auth.refreshSession();
+      if (data?.session?.access_token) session = data.session;
+    } catch {
+      // keep existing session if refresh fails
+    }
+  }
+
+  const options = { body };
+  if (session?.access_token) {
+    options.headers = { Authorization: `Bearer ${session.access_token}` };
+  }
+  return await supabase.functions.invoke('push-subscribe', options);
+}
+
 export async function fetchPushServerStatus() {
   const envPublicKey = (import.meta.env.VITE_VAPID_PUBLIC_KEY || '').trim();
   if (isMockSupabase) {
-    return { configured: false, publicKey: envPublicKey || null, activeDevices: 0, preferences: null, reachable: false };
+    return { configured: false, publicKey: envPublicKey || null, activeDevices: 0, preferences: null, reachable: false, authError: false };
   }
   try {
-    const { data, error } = await supabase.functions.invoke('push-subscribe', {
-      body: { action: 'status' },
-    });
+    const { data, error } = await invokePush({ action: 'status' });
     if (error || !data) {
+      const msg = String(error?.message || '');
+      const status = Number(error?.context?.status || 0);
+      const authError = status === 401 || /401|unauthorized|invalid.*token/i.test(msg);
       return {
-        configured: Boolean(envPublicKey),
+        configured: Boolean(envPublicKey) && !authError,
         publicKey: envPublicKey || null,
         activeDevices: 0,
         preferences: null,
         reachable: false,
+        authError,
       };
     }
     return {
@@ -124,6 +153,7 @@ export async function fetchPushServerStatus() {
       activeDevices: Number(data.activeDevices || 0),
       preferences: data.preferences || null,
       reachable: true,
+      authError: false,
     };
   } catch {
     return {
@@ -132,6 +162,7 @@ export async function fetchPushServerStatus() {
       activeDevices: 0,
       preferences: null,
       reachable: false,
+      authError: false,
     };
   }
 }
@@ -222,13 +253,11 @@ export async function enableDevicePush({ publicKey, timezone }) {
   }
 
   const payload = sub.toJSON();
-  const { data, error } = await supabase.functions.invoke('push-subscribe', {
-    body: {
-      action: 'subscribe',
-      subscription: payload,
-      timezone: timezone || detectDeviceTimezone(),
-      platform: navigator.platform || '',
-    },
+  const { data, error } = await invokePush({
+    action: 'subscribe',
+    subscription: payload,
+    timezone: timezone || detectDeviceTimezone(),
+    platform: navigator.platform || '',
   });
 
   if (error || data?.error) {
@@ -249,9 +278,7 @@ export async function disableDevicePush() {
       await sub.unsubscribe();
     }
     if (!isMockSupabase) {
-      await supabase.functions.invoke('push-subscribe', {
-        body: { action: 'unsubscribe', endpoint },
-      });
+      await invokePush({ action: 'unsubscribe', endpoint });
     }
     return { ok: true };
   } catch (err) {
@@ -263,9 +290,7 @@ export async function sendTestPush() {
   if (isMockSupabase) {
     return { ok: false, error: 'Connect Supabase and deploy the push functions to send test alerts.' };
   }
-  const { data, error } = await supabase.functions.invoke('push-subscribe', {
-    body: { action: 'test' },
-  });
+  const { data, error } = await invokePush({ action: 'test' });
   if (error || data?.error) {
     return {
       ok: false,
@@ -278,9 +303,7 @@ export async function sendTestPush() {
 export async function notifyNoticePush(noticeId) {
   if (!noticeId || isMockSupabase) return;
   try {
-    await supabase.functions.invoke('push-subscribe', {
-      body: { action: 'notify_notice', noticeId },
-    });
+    await invokePush({ action: 'notify_notice', noticeId });
   } catch {
     // Non-blocking best-effort broadcast
   }
@@ -289,9 +312,7 @@ export async function notifyNoticePush(noticeId) {
 export async function notifyTaskAssignedPush(sopId, workerIds = []) {
   if (!sopId || !Array.isArray(workerIds) || workerIds.length === 0 || isMockSupabase) return { ok: false };
   try {
-    const { data, error } = await supabase.functions.invoke('push-subscribe', {
-      body: { action: 'notify_task_assigned', sopId, workerIds },
-    });
+    const { data, error } = await invokePush({ action: 'notify_task_assigned', sopId, workerIds });
     if (error || data?.error) {
       console.warn('[SOP-Fast] Task assigned push failed:', data?.error || error?.message || error);
       return { ok: false, error: data?.error || error?.message };
@@ -306,9 +327,7 @@ export async function notifyTaskAssignedPush(sopId, workerIds = []) {
 export async function notifyTaskCompletedPush(completionId) {
   if (!completionId || isMockSupabase) return { ok: false };
   try {
-    const { data, error } = await supabase.functions.invoke('push-subscribe', {
-      body: { action: 'notify_task_completed', completionId },
-    });
+    const { data, error } = await invokePush({ action: 'notify_task_completed', completionId });
     if (error || data?.error) {
       console.warn('[SOP-Fast] Task completed push failed:', data?.error || error?.message || error);
       return { ok: false, error: data?.error || error?.message };
@@ -323,9 +342,7 @@ export async function notifyTaskCompletedPush(completionId) {
 export async function notifyTaskRejectedPush(completionId, reason = '') {
   if (!completionId || isMockSupabase) return { ok: false };
   try {
-    const { data, error } = await supabase.functions.invoke('push-subscribe', {
-      body: { action: 'notify_task_rejected', completionId, reason },
-    });
+    const { data, error } = await invokePush({ action: 'notify_task_rejected', completionId, reason });
     if (error || data?.error) {
       console.warn('[SOP-Fast] Redo push failed:', data?.error || error?.message || error);
       return { ok: false, error: data?.error || error?.message };
@@ -340,9 +357,7 @@ export async function notifyTaskRejectedPush(completionId, reason = '') {
 export async function notifyTaskApprovedPush(completionId) {
   if (!completionId || isMockSupabase) return { ok: false };
   try {
-    const { data, error } = await supabase.functions.invoke('push-subscribe', {
-      body: { action: 'notify_task_approved', completionId },
-    });
+    const { data, error } = await invokePush({ action: 'notify_task_approved', completionId });
     if (error || data?.error) {
       console.warn('[SOP-Fast] Approval push failed:', data?.error || error?.message || error);
       return { ok: false, error: data?.error || error?.message };
@@ -357,14 +372,12 @@ export async function notifyTaskApprovedPush(completionId) {
 export async function notifyAttendancePush({ eventType, eventTime, outletId = null }) {
   if (isMockSupabase) return { ok: false };
   try {
-    const { data, error } = await supabase.functions.invoke('push-subscribe', {
-      body: {
-        action: 'notify_attendance',
-        eventType: eventType === 'checkout' ? 'checkout' : 'checkin',
-        eventTime: eventTime || new Date().toISOString(),
-        timezone: detectDeviceTimezone(),
-        outletId,
-      },
+    const { data, error } = await invokePush({
+      action: 'notify_attendance',
+      eventType: eventType === 'checkout' ? 'checkout' : 'checkin',
+      eventTime: eventTime || new Date().toISOString(),
+      timezone: detectDeviceTimezone(),
+      outletId,
     });
     if (error || data?.error) {
       console.warn('[SOP-Fast] Attendance push failed:', data?.error || error?.message || error);
@@ -380,9 +393,7 @@ export async function notifyAttendancePush({ eventType, eventTime, outletId = nu
 export async function notifyHolidayPush(holidayId) {
   if (!holidayId || isMockSupabase) return { ok: false };
   try {
-    const { data, error } = await supabase.functions.invoke('push-subscribe', {
-      body: { action: 'notify_holiday', holidayId },
-    });
+    const { data, error } = await invokePush({ action: 'notify_holiday', holidayId });
     if (error || data?.error) {
       console.warn('[SOP-Fast] Holiday push failed:', data?.error || error?.message || error);
       return { ok: false, error: data?.error || error?.message };

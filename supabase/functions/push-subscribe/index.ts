@@ -47,25 +47,30 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const authHeader = req.headers.get("Authorization");
+    const authHeader = req.headers.get("Authorization") || req.headers.get("authorization");
     if (!authHeader) {
       return json({ error: "Missing authorization header" }, 401);
     }
 
-    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-    const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
-    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-
-    const userClient = createClient(supabaseUrl, anonKey, {
-      global: { headers: { Authorization: authHeader } },
-    });
-
-    const { data: userData, error: userErr } = await userClient.auth.getUser();
-    if (userErr || !userData.user) {
-      return json({ error: "Invalid auth token" }, 401);
+    const token = authHeader.replace(/^Bearer\s+/i, "").trim();
+    if (!token) {
+      return json({ error: "Empty authorization token" }, 401);
     }
 
-    const { data: caller, error: profileErr } = await userClient
+    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
+    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+
+    const adminClient = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { persistSession: false },
+    });
+
+    const { data: userData, error: userErr } = await adminClient.auth.getUser(token);
+    if (userErr || !userData?.user) {
+      console.warn("push-subscribe auth failed:", userErr?.message || "no user");
+      return json({ error: userErr?.message || "Invalid auth token" }, 401);
+    }
+
+    const { data: caller, error: profileErr } = await adminClient
       .from("profiles")
       .select("id, restaurant_id, role, full_name")
       .eq("id", userData.user.id)
@@ -74,10 +79,6 @@ Deno.serve(async (req) => {
     if (profileErr || !caller) {
       return json({ error: "Caller profile not found" }, 403);
     }
-
-    const adminClient = createClient(supabaseUrl, serviceRoleKey, {
-      auth: { persistSession: false },
-    });
 
     const body = await req.json().catch(() => ({}));
     const action = String(body?.action || "status");
