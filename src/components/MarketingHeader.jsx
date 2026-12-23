@@ -17,6 +17,16 @@ export default function MarketingHeader({ brandName = 'Churmuri Task', onRequest
   return (
     <header className="mkt-header">
       <div className="mkt-header-inner">
+        <button
+          type="button"
+          className="mkt-menu-btn"
+          aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
+          aria-expanded={mobileMenuOpen}
+          onClick={() => setMobileMenuOpen((v) => !v)}
+        >
+          {mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
+        </button>
+
         <Link to="/" className="mkt-brand" onClick={closeMenu}>{brandName}</Link>
 
         <nav className="mkt-nav" aria-label="Main navigation">
@@ -38,22 +48,15 @@ export default function MarketingHeader({ brandName = 'Churmuri Task', onRequest
         </nav>
 
         <div className="mkt-header-actions">
-          <Link to="/login" className="mkt-nav-link mkt-desktop-only">Sign in</Link>
+          <Link to="/login" className="mkt-btn mkt-btn-primary mkt-btn-header mkt-mobile-signin" onClick={closeMenu}>
+            Sign in
+          </Link>
           <button
             type="button"
-            className="mkt-btn mkt-btn-primary mkt-btn-header"
+            className="mkt-btn mkt-btn-primary mkt-btn-header mkt-header-request"
             onClick={handleRequest}
           >
             Request access
-          </button>
-          <button
-            type="button"
-            className="mkt-menu-btn"
-            aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
-            aria-expanded={mobileMenuOpen}
-            onClick={() => setMobileMenuOpen((v) => !v)}
-          >
-            {mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
           </button>
         </div>
       </div>

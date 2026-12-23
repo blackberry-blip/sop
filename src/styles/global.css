@@ -3163,6 +3163,7 @@ html.mkt-html-active body {
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 .mkt-mobile-menu {
@@ -7215,15 +7216,40 @@ html.mkt-html-active body {
   .mkt-header-inner {
     height: 54px;
     border-radius: 15px;
+    gap: 10px;
+    padding-left: 10px;
+    padding-right: 10px;
   }
 
   .mkt-nav,
-  .mkt-btn-header {
+  .mkt-header-request {
     display: none;
   }
 
   .mkt-menu-btn {
     display: inline-flex;
+  }
+
+  .mkt-header-inner .mkt-brand {
+    font-size: 16.5px;
+    flex: 1;
+    text-align: center;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mkt-mobile-signin {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 36px;
+    padding: 0 14px;
+    font-size: 13.5px;
+    font-weight: 700;
+    border-radius: 10px;
+    white-space: nowrap;
+    text-decoration: none;
+    flex-shrink: 0;
   }
 
   .mkt-hero {
