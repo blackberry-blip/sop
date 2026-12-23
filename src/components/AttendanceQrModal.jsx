@@ -362,13 +362,13 @@ export default function AttendanceQrModal({
                       justifyContent: 'space-between',
                       padding: '10px 12px',
                       borderRadius: 12,
-                      background: 'rgba(20, 20, 20, 0.06)',
+                      background: '#ecfdf5',
                       fontSize: 14,
                       fontWeight: 700,
                     }}
                   >
                     <span>{w?.full_name || 'Staff member'}</span>
-                    <span className="w-num" style={{ fontSize: 12.5, color: '#141414' }}>
+                    <span className="w-num" style={{ fontSize: 12.5, color: '#065f46' }}>
                       {new Date(l.checked_in_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
                       {l.distance_meters !== null && l.distance_meters !== undefined ? ` · ${l.distance_meters}m` : ''}
                     </span>

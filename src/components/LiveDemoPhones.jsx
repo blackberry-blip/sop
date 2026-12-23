@@ -1,11 +1,8 @@
 import { useEffect, useState } from 'react';
 import {
   BarChart3,
-  Building2,
-  CalendarCheck2,
   Camera,
   Check,
-  ChevronDown,
   ChevronLeft,
   ClipboardList,
   Clock,
@@ -341,15 +338,6 @@ export default function LiveDemoPhones({ brandName = 'Churmuri Task' }) {
                 </div>
               )}
 
-              {/* Exact real Worker Topbar */}
-              <header className="w-topbar ld-topbar">
-                <span className="w-brand ld-brand">{brandName}</span>
-                <span className="w-attendance-strip ld-att-strip">
-                  <CalendarCheck2 size={15} color="var(--w-green)" />
-                  <span className="w-num" style={{ color: 'var(--w-green-ink)' }}>22</span>
-                </span>
-              </header>
-
               {/* Main area */}
               <div className="ld-main">
                 {runnerOpen ? (
@@ -669,18 +657,6 @@ export default function LiveDemoPhones({ brandName = 'Churmuri Task' }) {
                 </div>
               )}
 
-              {/* Exact real Manager Topbar */}
-              <header className="w-topbar m-topbar ld-topbar">
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-                  <span className="w-brand ld-brand">{brandName}</span>
-                  <span className="m-chip-btn ld-outlet-chip">
-                    <Building2 size={10} />
-                    <span>Main Branch</span>
-                    <ChevronDown size={10} />
-                  </span>
-                </div>
-              </header>
-
               {/* Main Area */}
               <div className="ld-main">
                 {reviewOpen ? (
@@ -704,16 +680,16 @@ export default function LiveDemoPhones({ brandName = 'Churmuri Task' }) {
 
                     <div className="ld-proof-list">
                       <div className="ld-proof-row">
-                        <Check size={13} color="#141414" strokeWidth={3} />
+                        <Check size={13} color="#16a34a" strokeWidth={3} />
                         <span>Gas &amp; hood vents checked</span>
                       </div>
                       <div className="ld-proof-row">
-                        <Check size={13} color="#141414" strokeWidth={3} />
+                        <Check size={13} color="#16a34a" strokeWidth={3} />
                         <span>Walk-in chiller temp</span>
                         <strong className="w-num">3.5°C</strong>
                       </div>
                       <div className="ld-proof-row">
-                        <Check size={13} color="#141414" strokeWidth={3} />
+                        <Check size={13} color="#16a34a" strokeWidth={3} />
                         <span>Grill photo proof</span>
                         <span className="ld-step-pill is-green">
                           <Camera size={11} />
@@ -829,7 +805,7 @@ export default function LiveDemoPhones({ brandName = 'Churmuri Task' }) {
                           </div>
                           <button
                             type="button"
-                            className="w-btn w-btn-primary w-btn-sm ld-action-btn"
+                            className="w-btn w-btn-blue w-btn-sm ld-action-btn"
                             onClick={(e) => {
                               e.stopPropagation();
                               pauseAuto();
@@ -858,7 +834,7 @@ export default function LiveDemoPhones({ brandName = 'Churmuri Task' }) {
                         </div>
                         <span
                           className="w-btn w-btn-sm w-btn-subtle ld-action-btn"
-                          style={{ color: 'var(--w-green-ink)' }}
+                          style={{ color: '#065f46', background: '#ecfdf5', borderColor: '#86efac' }}
                         >
                           <ShieldCheck size={13} strokeWidth={2.6} />
                           <span>Approved</span>

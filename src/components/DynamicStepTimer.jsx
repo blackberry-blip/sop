@@ -63,7 +63,7 @@ export default function DynamicStepTimer({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 800, color: timerDone ? '#141414' : 'var(--w-tab-accent)' }}>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 800, color: timerDone ? '#065f46' : 'var(--w-tab-accent)' }}>
           {timerDone ? <Check size={15} strokeWidth={3} /> : <Clock size={15} />}
           <span className="w-num" style={{ fontSize: 18, fontWeight: 900 }}>
             {timerDone ? `${formatSecs(target)} done` : formatSecs(remaining)}
@@ -97,7 +97,7 @@ export default function DynamicStepTimer({
       <div className="w-progress" style={{ height: 6 }}>
         <div
           className="w-progress-fill"
-          style={{ width: `${timerDone ? 100 : pct}%`, background: timerDone ? '#141414' : undefined }}
+          style={{ width: `${timerDone ? 100 : pct}%`, background: timerDone ? '#16a34a' : undefined }}
         />
       </div>
     </div>

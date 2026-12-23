@@ -251,9 +251,13 @@ body {
   --w-tab-soft: rgba(20, 20, 20, 0.08);
   --w-tab-border: rgba(20, 20, 20, 0.16);
 
-  --w-green: #141414;
-  --w-green-soft: rgba(20, 20, 20, 0.08);
-  --w-green-ink: #141414;
+  --w-green: #16a34a;
+  --w-green-soft: rgba(220, 252, 231, 0.85);
+  --w-green-ink: #065f46;
+
+  --w-blue: #2563eb;
+  --w-blue-soft: rgba(219, 234, 254, 0.9);
+  --w-blue-ink: #1d4ed8;
 
   --w-amber: #52524e;
   --w-amber-soft: rgba(20, 20, 20, 0.09);
@@ -837,11 +841,18 @@ body {
   filter: brightness(0.94);
 }
 .w-btn-green {
-  background: var(--w-tab-accent);
+  background: #16a34a;
   color: #ffffff;
 }
 .w-btn-green:hover:not(:disabled) {
-  filter: brightness(0.92);
+  background: #15803d;
+}
+.w-btn-blue {
+  background: #2563eb;
+  color: #ffffff;
+}
+.w-btn-blue:hover:not(:disabled) {
+  background: #1d4ed8;
 }
 .w-btn-subtle {
   background: var(--w-surface);
@@ -905,8 +916,8 @@ body {
   transform: scale(0.985);
 }
 .w-task-card.is-done {
-  background: rgba(255, 255, 255, 0.36);
-  border-color: rgba(255, 255, 255, 0.58);
+  background: rgba(236, 253, 245, 0.62);
+  border-color: rgba(134, 239, 172, 0.65);
   box-shadow: 0 4px 14px rgba(15, 28, 24, 0.04);
 }
 
@@ -1117,8 +1128,8 @@ body {
   transition: background 0.15s ease, border-color 0.15s ease;
 }
 .w-step-card.done {
-  background: rgba(255, 255, 255, 0.82);
-  border-color: rgba(20, 20, 20, 0.24);
+  background: rgba(220, 252, 231, 0.72);
+  border-color: rgba(22, 163, 74, 0.35);
 }
 .w-check-btn {
   width: 34px;
@@ -1138,8 +1149,8 @@ body {
   transform: scale(0.92);
 }
 .w-check-btn.done {
-  background: #141414;
-  border-color: #141414;
+  background: #16a34a;
+  border-color: #16a34a;
 }
 
 .w-step-inline-note {
@@ -1295,8 +1306,8 @@ body {
   grid-template-columns: repeat(3, 1fr);
 }
 .w-att-stat {
-  background: rgba(20, 20, 20, 0.04);
-  border: 1.5px solid rgba(20, 20, 20, 0.12);
+  background: rgba(220, 252, 231, 0.62);
+  border: 1.5px solid rgba(22, 163, 74, 0.24);
   border-radius: 16px;
   padding: 12px 13px;
 }
@@ -1376,9 +1387,9 @@ body {
   color: #9ca59a;
 }
 .w-cal-day.present {
-  background: #141414;
+  background: #16a34a;
   color: #ffffff;
-  border-color: #141414;
+  border-color: #15803d;
 }
 .w-cal-day.leave {
   background: #6b6b66;
@@ -1391,12 +1402,12 @@ body {
   border-color: #fca5a5;
 }
 .w-cal-day.today:not(.present):not(.leave):not(.absent) {
-  border-color: #141414;
-  color: #141414;
+  border-color: #15803d;
+  color: #15803d;
 }
 .w-cal-day.today.present,
 .w-cal-day.today.leave {
-  box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px #141414;
+  box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px #16a34a;
 }
 .w-cal-day.selected {
   box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px var(--w-tab-accent);
@@ -1424,7 +1435,7 @@ body {
   display: inline-block;
 }
 .w-legend-dot.present {
-  background: #141414;
+  background: #16a34a;
 }
 .w-legend-dot.leave {
   background: #6b6b66;
@@ -1435,7 +1446,7 @@ body {
 }
 .w-legend-dot.today {
   background: #ffffff;
-  border: 2px solid #141414;
+  border: 2px solid #15803d;
 }
 
 .w-cal-detail {
@@ -1485,7 +1496,7 @@ body {
   max-width: 36px;
   height: 64px;
   border-radius: 10px;
-  background: rgba(20, 20, 20, 0.08);
+  background: #e6f2e8;
   display: flex;
   align-items: flex-end;
   overflow: hidden;
@@ -1493,7 +1504,7 @@ body {
 .w-bar-fill {
   width: 100%;
   border-radius: 10px;
-  background: #141414;
+  background: #16a34a;
   transition: height 0.3s var(--w-ease);
 }
 .w-bar-lbl {
@@ -1670,10 +1681,10 @@ body {
   transform: scale(0.95);
 }
 .w-checkin-icon-btn.is-done {
-  background: #141414;
+  background: #16a34a;
   border-color: rgba(255, 255, 255, 0.9);
   color: #ffffff;
-  box-shadow: 0 6px 16px rgba(20, 20, 20, 0.22);
+  box-shadow: 0 6px 16px rgba(22, 163, 74, 0.28);
 }
 .w-checkin-icon-btn.is-checked-in {
   background: #dc2626;
@@ -1695,6 +1706,14 @@ body {
 }
 .w-report-icon-btn {
   position: relative;
+  background: #2563eb;
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.88);
+  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.28);
+}
+.w-report-icon-btn:hover {
+  background: #1d4ed8;
+  box-shadow: 0 8px 20px rgba(37, 99, 235, 0.36);
 }
 .w-icon-badge {
   position: absolute;
@@ -1896,13 +1915,13 @@ body {
   width: 19px;
   height: 19px;
   border-radius: 999px;
-  background: #141414;
+  background: #16a34a;
   color: #ffffff;
   border: 2px solid #ffffff;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 2px 6px rgba(20, 20, 20, 0.25);
+  box-shadow: 0 2px 6px rgba(22, 163, 74, 0.32);
 }
 .m-avatar-tick.is-lg {
   width: 22px;
@@ -1934,9 +1953,9 @@ body {
   margin-bottom: 14px;
 }
 .m-today-status.is-in {
-  background: #141414;
-  color: #ffffff;
-  border: 1px solid #141414;
+  background: #ecfdf5;
+  color: #065f46;
+  border: 1px solid #86efac;
 }
 .m-today-status.is-out {
   background: rgba(20, 20, 20, 0.06);
@@ -1955,8 +1974,8 @@ body {
   text-align: center;
 }
 .m-staff-stat.is-present {
-  background: rgba(20, 20, 20, 0.07);
-  color: #141414;
+  background: #ecfdf5;
+  color: #065f46;
 }
 .m-staff-stat.is-absent {
   background: #fef2f2;
@@ -2006,7 +2025,7 @@ body {
   transition: width 0.25s ease;
 }
 .m-att-seg.is-present {
-  background: #141414;
+  background: #16a34a;
 }
 .m-att-seg.is-leave {
   background: #73736e;
@@ -2129,7 +2148,7 @@ body {
   width: 56px;
   height: 56px;
   border-radius: 999px;
-  background: #141414;
+  background: #16a34a;
   color: #ffffff;
   display: inline-flex;
   align-items: center;
@@ -2138,7 +2157,7 @@ body {
 .w-checkin-done-label {
   font-size: 18px;
   font-weight: 900;
-  color: #141414;
+  color: #065f46;
 }
 .w-redo-badge {
   display: inline-flex;
@@ -2197,11 +2216,11 @@ body {
   transform: scale(0.985);
 }
 .w-checkin-card.is-done {
-  background: rgba(255, 255, 255, 0.82);
-  border-color: rgba(20, 20, 20, 0.2);
+  background: rgba(220, 252, 231, 0.78);
+  border-color: rgba(22, 163, 74, 0.35);
 }
 .w-checkin-card.is-done:hover {
-  background: rgba(255, 255, 255, 0.94);
+  background: rgba(209, 250, 229, 0.92);
 }
 .w-checkin-left {
   display: inline-flex;
@@ -2222,7 +2241,7 @@ body {
   flex-shrink: 0;
 }
 .w-checkin-card.is-done .w-checkin-icon {
-  background: #141414;
+  background: #16a34a;
   color: #ffffff;
 }
 .w-checkin-body {
@@ -2236,7 +2255,7 @@ body {
   line-height: 1.25;
 }
 .w-checkin-card.is-done .w-checkin-title {
-  color: #141414;
+  color: #065f46;
 }
 .w-checkin-sub {
   display: block;
@@ -2247,7 +2266,7 @@ body {
   line-height: 1.25;
 }
 .w-checkin-card.is-done .w-checkin-sub {
-  color: #52524e;
+  color: #047857;
 }
 .w-checkin-action {
   display: inline-flex;
@@ -2263,8 +2282,8 @@ body {
   flex-shrink: 0;
 }
 .w-checkin-card.is-done .w-checkin-action {
-  color: #141414;
-  background: rgba(20, 20, 20, 0.08);
+  color: #065f46;
+  background: rgba(22, 163, 74, 0.14);
 }
 
 /* Clickable Manager Report Tiles */
@@ -2288,8 +2307,8 @@ body {
   box-shadow: 0 0 0 3px rgba(20, 20, 20, 0.12);
 }
 .m-report-tile-btn.is-selected-green {
-  border-color: #141414;
-  box-shadow: 0 0 0 3px rgba(20, 20, 20, 0.12);
+  border-color: #16a34a;
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.18);
 }
 .m-report-tile-btn.is-selected-ink {
   border-color: rgba(20, 20, 20, 0.45);
@@ -6460,7 +6479,7 @@ html.mkt-html-active body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 2px 12px 12px;
+  padding: 12px 12px 12px;
 }
 
 .ld-view-stack {
@@ -6704,8 +6723,8 @@ html.mkt-html-active body {
 }
 
 .ld-step-card.is-done {
-  background: rgba(255, 255, 255, 0.86);
-  border-color: rgba(20, 20, 20, 0.24);
+  background: rgba(220, 252, 231, 0.85);
+  border-color: rgba(22, 163, 74, 0.35);
 }
 
 .ld-check {
@@ -6723,8 +6742,8 @@ html.mkt-html-active body {
 }
 
 .ld-step-card.is-done .ld-check {
-  background: #141414;
-  border-color: #141414;
+  background: #16a34a;
+  border-color: #16a34a;
 }
 
 .ld-step-text {
@@ -6752,8 +6771,8 @@ html.mkt-html-active body {
 }
 
 .ld-step-pill.is-green {
-  background: rgba(20, 20, 20, 0.08);
-  color: #141414;
+  background: #dcfce7;
+  color: #065f46;
 }
 
 .ld-submit-btn {
@@ -6869,13 +6888,13 @@ html.mkt-html-active body {
   width: 6px;
   height: 6px;
   border-radius: 999px;
-  background: #141414;
-  opacity: 0.4;
+  background: #16a34a;
+  opacity: 0.45;
 }
 
 .ld-sync-dot.is-pulse {
   opacity: 1;
-  box-shadow: 0 0 0 5px rgba(20, 20, 20, 0.14);
+  box-shadow: 0 0 0 5px rgba(22, 163, 74, 0.18);
   animation: ld-dot-pop 0.8s ease infinite alternate;
 }
 
@@ -6915,7 +6934,7 @@ html.mkt-html-active body {
 }
 
 .ld-dot.is-done {
-  background: #141414;
+  background: #16a34a;
 }
 
 .ld-dot.is-active {

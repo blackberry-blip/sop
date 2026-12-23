@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { X, Bell, BellOff, Check, Send, Smartphone } from 'lucide-react';
+import { X, Bell, BellOff, Check, Smartphone } from 'lucide-react';
 import {
   DEFAULT_NOTIFICATION_PREFS,
   detectDeviceTimezone,
@@ -12,7 +12,6 @@ import {
   saveNotificationPreferences,
   enableDevicePush,
   disableDevicePush,
-  sendTestPush,
   isAlertSoundEnabled,
   setAlertSoundEnabled,
   playNotificationChime,
@@ -23,7 +22,6 @@ const REMINDER_OPTIONS = [10, 15, 30, 60];
 export default function PushNotificationsModal({ open, onClose, userId, restaurantId, role = 'worker' }) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [testing, setTesting] = useState(false);
   const [prefs, setPrefs] = useState({ ...DEFAULT_NOTIFICATION_PREFS });
   const [serverStatus, setServerStatus] = useState({ configured: false, publicKey: null, activeDevices: 0, reachable: false });
   const [subscribed, setSubscribed] = useState(false);
@@ -106,22 +104,6 @@ export default function PushNotificationsModal({ open, onClose, userId, restaura
     setSubscribed(true);
     await updatePref({ push_enabled: true });
     setMessage({ tone: 'ok', text: 'Push alerts enabled for this device.' });
-  };
-
-  const handleTest = async () => {
-    setTesting(true);
-    setMessage(null);
-    const res = await sendTestPush();
-    setTesting(false);
-    if (!res.ok) {
-      setMessage({ tone: 'warn', text: res.error });
-      return;
-    }
-    if (res.delivered > 0) {
-      setMessage({ tone: 'ok', text: `Test alert sent to ${res.delivered} device${res.delivered === 1 ? '' : 's'}.` });
-    } else {
-      setMessage({ tone: 'info', text: 'No active device accepted the test push yet.' });
-    }
   };
 
   const isManager = role === 'owner' || role === 'manager';
@@ -242,12 +224,12 @@ export default function PushNotificationsModal({ open, onClose, userId, restaura
                 gap: 12,
                 padding: '12px 14px',
                 borderRadius: 14,
-                background: subscribed ? 'rgba(20, 20, 20, 0.08)' : 'rgba(20, 20, 20, 0.04)',
+                background: subscribed ? '#ecfdf5' : 'rgba(20, 20, 20, 0.04)',
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
                 {subscribed ? (
-                  <Bell size={20} color="#141414" />
+                  <Bell size={20} color="#16a34a" />
                 ) : (
                   <BellOff size={20} color="var(--w-muted)" />
                 )}
@@ -370,13 +352,13 @@ export default function PushNotificationsModal({ open, onClose, userId, restaura
                   borderRadius: 10,
                   background:
                     message.tone === 'ok'
-                      ? '#141414'
+                      ? '#ecfdf5'
                       : message.tone === 'warn'
                       ? '#fef2f2'
                       : 'rgba(20, 20, 20, 0.06)',
                   color:
                     message.tone === 'ok'
-                      ? '#ffffff'
+                      ? '#065f46'
                       : message.tone === 'warn'
                       ? '#b91c1c'
                       : '#141414',
@@ -387,16 +369,7 @@ export default function PushNotificationsModal({ open, onClose, userId, restaura
               </div>
             )}
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, marginTop: 4 }}>
-              <button
-                type="button"
-                className="w-btn w-btn-subtle w-btn-sm"
-                disabled={testing || !subscribed || !serverStatus.configured}
-                onClick={handleTest}
-              >
-                <Send size={14} />
-                <span>{testing ? 'Sending...' : 'Send test'}</span>
-              </button>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 4 }}>
               <button type="button" className="w-btn w-btn-primary w-btn-sm" onClick={onClose}>
                 <Check size={15} />
                 <span>Done</span>

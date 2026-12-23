@@ -375,18 +375,18 @@ export default function TodayProgress({
                 className={`m-report-tile-btn ${taskFilter === 'approved' ? 'is-selected-green' : ''}`}
                 onClick={() => jumpToFilter('approved')}
                 style={{
-                  background: '#141414',
-                  color: '#ffffff',
+                  background: '#dcfce7',
+                  color: '#065f46',
                   borderRadius: 16,
                   padding: '13px 12px',
                   textAlign: 'center',
                 }}
                 aria-label={`View ${approvedRows.length} approved tasks`}
               >
-                <div className="w-num" style={{ fontSize: 26, fontWeight: 900, color: '#ffffff', lineHeight: 1.05 }}>
+                <div className="w-num" style={{ fontSize: 26, fontWeight: 900, color: '#065f46', lineHeight: 1.05 }}>
                   {approvedRows.length}
                 </div>
-                <div style={{ fontSize: 12.5, fontWeight: 800, color: 'rgba(255, 255, 255, 0.85)', marginTop: 4 }}>
+                <div style={{ fontSize: 12.5, fontWeight: 800, color: '#047857', marginTop: 4 }}>
                   Approved
                 </div>
               </button>
@@ -494,7 +494,7 @@ export default function TodayProgress({
                 style={{
                   height: '100%',
                   width: `${approvedPct}%`,
-                  background: '#141414',
+                  background: '#16a34a',
                   transition: 'width 0.35s cubic-bezier(0.22,1,0.36,1)',
                 }}
               />
@@ -686,7 +686,7 @@ export default function TodayProgress({
                           className="m-dept-bar-fill"
                           style={{
                             width: `${dept.pct}%`,
-                            background: dept.done === dept.total ? '#141414' : '#52524e',
+                            background: dept.done === dept.total ? '#16a34a' : '#52524e',
                           }}
                         />
                       </div>
@@ -850,7 +850,7 @@ export default function TodayProgress({
                 {r.completion ? (
                   <button
                     type="button"
-                    className={`w-btn w-btn-sm ${isSubmitted ? 'w-btn-primary' : 'w-btn-subtle'}`}
+                    className="w-btn w-btn-sm w-btn-blue"
                     onClick={(e) => {
                       e.stopPropagation();
                       openViewer(r, e);
@@ -994,8 +994,9 @@ function CompletionViewer({
               marginBottom: 12,
               padding: '10px 14px',
               borderRadius: 14,
-              background: '#141414',
-              color: '#ffffff',
+              background: '#ecfdf5',
+              color: '#065f46',
+              border: '1px solid #86efac',
               display: 'flex',
               alignItems: 'center',
               gap: 8,
@@ -1051,7 +1052,7 @@ function CompletionViewer({
                   alignItems: 'flex-start',
                   padding: 12,
                   borderRadius: 16,
-                  background: s?.done ? 'rgba(20, 20, 20, 0.06)' : 'rgba(255, 255, 255, 0.72)',
+                  background: s?.done ? '#ecfdf5' : 'rgba(255, 255, 255, 0.72)',
                 }}
               >
                 <div
@@ -1059,7 +1060,7 @@ function CompletionViewer({
                     width: 28,
                     height: 28,
                     borderRadius: 9,
-                    background: s?.done ? '#141414' : 'rgba(20, 20, 20, 0.14)',
+                    background: s?.done ? '#16a34a' : 'rgba(20, 20, 20, 0.14)',
                     color: '#ffffff',
                     display: 'flex',
                     alignItems: 'center',
@@ -1092,7 +1093,7 @@ function CompletionViewer({
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12.5, fontWeight: 800, color: 'var(--w-muted)' }}>
                           <Banknote size={14} /> Drawer cash total
                         </span>
-                        <span className="w-num" style={{ fontSize: 16, fontWeight: 900, color: '#141414' }}>
+                        <span className="w-num" style={{ fontSize: 16, fontWeight: 900, color: '#065f46' }}>
                           {formatCashAmount(cashTotal)}
                         </span>
                       </div>
@@ -1148,7 +1149,7 @@ function CompletionViewer({
                         Open: {s.opening_count ?? '—'} → Close: {s.closing_count ?? '—'} {step.unit || ''}
                       </span>
                       {invDiff !== null && (
-                        <span style={{ color: invDiff < 0 ? '#dc2626' : '#141414' }}>
+                        <span style={{ color: invDiff < 0 ? '#dc2626' : '#065f46' }}>
                           Used: {invDiff} {step.unit || ''}
                         </span>
                       )}
@@ -1167,7 +1168,7 @@ function CompletionViewer({
                         border: `1px solid ${tempEval?.ok === false ? '#fecaca' : '#e2e8f0'}`,
                         fontSize: 13.5,
                         fontWeight: 900,
-                        color: tempEval?.ok === false ? '#dc2626' : '#141414',
+                        color: tempEval?.ok === false ? '#dc2626' : '#065f46',
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: 6,
@@ -1192,7 +1193,7 @@ function CompletionViewer({
                         border: `1px solid ${expEval?.status === 'expired' ? '#fecaca' : 'rgba(20, 20, 20, 0.14)'}`,
                         fontSize: 13.5,
                         fontWeight: 800,
-                        color: expEval?.status === 'expired' ? '#dc2626' : expEval?.status === 'soon' ? '#dc2626' : '#141414',
+                        color: expEval?.status === 'expired' ? '#dc2626' : expEval?.status === 'soon' ? '#dc2626' : '#065f46',
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: 6,
@@ -1218,7 +1219,7 @@ function CompletionViewer({
                         border: `1px solid ${s.answer === 'no' ? '#fecaca' : 'rgba(20, 20, 20, 0.14)'}`,
                         fontSize: 13.5,
                         fontWeight: 800,
-                        color: s.answer === 'no' ? '#dc2626' : '#141414',
+                        color: s.answer === 'no' ? '#dc2626' : '#065f46',
                       }}
                     >
                       <div>{s.answer === 'yes' ? 'Yes' : 'No'}</div>
@@ -1269,7 +1270,7 @@ function CompletionViewer({
                           border: `1px solid ${outOfRange ? '#fecaca' : '#e2e8f0'}`,
                           fontSize: 13.5,
                           fontWeight: 900,
-                          color: outOfRange ? '#dc2626' : '#141414',
+                          color: outOfRange ? '#dc2626' : '#065f46',
                           display: 'inline-flex',
                           alignItems: 'center',
                           gap: 6,
@@ -1407,7 +1408,7 @@ function CompletionViewer({
                         border: '1px solid rgba(20, 20, 20, 0.14)',
                         fontSize: 13,
                         fontWeight: 800,
-                        color: '#141414',
+                        color: '#065f46',
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: 6,
@@ -1431,7 +1432,7 @@ function CompletionViewer({
                         border: '1px solid #e2e8f0',
                         fontSize: 13,
                         fontWeight: 800,
-                        color: '#141414',
+                        color: s.approval_status === 'approved' ? '#065f46' : '#141414',
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: 6,

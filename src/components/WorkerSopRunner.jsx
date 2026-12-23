@@ -624,9 +624,9 @@ export default function WorkerSopRunner({
               marginBottom: 14,
               padding: '11px 14px',
               borderRadius: 16,
-              background: '#141414',
-              border: '1.5px solid #141414',
-              color: '#ffffff',
+              background: '#ecfdf5',
+              border: '1.5px solid #86efac',
+              color: '#065f46',
               display: 'flex',
               gap: 8,
               alignItems: 'center',
@@ -762,7 +762,7 @@ export default function WorkerSopRunner({
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12.5, fontWeight: 800, color: 'var(--w-muted)' }}>
                           <Banknote size={14} /> Count drawer bills & coins
                         </span>
-                        <span className="w-num" style={{ fontSize: 16, fontWeight: 900, color: '#141414' }}>
+                        <span className="w-num" style={{ fontSize: 16, fontWeight: 900, color: '#065f46' }}>
                           {formatCashAmount(cashTotal)}
                         </span>
                       </div>
@@ -802,7 +802,7 @@ export default function WorkerSopRunner({
                           <Package size={14} /> Stock count {step.unit ? `(${step.unit})` : ''}
                         </span>
                         {invDiff !== null && (
-                          <span className="w-num" style={{ fontSize: 13.5, fontWeight: 900, color: invDiff < 0 ? '#dc2626' : '#141414' }}>
+                          <span className="w-num" style={{ fontSize: 13.5, fontWeight: 900, color: invDiff < 0 ? '#dc2626' : '#065f46' }}>
                             Used: {invDiff}{step.unit ? ` ${step.unit}` : ''}
                           </span>
                         )}
@@ -853,7 +853,7 @@ export default function WorkerSopRunner({
                           )}
                         </span>
                         {tempEval?.label && (
-                          <span style={{ fontSize: 12.5, fontWeight: 900, color: tempEval.ok ? '#141414' : '#dc2626' }}>
+                          <span style={{ fontSize: 12.5, fontWeight: 900, color: tempEval.ok ? '#065f46' : '#dc2626' }}>
                             {tempEval.label}
                           </span>
                         )}
@@ -884,7 +884,7 @@ export default function WorkerSopRunner({
                             style={{
                               fontSize: 12.5,
                               fontWeight: 900,
-                              color: expEval.status === 'expired' ? '#dc2626' : expEval.status === 'soon' ? '#dc2626' : '#141414',
+                              color: expEval.status === 'expired' ? '#dc2626' : expEval.status === 'soon' ? '#dc2626' : '#065f46',
                             }}
                           >
                             {expEval.label}
@@ -917,7 +917,7 @@ export default function WorkerSopRunner({
                     <div style={{ marginTop: 10, padding: 12, borderRadius: 14, background: 'rgba(255,255,255,0.72)', border: '1px solid #e2e8f0' }}>
                       <div className="m-grid-2">
                         {[
-                          { val: 'yes', label: 'Yes', activeBg: '#141414', activeBorder: '#141414', activeColor: '#ffffff' },
+                          { val: 'yes', label: 'Yes', activeBg: '#ecfdf5', activeBorder: '#16a34a', activeColor: '#065f46' },
                           { val: 'no', label: 'No', activeBg: '#fef2f2', activeBorder: '#dc2626', activeColor: '#dc2626' },
                         ].map((opt) => {
                           const selected = cs.answer === opt.val;
@@ -1223,7 +1223,7 @@ export default function WorkerSopRunner({
                           gap: 6,
                           fontSize: 13,
                           fontWeight: 800,
-                          color: cs.approval_status === 'approved' ? '#141414' : cs.approval_requested ? '#141414' : 'var(--w-muted)',
+                          color: cs.approval_status === 'approved' ? '#065f46' : cs.approval_requested ? '#141414' : 'var(--w-muted)',
                         }}
                       >
                         <ShieldCheck size={16} />

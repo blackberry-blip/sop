@@ -226,7 +226,7 @@ export default function StaffDetailsModal({
 
   const ratingColor =
     metrics.ratingTone === 'good'
-      ? '#141414'
+      ? '#065f46'
       : metrics.ratingTone === 'warn'
       ? '#52524e'
       : metrics.ratingTone === 'bad'
@@ -235,7 +235,7 @@ export default function StaffDetailsModal({
 
   const ratingBg =
     metrics.ratingTone === 'good'
-      ? 'rgba(20, 20, 20, 0.08)'
+      ? '#ecfdf5'
       : metrics.ratingTone === 'warn'
       ? 'rgba(20, 20, 20, 0.05)'
       : metrics.ratingTone === 'bad'

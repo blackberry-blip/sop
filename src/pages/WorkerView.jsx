@@ -890,7 +890,7 @@ export default function WorkerView() {
                             {doneTasks.length > 0 && (
                               <button
                                 type="button"
-                                className="w-btn w-btn-subtle w-btn-sm"
+                                className="w-btn w-btn-blue w-btn-sm"
                                 style={{ marginTop: 14 }}
                                 onClick={() => setTaskFilter('completed')}
                               >
@@ -926,7 +926,7 @@ export default function WorkerView() {
                                     style={{
                                       fontSize: 13.5,
                                       fontWeight: 800,
-                                      color: dueRepeatCount > 0 ? '#dc2626' : isApproved ? '#141414' : 'var(--w-tab-accent)',
+                                      color: dueRepeatCount > 0 ? '#dc2626' : isApproved ? '#065f46' : 'var(--w-tab-accent)',
                                       marginTop: 2,
                                     }}
                                   >
@@ -940,7 +940,13 @@ export default function WorkerView() {
                                 <button
                                   type="button"
                                   className="w-btn w-btn-sm w-btn-subtle"
-                                  style={dueRepeatCount > 0 ? { color: '#dc2626' } : isApproved ? { color: '#141414' } : undefined}
+                                  style={
+                                    dueRepeatCount > 0
+                                      ? { color: '#dc2626' }
+                                      : isApproved
+                                      ? { color: '#065f46', background: '#ecfdf5', borderColor: '#86efac' }
+                                      : undefined
+                                  }
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     openTask(sop, e, true);
