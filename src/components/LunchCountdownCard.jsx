@@ -1,4 +1,4 @@
-import { QrCode, Check, UtensilsCrossed, AlertTriangle, Bell, BellRing } from 'lucide-react';
+import { QrCode, Check, UtensilsCrossed, AlertTriangle, Bell } from 'lucide-react';
 import { formatCountdownClock } from '../lib/lunchBreak.js';
 
 const RING_SIZE = 196;
@@ -125,12 +125,6 @@ export default function LunchCountdownCard({
           <Bell size={14} />
           <span>Show timer in notification bar</span>
         </button>
-      )}
-      {notificationPermission === 'granted' && (
-        <div className="w-lunch-notif-active">
-          <BellRing size={13} />
-          <span>Timer active in notification bar until QR scan</span>
-        </div>
       )}
     </section>
   );

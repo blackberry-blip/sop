@@ -9290,27 +9290,21 @@ select.obm-input {
   background: #ffffff;
   border-color: rgba(20, 20, 20, 0.3);
 }
-.w-lunch-notif-active {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 800;
-  color: #065f46;
-}
-.w-lunch-card.is-overdue .w-lunch-notif-active {
-  color: #b91c1c;
-}
-
 /* ============================================================================
    Manager / Owner Team Live Status, Search & Filter Popover
    ============================================================================ */
-.m-team-stats {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+.m-team-top-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
   gap: 8px;
   margin-bottom: 12px;
+}
+.m-qr-icon-btn {
+  width: 40px;
+  min-width: 40px;
+  padding: 0;
+  justify-content: center;
 }
 @media (max-width: 520px) {
   .m-team-stats {

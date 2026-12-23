@@ -71,7 +71,7 @@ export async function syncLunchBreakNotification({
   }
 
   const phaseChanged = phase !== lastPhase;
-  const minIntervalMs = phase === 'overdue' ? 60000 : phase === 'warning' ? 15000 : 30000;
+  const minIntervalMs = 1000;
   if (!force && !phaseChanged && nowMs - lastUpdateMs < minIntervalMs) {
     return false;
   }
@@ -82,17 +82,8 @@ export async function syncLunchBreakNotification({
     ? `+${formatCountdownClock(status.overdueMs)}`
     : formatCountdownClock(status.remainingMs);
 
-  const title = isOverdue
-    ? `Lunch overdue (${timeText})`
-    : isWarning
-    ? `Lunch ending soon · ${timeText}`
-    : `Lunch break · ${timeText} left`;
-
-  const body = isOverdue
-    ? `Lunch ended at ${status.endLabel}. Scan the outlet QR right now to return.`
-    : isWarning
-    ? `Ends at ${status.endLabel}. Head back and scan the outlet QR.`
-    : `Scheduled ${status.startLabel} – ${status.endLabel}. Scan the outlet QR when you return.`;
+  const title = `Lunch from ${status.startLabel}`;
+  const body = isOverdue ? `Late ${timeText}` : `${timeText} left`;
 
   const options = {
     body,
@@ -107,9 +98,6 @@ export async function syncLunchBreakNotification({
       url: '/?tab=tasks&action=lunch_return',
       kind: isOverdue ? 'lunch_overdue' : 'lunch_timer',
     },
-    actions: [
-      { action: 'scan_qr', title: 'Scan QR to return' },
-    ],
   };
 
   lastPhase = phase;

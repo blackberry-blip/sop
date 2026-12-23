@@ -12,7 +12,6 @@ import {
   AlertTriangle,
   Clock,
   LogOut,
-  UserCheck,
   UserX,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase.js';
@@ -560,96 +559,26 @@ export default function WorkersManager({
     onChange();
   };
 
-  const toggleQuickStatus = (nextStatus) => {
-    setStatusFilter((curr) => (curr === nextStatus ? 'all' : nextStatus));
-  };
-
-  const totalOnBreak = statusCounts.lunch + statusCounts.lunch_overdue;
-
   return (
     <div>
-      {/* Clean Header */}
-      <div className="m-toolbar" style={{ marginBottom: 14 }}>
-        <div>
-          <h1 style={{ fontSize: 26, fontWeight: 900, letterSpacing: '-0.02em', margin: 0, color: 'var(--w-ink)' }}>
-            Team
-          </h1>
-          <div className="m-meta-line w-num">
-            {workers.length} {workers.length === 1 ? 'staff member' : 'staff members'}
-            {workers.length > 0 ? ` · ${statusCounts.present} present today` : ''}
-          </div>
-        </div>
-        <div className="m-toolbar-actions">
-          {onOpenAttendanceQr && (
-            <button type="button" className="w-btn w-btn-subtle w-btn-sm" onClick={onOpenAttendanceQr}>
-              <QrCode size={16} />
-              <span>Attendance QR</span>
-            </button>
-          )}
-          <button type="button" className="w-btn w-btn-primary w-btn-sm" onClick={openAdd}>
-            <Plus size={16} />
-            <span>Add staff</span>
+      {/* Right-aligned QR icon button + Add staff button */}
+      <div className="m-team-top-actions">
+        {onOpenAttendanceQr && (
+          <button
+            type="button"
+            className="w-btn w-btn-subtle w-btn-sm m-qr-icon-btn"
+            onClick={onOpenAttendanceQr}
+            aria-label="Attendance QR"
+            title="Attendance QR"
+          >
+            <QrCode size={18} />
           </button>
-        </div>
+        )}
+        <button type="button" className="w-btn w-btn-primary w-btn-sm" onClick={openAdd}>
+          <Plus size={16} />
+          <span>Add staff</span>
+        </button>
       </div>
-
-      {/* Live Attendance & Break Summary Strip (tap any card to filter) */}
-      {workers.length > 0 && (
-        <div className="m-team-stats" role="group" aria-label="Live team status summary">
-          <button
-            type="button"
-            className={`m-team-stat is-present ${statusFilter === 'on_duty' ? 'active' : ''}`}
-            onClick={() => toggleQuickStatus('on_duty')}
-          >
-            <div className="m-team-stat-top">
-              <UserCheck size={14} />
-              <span>On duty</span>
-            </div>
-            <div className="m-team-stat-val w-num">{statusCounts.on_duty}</div>
-          </button>
-
-          <button
-            type="button"
-            className={`m-team-stat is-lunch ${statusFilter === 'lunch' || statusFilter === 'lunch_overdue' ? 'active' : ''} ${statusCounts.lunch_overdue > 0 ? 'has-alert' : ''}`}
-            onClick={() => toggleQuickStatus('lunch')}
-          >
-            <div className="m-team-stat-top">
-              {statusCounts.lunch_overdue > 0 ? <AlertTriangle size={14} /> : <UtensilsCrossed size={14} />}
-              <span>On break</span>
-            </div>
-            <div className="m-team-stat-val w-num">
-              {totalOnBreak}
-              {statusCounts.lunch_overdue > 0 && (
-                <span className="m-team-stat-sub"> ({statusCounts.lunch_overdue} late)</span>
-              )}
-            </div>
-          </button>
-
-          <button
-            type="button"
-            className={`m-team-stat is-out ${statusFilter === 'checked_out' ? 'active' : ''}`}
-            onClick={() => toggleQuickStatus('checked_out')}
-          >
-            <div className="m-team-stat-top">
-              <LogOut size={14} />
-              <span>Checked out</span>
-            </div>
-            <div className="m-team-stat-val w-num">{statusCounts.checked_out}</div>
-          </button>
-
-          <button
-            type="button"
-            className={`m-team-stat is-absent ${statusFilter === 'absent' ? 'active' : ''}`}
-            onClick={() => toggleQuickStatus('absent')}
-          >
-            <div className="m-team-stat-top">
-              <UserX size={14} />
-              <span>Absent</span>
-            </div>
-            <div className="m-team-stat-val w-num">{statusCounts.absent}</div>
-          </button>
-        </div>
-      )}
 
       {/* Search Bar + Filter Icon Popover */}
       {workers.length > 0 && (
