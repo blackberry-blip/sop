@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   ArrowRight,
@@ -12,7 +12,8 @@ import {
 import MarketingHeader from '../components/MarketingHeader.jsx';
 import LiveDemoPhones from '../components/LiveDemoPhones.jsx';
 import OnboardingModal from '../components/OnboardingModal.jsx';
-import { INDUSTRY_BLUEPRINTS } from '../lib/onboarding.js';
+import IndustryCarousel from '../components/IndustryCarousel.jsx';
+import OpeningSplash from '../components/OpeningSplash.jsx';
 import {
   DEFAULT_SITE_SETTINGS,
   SITE_SETTINGS_UPDATED_EVENT,
@@ -30,14 +31,56 @@ import doodleCashCounter from '../assets/images/doodle_cash_counter_179799709942
 import doodleQrCheckin from '../assets/images/doodle_qr_checkin_1797997099600.jpg';
 import doodleOneTapRedo from '../assets/images/doodle_one_tap_redo_1797997099247.jpg';
 import doodleMultiOutlet from '../assets/images/doodle_multi_outlet_1797997101522.jpg';
+import charDailyChecklists from '../assets/images/char_daily_checklists_1798024653457.jpg';
+import charPhotoProof from '../assets/images/char_photo_proof_1798024656406.jpg';
+import charCashCounter from '../assets/images/char_cash_counter_1798024656784.jpg';
+import charQrCheckin from '../assets/images/char_qr_checkin_1798024655098.jpg';
+import charOneTapRedo from '../assets/images/char_one_tap_redo_1798024658244.jpg';
+import charMultiOutlet from '../assets/images/char_multi_outlet_1798024658555.jpg';
 
 const SIX_POINTS = [
-  { title: 'Daily checklists', line: 'Opening, closing, weekly shifts.', doodle: doodleDailyChecklists },
-  { title: 'Photo proof', line: 'Real camera snaps per step.', doodle: doodlePhotoProof },
-  { title: 'Cash counter', line: '₹ notes and coins, instant total.', doodle: doodleCashCounter },
-  { title: 'QR check-in', line: 'GPS radius and exact timestamps.', doodle: doodleQrCheckin },
-  { title: 'One-tap redo', line: 'Send back with a quick note.', doodle: doodleOneTapRedo },
-  { title: 'Multi-outlet', line: 'One owner login, every branch.', doodle: doodleMultiOutlet },
+  {
+    title: 'Daily checklists',
+    line: 'Opening, closing, weekly shifts.',
+    doodle: doodleDailyChecklists,
+    character: charDailyChecklists,
+    characterAlt: 'Team member ticking off a daily checklist on a clipboard',
+  },
+  {
+    title: 'Photo proof',
+    line: 'Real camera snaps per step.',
+    doodle: doodlePhotoProof,
+    character: charPhotoProof,
+    characterAlt: 'Team member taking photo proof of her clean work station',
+  },
+  {
+    title: 'Cash counter',
+    line: '₹ notes and coins, instant total.',
+    doodle: doodleCashCounter,
+    character: charCashCounter,
+    characterAlt: 'Team member counting bills from an open cash drawer and reconciling',
+  },
+  {
+    title: 'QR check-in',
+    line: 'GPS radius and exact timestamps.',
+    doodle: doodleQrCheckin,
+    character: charQrCheckin,
+    characterAlt: 'Team member scanning a QR code standee to check in',
+  },
+  {
+    title: 'One-tap redo',
+    line: 'Send back with a quick note.',
+    doodle: doodleOneTapRedo,
+    character: charOneTapRedo,
+    characterAlt: 'Manager tapping a phone to send a task back for a quick redo',
+  },
+  {
+    title: 'Multi-outlet',
+    line: 'One owner login, every branch.',
+    doodle: doodleMultiOutlet,
+    character: charMultiOutlet,
+    characterAlt: 'Owner overseeing multiple branches on a tablet',
+  },
 ];
 
 const FAQ_ITEMS = [
@@ -120,11 +163,6 @@ export default function LandingPage() {
     setRequestOpen(true);
   };
 
-  const currentBlueprint = useMemo(
-    () => INDUSTRY_BLUEPRINTS.find((b) => b.id === selectedIndustry) || INDUSTRY_BLUEPRINTS[0],
-    [selectedIndustry]
-  );
-
   const brandName = site.brandName || 'Churmuri Task';
   const waHref = formatWhatsAppLink(
     site.whatsapp,
@@ -133,6 +171,7 @@ export default function LandingPage() {
 
   return (
     <div className="mkt-page">
+      <OpeningSplash brandName={brandName} />
       <MarketingHeader
         brandName={brandName}
         onRequestAccess={() => openRequestModal(selectedIndustry, 'growth')}
@@ -215,62 +254,40 @@ export default function LandingPage() {
             <div className="mkt-min-grid">
               {SIX_POINTS.map((p) => (
                 <div key={p.title} className="mkt-min-cell">
-                  <div className="mkt-min-title">
+                  <div className="mkt-min-head">
+                    <div className="mkt-min-title">
+                      <img
+                        src={p.doodle}
+                        alt=""
+                        aria-hidden="true"
+                        className="mkt-feature-doodle"
+                        referrerPolicy="no-referrer"
+                      />
+                      <span>{p.title}</span>
+                    </div>
+                    <div className="mkt-min-line">{p.line}</div>
+                  </div>
+                  <div className="mkt-feature-char-wrap">
                     <img
-                      src={p.doodle}
-                      alt=""
-                      aria-hidden="true"
-                      className="mkt-feature-doodle"
+                      src={p.character}
+                      alt={p.characterAlt}
+                      className="mkt-feature-char"
                       referrerPolicy="no-referrer"
                     />
-                    <span>{p.title}</span>
                   </div>
-                  <div className="mkt-min-line">{p.line}</div>
                 </div>
               ))}
             </div>
           </div>
         </section>
 
-        {/* Compact Industry Tabs */}
-        <section className="mkt-section mkt-section-paper">
-          <div className="mkt-container">
-            <div className="mkt-industry-tabs" role="tablist" aria-label="Business types">
-              {INDUSTRY_BLUEPRINTS.map((bp) => (
-                <button
-                  key={bp.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={bp.id === currentBlueprint.id}
-                  className={`mkt-industry-tab ${bp.id === currentBlueprint.id ? 'is-active' : ''}`}
-                  onClick={() => setSelectedIndustry(bp.id)}
-                >
-                  {bp.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="mkt-bp-strip">
-              <div className="mkt-bp-list">
-                {currentBlueprint.starterSops.map((sop) => (
-                  <div key={sop.key} className="mkt-bp-item">
-                    <span className="mkt-bp-title">{sop.title}</span>
-                    <span className="mkt-bp-meta mkt-num">
-                      {sop.steps.length} steps · {sop.due_time}
-                    </span>
-                  </div>
-                ))}
-              </div>
-              <button
-                type="button"
-                className="mkt-btn mkt-btn-secondary"
-                onClick={() => openRequestModal(currentBlueprint.id, 'growth')}
-              >
-                <span>Request {currentBlueprint.label.toLowerCase()} setup</span>
-                <ArrowRight size={14} />
-              </button>
-            </div>
-          </div>
+        {/* 4th Page: Horizontal Industry Workflow Carousel */}
+        <section className="mkt-section mkt-section-paper mkt-ic-section">
+          <IndustryCarousel
+            selectedIndustry={selectedIndustry}
+            onSelectIndustry={setSelectedIndustry}
+            onRequestSetup={(industryId) => openRequestModal(industryId, 'growth')}
+          />
         </section>
 
         {/* Frequently Asked Questions */}
