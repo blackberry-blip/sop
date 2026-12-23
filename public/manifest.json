@@ -1,7 +1,7 @@
 {
-  "name": "SOP-Fast Operational Checklists",
-  "short_name": "SOP-Fast",
-  "description": "Executable SOP checklists and photo proof for restaurant operations.",
+  "name": "Churmuri Task",
+  "short_name": "Churmuri Task",
+  "description": "Daily checklists, photo proof, cash counts, and QR attendance for multi-outlet teams.",
   "start_url": "/",
   "display": "standalone",
   "orientation": "portrait-primary",

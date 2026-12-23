@@ -102,7 +102,7 @@ self.addEventListener('fetch', (event) => {
 // Web Push event: display OS-level notification even when app is closed
 self.addEventListener('push', (event) => {
   let payload = {
-    title: 'SOP-Fast',
+    title: 'Churmuri Task',
     body: 'You have an operational update waiting.',
     url: '/',
     tag: 'sop-fast',

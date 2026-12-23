@@ -190,7 +190,7 @@ Deno.serve(async (req) => {
       }
 
       const result = await sendPushToSubscriptions(subs as PushSubscriptionRow[], {
-        title: "SOP-Fast Alerts Active",
+        title: "Churmuri Task Alerts Active",
         body: `Test notification for ${caller.full_name || "your account"}. Reminders will arrive even when the app is closed.`,
         url: "/",
         tag: "sop-fast-test",
@@ -211,7 +211,7 @@ Deno.serve(async (req) => {
         kind: "test",
         day_key: dayKey,
         dedupe_key: `test:${caller.id}:${Date.now()}`,
-        title: "SOP-Fast Alerts Active",
+        title: "Churmuri Task Alerts Active",
         body: "Test push notification",
         delivered_count: result.delivered,
         failed_count: result.failed,

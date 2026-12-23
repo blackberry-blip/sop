@@ -50,7 +50,7 @@ export default function PrivacyPolicyPage({ onBack }) {
             }}
           >
             <ShieldCheck size={16} />
-            <span>SOP-Fast</span>
+            <span>Churmuri Task</span>
           </span>
         </div>
 
@@ -78,7 +78,7 @@ export default function PrivacyPolicyPage({ onBack }) {
           </p>
 
           <p style={paraStyle}>
-            SOP-Fast helps restaurant and operations teams manage daily checklists (SOPs),
+            Churmuri Task helps restaurant and operations teams manage daily checklists (SOPs),
             attendance, shift communications, and proof-of-work records. This Privacy Policy
             explains what information is collected, how it is used, and how it is protected.
           </p>
@@ -151,7 +151,7 @@ export default function PrivacyPolicyPage({ onBack }) {
 
           <h2 style={headingStyle}>5. Browser Storage &amp; Notifications</h2>
           <p style={paraStyle}>
-            SOP-Fast uses essential browser storage to keep you signed in, remember your selected
+            Churmuri Task uses essential browser storage to keep you signed in, remember your selected
             outlet filter, and cache static app files for fast loading. You can turn off push
             notifications at any time inside the app&apos;s Alerts settings or in your device/browser
             settings.
@@ -173,7 +173,7 @@ export default function PrivacyPolicyPage({ onBack }) {
 
           <h2 style={headingStyle}>8. Contact</h2>
           <p style={{ ...paraStyle, marginBottom: 0 }}>
-            If you have questions about how your workplace uses SOP-Fast or about this Privacy
+            If you have questions about how your workplace uses Churmuri Task or about this Privacy
             Policy, please contact your business owner/manager or reach out to{' '}
             <a
               href="mailto:support@sopfast.app"

@@ -47,20 +47,27 @@ export function AuthProvider({ children }) {
       return prevProfile;
     });
 
+    let active = true;
+
     supabase
       .from('profiles')
       .select('*')
       .eq('id', userId)
-      .single()
+      .maybeSingle()
       .then(({ data, error }) => {
-        if (error) {
+        if (!active) return;
+        if (error && error.code !== 'PGRST116') {
           console.error('Profile fetch failed:', error);
           setProfile(null);
         } else {
-          setProfile(data);
+          setProfile(data || null);
         }
         setLoading(false);
       });
+
+    return () => {
+      active = false;
+    };
   }, [userId]);
 
   const signIn = async (phone, password) => {

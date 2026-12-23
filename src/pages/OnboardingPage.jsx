@@ -207,7 +207,7 @@ export default function OnboardingPage() {
       <header className="ob-header">
         <div className="ob-header-inner">
           <Link to="/" className="mkt-brand">
-            SOP-Fast
+            Churmuri Task
           </Link>
           <div className="ob-header-right">
             <span className="ob-header-prompt">Already have an account?</span>

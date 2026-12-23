@@ -143,7 +143,7 @@ export default function PushNotificationsModal({ open, onClose, userId, restaura
           <div>
             <h2 className="w-modal-title">Alerts &amp; reminders</h2>
             <div className="w-modal-sub">
-              Get notified even when SOP-Fast is closed
+              Get notified even when Churmuri Task is closed
             </div>
           </div>
           <button type="button" className="w-icon-btn" onClick={onClose} aria-label="Close">
@@ -173,7 +173,7 @@ export default function PushNotificationsModal({ open, onClose, userId, restaura
                 <Smartphone size={16} style={{ flexShrink: 0, marginTop: 2 }} />
                 <span>
                   On iPhone/iPad, tap <strong>Share &rarr; Add to Home Screen</strong> first, then
-                  open SOP-Fast from your Home Screen to turn on push alerts.
+                  open Churmuri Task from your Home Screen to turn on push alerts.
                 </span>
               </div>
             )}

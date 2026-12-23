@@ -29,7 +29,7 @@ export default function App() {
       .from('restaurants')
       .select('*')
       .eq('id', profile.restaurant_id)
-      .single()
+      .maybeSingle()
       .then(({ data, error }) => {
         if (!active) return;
         if (error || !data) {
@@ -63,7 +63,7 @@ export default function App() {
         const kind = p.kind || 'default';
         playNotificationChime(kind);
         setBanner({
-          title: p.title || 'SOP-Fast',
+          title: p.title || 'Churmuri Task',
           body: p.body || '',
           url: typeof p.url === 'string' && p.url.startsWith('/') ? p.url : '/',
           kind,
@@ -109,7 +109,7 @@ export default function App() {
         window.dispatchEvent(new CustomEvent('sop-fast-navigate', { detail: { url: target } }));
       }}
     >
-      <div className="sop-push-banner-icon" aria-hidden="true">S</div>
+      <div className="sop-push-banner-icon" aria-hidden="true">C</div>
       <div className="sop-push-banner-body">
         <div className="sop-push-banner-title">{banner.title}</div>
         {banner.body && <div className="sop-push-banner-text">{banner.body}</div>}
@@ -179,11 +179,23 @@ export default function App() {
   }
   if (!profile) {
     return (
-      <div style={{ padding: 40, textAlign: 'center' }}>
-        <h2>No profile linked to this account</h2>
-        <p style={{ color: 'var(--ink-mute)' }}>
-          Your auth user exists but has no profile row. Run the seed SQL or contact your admin.
-        </p>
+      <div className="adm-auth-shell">
+        <div className="adm-auth-card">
+          <div className="adm-auth-brand">
+            <Link to="/website" className="adm-brand-link">Churmuri Task</Link>
+            <span className="adm-brand-sub">Account setup</span>
+          </div>
+          <h1 className="adm-auth-title">No profile linked yet</h1>
+          <p className="adm-auth-desc">
+            You are signed in, but this login has no staff or organization profile row yet. If this is your supervisor login, open the admin console below.
+          </p>
+          <div className="adm-denied-actions">
+            <Link to="/admin" className="adm-btn adm-btn-primary">Open /admin</Link>
+            <button type="button" className="adm-btn adm-btn-secondary" onClick={signOut}>
+              Sign out
+            </button>
+          </div>
+        </div>
       </div>
     );
   }
@@ -218,7 +230,7 @@ export default function App() {
       <div className="adm-auth-shell">
         <div className="adm-auth-card">
           <div className="adm-auth-brand">
-            <Link to="/website" className="adm-brand-link">SOP-Fast</Link>
+            <Link to="/website" className="adm-brand-link">Churmuri Task</Link>
             <span className="adm-brand-sub">{orgGate.name}</span>
           </div>
           <h1 className="adm-auth-title">{title}</h1>

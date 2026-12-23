@@ -40,10 +40,10 @@ export default function Login() {
       <div style={{ maxWidth: 400, width: '100%' }}>
         <div style={{ textAlign: 'center', marginBottom: 24 }}>
           <div className="brand-mark" style={{ width: 52, height: 52, fontSize: 26, margin: '0 auto 14px' }}>
-            S
+            C
           </div>
           <h1 style={{ fontSize: 28, fontWeight: 900, margin: '0 0 4px', letterSpacing: '-0.02em' }}>
-            SOP-Fast
+            Churmuri Task
           </h1>
           <p style={{ color: 'var(--w-muted)', margin: 0, fontSize: 14, fontWeight: 600 }}>
             Daily checklists for your team

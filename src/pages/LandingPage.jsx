@@ -1,101 +1,82 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Check, Menu, RotateCcw, X } from 'lucide-react';
+import {
+  ArrowRight,
+  Camera,
+  Check,
+  Clock,
+  IndianRupee,
+  ListChecks,
+  Menu,
+  QrCode,
+  RotateCcw,
+  X,
+} from 'lucide-react';
 import { INDUSTRY_BLUEPRINTS } from '../lib/onboarding.js';
-import { MODULAR_ADDONS_INR, SAAS_PLANS, formatInr } from '../lib/admin.js';
+import { SAAS_PLANS, formatInr } from '../lib/admin.js';
 import { applyThemeColor } from '../lib/themeColor.js';
 
-import heroOpsImg from '../assets/images/hero_multi_outlet_ops_1797988021431.jpg';
-import restaurantImg from '../assets/images/industry_restaurant_kitchen_1797988022923.jpg';
-import hotelImg from '../assets/images/industry_hotel_lobby_1797988023249.jpg';
-import retailImg from '../assets/images/industry_retail_store_1797988023549.jpg';
+const SIX_POINTS = [
+  { title: 'Daily checklists', line: 'Opening, closing, weekly shifts.' },
+  { title: 'Photo proof', line: 'Real camera snaps per step.' },
+  { title: 'Cash counter', line: '₹ notes and coins, instant total.' },
+  { title: 'QR check-in', line: 'GPS radius and exact timestamps.' },
+  { title: 'One-tap redo', line: 'Send back with a quick note.' },
+  { title: 'Multi-outlet', line: 'One owner login, every branch.' },
+];
 
-const INDUSTRY_MEDIA = {
-  restaurant: {
-    src: restaurantImg,
-    alt: 'Chefs running a bright morning prep check in a modern restaurant kitchen',
-  },
-  hotel: {
-    src: hotelImg,
-    alt: 'Hotel manager reviewing daily room readiness checklist at a reception desk',
-  },
-  retail: {
-    src: retailImg,
-    alt: 'Retail supervisor completing morning store opening inspection with a phone',
-  },
+const CASH_NOTES = [
+  { value: 500, label: '₹500' },
+  { value: 200, label: '₹200' },
+  { value: 100, label: '₹100' },
+  { value: 50, label: '₹50' },
+  { value: 1, label: 'Coins' },
+];
+
+const REDO_CHIPS = ['Retake photo', 'Recount cash', 'Re-wipe'];
+
+function nowTime() {
+  return new Date().toLocaleTimeString('en-IN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+}
+
+const INITIAL_CHECKS = {
+  lights: true,
+  tables: true,
+  photo: false,
 };
 
-const EXACT_CAPABILITIES = [
-  {
-    title: 'Daily & shift checklists',
-    detail: 'Set once for opening, closing, or weekly routines. Staff only see what is due today for their own department.',
-  },
-  {
-    title: 'Photo & proof capture',
-    detail: 'Ask for a real camera photo, manager sign-off, expiry date, or exact temperature reading before a step can be completed.',
-  },
-  {
-    title: 'Cash drawer counting',
-    detail: 'Denomination-by-denomination counting for ₹500, ₹200, ₹100, ₹50, ₹20, ₹10, and coins with instant total and zero-safe inputs.',
-  },
-  {
-    title: 'QR + GPS attendance',
-    detail: 'Staff scan the outlet QR code inside your chosen radius. Managers receive exact check-in and check-out times on their phone.',
-  },
-  {
-    title: 'Redo requests with context',
-    detail: 'If a kitchen table or display shelf needs fixing, send it back with a short note. The worker sees exactly what to redo.',
-  },
-  {
-    title: 'Instant phone push alerts',
-    detail: 'Background alerts for newly assigned tasks, overdue checklists, completed reviews, holidays, and team notices.',
-  },
-  {
-    title: 'Multi-branch separation',
-    detail: 'Every organization runs in its own isolated workspace. Add branches under one owner login while managers focus on their outlet.',
-  },
-  {
-    title: 'Works without app store hassle',
-    detail: 'Install straight from Chrome or Safari to any Android or iPhone home screen. No heavy downloads for hourly staff.',
-  },
-];
-
-const DENOMINATIONS = [
-  { value: 500, label: '₹500 notes' },
-  { value: 200, label: '₹200 notes' },
-  { value: 100, label: '₹100 notes' },
-  { value: 50, label: '₹50 notes' },
-  { value: 20, label: '₹20 notes' },
-  { value: 10, label: '₹10 notes' },
-  { value: 1, label: 'Coins (₹)' },
-];
+const INITIAL_CASH = {
+  500: '10',
+  200: '8',
+  100: '12',
+  50: '6',
+  1: '45',
+};
 
 export default function LandingPage() {
-  const [selectedIndustry, setSelectedIndustry] = useState('restaurant');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // Interactive demo state
-  const [demoTab, setDemoTab] = useState('checklist');
-  const [demoChecks, setDemoChecks] = useState({
-    lights: true,
-    counter: true,
-    photo: false,
-    handover: false,
-  });
-  const [demoTemp, setDemoTemp] = useState('3.5');
-  const [cashCounts, setCashCounts] = useState({
-    500: '12',
-    200: '8',
-    100: '15',
-    50: '6',
-    20: '10',
-    10: '12',
-    1: '45',
-  });
-  const [reviewDecision, setReviewDecision] = useState('pending');
-  const [redoNote, setRedoNote] = useState('Please re-wipe the prep table and upload a fresh photo.');
+  // Dual-phone live synced state
+  const [mobilePhoneFocus, setMobilePhoneFocus] = useState('worker');
+  const [workerTab, setWorkerTab] = useState('tasks');
+  const [checks, setChecks] = useState(INITIAL_CHECKS);
+  const [tempVal, setTempVal] = useState('3.5');
+  const [cash, setCash] = useState(INITIAL_CASH);
+  const [checkedIn, setCheckedIn] = useState(true);
+  const [shiftStatus, setShiftStatus] = useState('in_progress'); // in_progress | submitted | approved | redo
+  const [redoNote, setRedoNote] = useState('Retake photo');
+  const [ownerToast, setOwnerToast] = useState('Raju checked in · 09:04 am');
+  const [feed, setFeed] = useState([
+    { id: 1, text: 'Raju checked in', time: '09:04 am' },
+    { id: 2, text: 'Sanitize tables done', time: '09:08 am' },
+  ]);
 
-  // Interactive India pricing calculator
+  // Industries & pricing
+  const [selectedIndustry, setSelectedIndustry] = useState('restaurant');
   const [billingYearly, setBillingYearly] = useState(false);
   const [calcOutlets, setCalcOutlets] = useState(3);
   const [calcPlanId, setCalcPlanId] = useState('growth');
@@ -108,489 +89,545 @@ export default function LandingPage() {
     };
   }, []);
 
-  const currentBlueprint = useMemo(
-    () => INDUSTRY_BLUEPRINTS.find((b) => b.id === selectedIndustry) || INDUSTRY_BLUEPRINTS[0],
-    [selectedIndustry]
-  );
+  const pushEvent = (text) => {
+    const time = nowTime();
+    setOwnerToast(`${text} · ${time}`);
+    setFeed((prev) => [{ id: Date.now() + Math.random(), text, time }, ...prev].slice(0, 3));
+  };
 
-  const currentMedia = INDUSTRY_MEDIA[currentBlueprint.id] || null;
-
-  const doneChecklistCount = useMemo(() => {
-    let count = Object.values(demoChecks).filter(Boolean).length;
-    if (demoTemp.trim() !== '') count += 1;
-    return count;
-  }, [demoChecks, demoTemp]);
+  const doneCount = useMemo(() => {
+    let n = Object.values(checks).filter(Boolean).length;
+    if (tempVal.trim() !== '') n += 1;
+    return n;
+  }, [checks, tempVal]);
 
   const cashTotal = useMemo(
     () =>
-      DENOMINATIONS.reduce((sum, d) => {
-        const qty = Number(cashCounts[d.value]);
+      CASH_NOTES.reduce((sum, d) => {
+        const qty = Number(cash[d.value]);
         return sum + (Number.isFinite(qty) && qty > 0 ? qty * d.value : 0);
       }, 0),
-    [cashCounts]
+    [cash]
+  );
+
+  const toggleCheck = (key, label) => {
+    setChecks((prev) => {
+      const nextVal = !prev[key];
+      if (shiftStatus === 'redo' || shiftStatus === 'approved') {
+        setShiftStatus('in_progress');
+      }
+      pushEvent(nextVal ? `${label} done` : `${label} unchecked`);
+      return { ...prev, [key]: nextVal };
+    });
+  };
+
+  const handleTempChange = (raw) => {
+    setTempVal(raw);
+    if (raw.trim() !== '') {
+      pushEvent(`Chiller temp ${raw}°C`);
+    }
+  };
+
+  const handleCashChange = (denom, raw) => {
+    const cleaned = raw.replace(/[^0-9]/g, '');
+    setCash((prev) => {
+      const next = { ...prev, [denom]: cleaned };
+      const total = CASH_NOTES.reduce((s, d) => {
+        const q = Number(next[d.value]);
+        return s + (Number.isFinite(q) && q > 0 ? q * d.value : 0);
+      }, 0);
+      setOwnerToast(`Cash drawer · ${formatInr(total)}`);
+      return next;
+    });
+  };
+
+  const toggleAttendance = () => {
+    setCheckedIn((prev) => {
+      const next = !prev;
+      pushEvent(next ? 'Raju checked in' : 'Raju checked out');
+      return next;
+    });
+  };
+
+  const handleSubmitShift = () => {
+    setShiftStatus('submitted');
+    pushEvent('Ready for review');
+  };
+
+  const handleOwnerApprove = () => {
+    setShiftStatus('approved');
+    pushEvent('Owner approved shift');
+  };
+
+  const handleOwnerRedo = () => {
+    setShiftStatus('redo');
+    pushEvent(`Redo sent: ${redoNote}`);
+  };
+
+  const resetDemo = () => {
+    setChecks(INITIAL_CHECKS);
+    setTempVal('3.5');
+    setCash(INITIAL_CASH);
+    setCheckedIn(true);
+    setShiftStatus('in_progress');
+    setRedoNote('Retake photo');
+    setWorkerTab('tasks');
+    setOwnerToast('Raju checked in · 09:04 am');
+    setFeed([
+      { id: 1, text: 'Raju checked in', time: '09:04 am' },
+      { id: 2, text: 'Sanitize tables done', time: '09:08 am' },
+    ]);
+  };
+
+  const currentBlueprint = useMemo(
+    () => INDUSTRY_BLUEPRINTS.find((b) => b.id === selectedIndustry) || INDUSTRY_BLUEPRINTS[0],
+    [selectedIndustry]
   );
 
   const calcPlan = useMemo(
     () => SAAS_PLANS.find((p) => p.id === calcPlanId) || SAAS_PLANS[1],
     [calcPlanId]
   );
+  const calcUnit = billingYearly
+    ? Math.round(calcPlan.pricePerOutletInr * 0.8)
+    : calcPlan.pricePerOutletInr;
+  const calcSubtotal = calcUnit * calcOutlets;
+  const calcTotal = calcSubtotal + Math.round(calcSubtotal * 0.18);
 
-  const calcMonthlyPerOutlet = useMemo(() => {
-    const base = calcPlan.pricePerOutletInr;
-    return billingYearly ? Math.round(base * 0.8) : base;
-  }, [calcPlan, billingYearly]);
-
-  const calcTotalExclGst = calcMonthlyPerOutlet * calcOutlets;
-  const calcGst = Math.round(calcTotalExclGst * 0.18);
-
-  const toggleDemoCheck = (key) => {
-    setDemoChecks((prev) => ({ ...prev, [key]: !prev[key] }));
-  };
+  const statusLabel =
+    shiftStatus === 'approved'
+      ? 'Approved'
+      : shiftStatus === 'redo'
+      ? 'Redo requested'
+      : shiftStatus === 'submitted'
+      ? 'Ready for review'
+      : 'In progress';
 
   return (
     <div className="mkt-page">
-      {/* Top Bar — 3 calm zones */}
+      {/* Minimal 3-zone header */}
       <header className="mkt-header">
         <div className="mkt-header-inner">
-          <Link to="/" className="mkt-brand">
-            SOP-Fast
-          </Link>
+          <Link to="/" className="mkt-brand">Churmuri Task</Link>
 
           <nav className="mkt-nav" aria-label="Main navigation">
-            <a href="#features" className="mkt-nav-link">What it does</a>
-            <a href="#demo" className="mkt-nav-link">Try demo</a>
+            <a href="#demo" className="mkt-nav-link">Demo</a>
+            <a href="#features" className="mkt-nav-link">Features</a>
             <a href="#pricing" className="mkt-nav-link">Pricing</a>
-            <a href="#how-it-works" className="mkt-nav-link">How it works</a>
           </nav>
 
           <div className="mkt-header-actions">
+            <Link to="/login" className="mkt-nav-link mkt-desktop-only">Sign in</Link>
             <Link to="/onboarding" className="mkt-btn mkt-btn-primary mkt-btn-header">
-              Start 14-day trial
+              Start free trial
             </Link>
             <button
               type="button"
               className="mkt-menu-btn"
-              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
               aria-expanded={mobileMenuOpen}
               onClick={() => setMobileMenuOpen((v) => !v)}
             >
-              {mobileMenuOpen ? <X size={19} /> : <Menu size={19} />}
+              {mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
             </button>
           </div>
         </div>
 
         {mobileMenuOpen && (
           <div className="mkt-mobile-menu">
-            <a href="#features" onClick={() => setMobileMenuOpen(false)}>What it does</a>
-            <a href="#demo" onClick={() => setMobileMenuOpen(false)}>Try demo</a>
+            <a href="#demo" onClick={() => setMobileMenuOpen(false)}>Demo</a>
+            <a href="#features" onClick={() => setMobileMenuOpen(false)}>Features</a>
             <a href="#pricing" onClick={() => setMobileMenuOpen(false)}>Pricing</a>
-            <a href="#how-it-works" onClick={() => setMobileMenuOpen(false)}>How it works</a>
             <Link to="/login" onClick={() => setMobileMenuOpen(false)}>Sign in</Link>
             <Link to="/onboarding" className="mkt-btn mkt-btn-primary" onClick={() => setMobileMenuOpen(false)}>
-              Start 14-day trial
+              Start free trial
             </Link>
           </div>
         )}
       </header>
 
       <main>
-        {/* Hero */}
-        <section className="mkt-hero">
+        {/* Hero + Live Dual-Phone Stage */}
+        <section id="demo" className="mkt-hero-min">
           <div className="mkt-container">
-            <div className="mkt-hero-copy">
-              <p className="mkt-eyebrow">Daily checklists, cash counts &amp; QR attendance</p>
-              <h1 className="mkt-hero-title">
-                Quiet software for teams that open and close every day.
-              </h1>
-              <p className="mkt-hero-sub">
-                We would rather be exact about what it does than impressive about what it might do.
-                SOP-Fast gives your staff simple phone checklists, gives managers clear proof, and
-                keeps every outlet on the same routine without WhatsApp chaos.
-              </p>
-
-              <div className="mkt-hero-cta-row">
+            <div className="mkt-hero-center">
+              <h1 className="mkt-hero-title-min">Daily tasks. Zero chasing.</h1>
+              <p className="mkt-hero-sub-min">Worker taps. Owner sees.</p>
+              <div className="mkt-hero-cta-min">
                 <Link to="/onboarding" className="mkt-btn mkt-btn-primary mkt-btn-lg">
-                  <span>Start 14-day free trial</span>
-                  <ArrowRight size={16} />
+                  <span>Start 14-day trial</span>
+                  <ArrowRight size={15} />
                 </Link>
-                <a href="#demo" className="mkt-text-link">
-                  Try the live demo below
-                </a>
-              </div>
-              <p className="mkt-hero-note">
-                Already using SOP-Fast?{' '}
-                <Link to="/login" className="mkt-inline-link">Sign in</Link>
-                {' · '}For restaurants, hotels, retail shops, clinics, and multi-branch teams.
-              </p>
-            </div>
-
-            <div className="mkt-hero-media-frame">
-              <img
-                src={heroOpsImg}
-                alt="Operations supervisor checking daily branch routines on a mobile device"
-                className="mkt-hero-img"
-                referrerPolicy="no-referrer"
-              />
-            </div>
-
-            <div className="mkt-specs-strip" aria-label="Product summary">
-              <div className="mkt-spec-item">
-                <span className="mkt-spec-value">₹999 / mo</span>
-                <span className="mkt-spec-label">Starting price per outlet, plus GST</span>
-              </div>
-              <div className="mkt-spec-item">
-                <span className="mkt-spec-value">14 days</span>
-                <span className="mkt-spec-label">Free trial, no credit card needed</span>
-              </div>
-              <div className="mkt-spec-item">
-                <span className="mkt-spec-value">16 step types</span>
-                <span className="mkt-spec-label">Photos, ₹ cash counts, temps, stock</span>
-              </div>
-              <div className="mkt-spec-item">
-                <span className="mkt-spec-value">Any phone</span>
-                <span className="mkt-spec-label">Installs straight from the browser</span>
+                <Link to="/login" className="mkt-text-link">Sign in</Link>
               </div>
             </div>
-          </div>
-        </section>
 
-        {/* Interactive Live Demo */}
-        <section id="demo" className="mkt-section mkt-section-paper">
-          <div className="mkt-container">
-            <div className="mkt-section-head">
-              <p className="mkt-eyebrow">Interactive preview</p>
-              <h2 className="mkt-section-title">
-                Try the actual screens before you sign up.
-              </h2>
-              <p className="mkt-section-sub">
-                Tap a task, type a few ₹ notes into the cash counter, or review a submitted opening checklist. Everything below works right here.
-              </p>
+            {/* Mobile toggle between Worker & Owner phones */}
+            <div className="ph-mobile-switch" role="tablist" aria-label="Choose phone view">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobilePhoneFocus === 'worker'}
+                className={`ph-switch-btn ${mobilePhoneFocus === 'worker' ? 'is-active' : ''}`}
+                onClick={() => setMobilePhoneFocus('worker')}
+              >
+                Worker phone
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobilePhoneFocus === 'owner'}
+                className={`ph-switch-btn ${mobilePhoneFocus === 'owner' ? 'is-active' : ''}`}
+                onClick={() => setMobilePhoneFocus('owner')}
+              >
+                Owner phone
+              </button>
             </div>
 
-            <div className="mkt-demo-shell">
-              <div className="mkt-demo-tabs" role="tablist" aria-label="Live demo modes">
-                {[
-                  { id: 'checklist', label: 'Staff checklist' },
-                  { id: 'cash', label: 'Cash drawer counter' },
-                  { id: 'review', label: 'Manager review' },
-                ].map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={demoTab === t.id}
-                    className={`mkt-demo-tab ${demoTab === t.id ? 'is-active' : ''}`}
-                    onClick={() => setDemoTab(t.id)}
-                  >
-                    {t.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="mkt-demo-body">
-                {demoTab === 'checklist' && (
-                  <div className="mkt-demo-pane">
-                    <div className="mkt-demo-pane-head">
-                      <div>
-                        <div className="mkt-demo-pane-title">Morning Opening · Kitchen</div>
-                        <div className="mkt-demo-pane-sub">Due 09:30 AM · Assigned to Raju</div>
-                      </div>
-                      <div className="mkt-demo-counter mkt-num">
-                        {doneChecklistCount} of 5 done
-                      </div>
-                    </div>
-
-                    <div className="mkt-demo-list">
-                      <button
-                        type="button"
-                        className={`mkt-demo-item ${demoChecks.lights ? 'is-done' : ''}`}
-                        onClick={() => toggleDemoCheck('lights')}
-                      >
-                        <span className="mkt-demo-check">
-                          {demoChecks.lights && <Check size={13} strokeWidth={3} />}
-                        </span>
-                        <span className="mkt-demo-item-text">Switch on lights, AC, and exhaust hoods</span>
-                        <span className="mkt-demo-item-type">Check</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        className={`mkt-demo-item ${demoChecks.counter ? 'is-done' : ''}`}
-                        onClick={() => toggleDemoCheck('counter')}
-                      >
-                        <span className="mkt-demo-check">
-                          {demoChecks.counter && <Check size={13} strokeWidth={3} />}
-                        </span>
-                        <span className="mkt-demo-item-text">Sanitize prep tables and serving counter</span>
-                        <span className="mkt-demo-item-type">Check</span>
-                      </button>
-
-                      <div className="mkt-demo-item is-static">
-                        <span className={`mkt-demo-check ${demoTemp.trim() !== '' ? 'is-filled' : ''}`}>
-                          {demoTemp.trim() !== '' && <Check size={13} strokeWidth={3} />}
-                        </span>
-                        <span className="mkt-demo-item-text">Main chiller temperature (°C)</span>
-                        <input
-                          type="number"
-                          step="0.5"
-                          className="mkt-demo-inline-input mkt-num"
-                          value={demoTemp}
-                          onChange={(e) => setDemoTemp(e.target.value)}
-                          aria-label="Main chiller temperature in Celsius"
-                        />
-                      </div>
-
-                      <button
-                        type="button"
-                        className={`mkt-demo-item ${demoChecks.photo ? 'is-done' : ''}`}
-                        onClick={() => toggleDemoCheck('photo')}
-                      >
-                        <span className="mkt-demo-check">
-                          {demoChecks.photo && <Check size={13} strokeWidth={3} />}
-                        </span>
-                        <span className="mkt-demo-item-text">Upload photo of dining area ready for service</span>
-                        <span className="mkt-demo-item-type">{demoChecks.photo ? 'Photo saved' : 'Tap to simulate'}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        className={`mkt-demo-item ${demoChecks.handover ? 'is-done' : ''}`}
-                        onClick={() => toggleDemoCheck('handover')}
-                      >
-                        <span className="mkt-demo-check">
-                          {demoChecks.handover && <Check size={13} strokeWidth={3} />}
-                        </span>
-                        <span className="mkt-demo-item-text">Confirm yesterday’s closing notes read</span>
-                        <span className="mkt-demo-item-type">Sign-off</span>
-                      </button>
-                    </div>
+            {/* Dual Synced Phones */}
+            <div className="ph-stage">
+              {/* WORKER PHONE */}
+              <div className={`ph-col ${mobilePhoneFocus === 'owner' ? 'is-mobile-hidden' : ''}`}>
+                <div className="ph-caption">Worker · Raju</div>
+                <div className="ph-frame" aria-label="Interactive worker phone">
+                  <div className="ph-notch" aria-hidden="true" />
+                  <div className="ph-statusbar mkt-num">
+                    <span>9:04</span>
+                    <span>5G</span>
                   </div>
-                )}
 
-                {demoTab === 'cash' && (
-                  <div className="mkt-demo-pane">
-                    <div className="mkt-demo-pane-head">
+                  <div className="ph-screen">
+                    <div className="ph-app-head">
                       <div>
-                        <div className="mkt-demo-pane-title">Closing Cash Drawer</div>
-                        <div className="mkt-demo-pane-sub">Type 0 or leave blank — totals update cleanly without jumping.</div>
+                        <div className="ph-app-title">Kitchen</div>
+                        <div className="ph-app-sub">
+                          {checkedIn ? 'Checked in' : 'Checked out'} · {doneCount}/4 done
+                        </div>
                       </div>
                       <button
                         type="button"
-                        className="mkt-demo-reset"
-                        onClick={() =>
-                          setCashCounts({ 500: '0', 200: '0', 100: '0', 50: '0', 20: '0', 10: '0', 1: '0' })
-                        }
+                        className="ph-mini-qr"
+                        onClick={toggleAttendance}
+                        title={checkedIn ? 'Check out' : 'Check in'}
                       >
-                        <RotateCcw size={13} />
-                        <span>Clear to 0</span>
+                        <QrCode size={14} />
+                        <span>{checkedIn ? 'Out' : 'In'}</span>
                       </button>
                     </div>
 
-                    <div className="mkt-cash-grid">
-                      {DENOMINATIONS.map((d) => {
-                        const qty = Number(cashCounts[d.value]);
-                        const lineTotal = Number.isFinite(qty) && qty > 0 ? qty * d.value : 0;
-                        return (
-                          <div key={d.value} className="mkt-cash-row">
-                            <span className="mkt-cash-label">{d.label}</span>
+                    {shiftStatus === 'redo' && (
+                      <div className="ph-banner is-redo">
+                        Redo: {redoNote}
+                      </div>
+                    )}
+                    {shiftStatus === 'approved' && (
+                      <div className="ph-banner is-good">
+                        Approved by owner
+                      </div>
+                    )}
+
+                    <div className="ph-body">
+                      {workerTab === 'tasks' && (
+                        <div className="ph-list">
+                          <button
+                            type="button"
+                            className={`ph-row ${checks.lights ? 'is-done' : ''}`}
+                            onClick={() => toggleCheck('lights', 'Lights & AC')}
+                          >
+                            <span className="ph-box">{checks.lights && <Check size={11} strokeWidth={3} />}</span>
+                            <span className="ph-row-text">Lights &amp; AC</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            className={`ph-row ${checks.tables ? 'is-done' : ''}`}
+                            onClick={() => toggleCheck('tables', 'Sanitize tables')}
+                          >
+                            <span className="ph-box">{checks.tables && <Check size={11} strokeWidth={3} />}</span>
+                            <span className="ph-row-text">Sanitize tables</span>
+                          </button>
+
+                          <div className="ph-row is-static">
+                            <span className={`ph-box ${tempVal.trim() !== '' ? 'is-on' : ''}`}>
+                              {tempVal.trim() !== '' && <Check size={11} strokeWidth={3} />}
+                            </span>
+                            <span className="ph-row-text">Chiller °C</span>
                             <input
-                              type="text"
-                              inputMode="numeric"
-                              className="mkt-cash-input mkt-num"
-                              value={cashCounts[d.value]}
-                              onChange={(e) => {
-                                const cleaned = e.target.value.replace(/[^0-9]/g, '');
-                                setCashCounts((prev) => ({ ...prev, [d.value]: cleaned }));
-                              }}
-                              aria-label={d.label}
+                              type="number"
+                              step="0.5"
+                              className="ph-inline-num mkt-num"
+                              value={tempVal}
+                              onChange={(e) => handleTempChange(e.target.value)}
+                              aria-label="Chiller temperature"
                             />
-                            <span className="mkt-cash-sub mkt-num">{formatInr(lineTotal)}</span>
                           </div>
-                        );
-                      })}
+
+                          <button
+                            type="button"
+                            className={`ph-row ${checks.photo ? 'is-done' : ''}`}
+                            onClick={() => toggleCheck('photo', 'Opening photo')}
+                          >
+                            <span className="ph-box">{checks.photo && <Check size={11} strokeWidth={3} />}</span>
+                            <span className="ph-row-text">Opening photo</span>
+                            <span className="ph-row-meta">
+                              <Camera size={12} />
+                              <span>{checks.photo ? 'Saved' : 'Snap'}</span>
+                            </span>
+                          </button>
+
+                          <button
+                            type="button"
+                            className="ph-primary-btn"
+                            onClick={handleSubmitShift}
+                          >
+                            {shiftStatus === 'submitted' ? 'Submitted' : 'Submit shift'}
+                          </button>
+                        </div>
+                      )}
+
+                      {workerTab === 'cash' && (
+                        <div className="ph-cash">
+                          {CASH_NOTES.map((d) => (
+                            <div key={d.value} className="ph-cash-row">
+                              <span className="ph-cash-label">{d.label}</span>
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                className="ph-inline-num mkt-num"
+                                value={cash[d.value]}
+                                onChange={(e) => handleCashChange(d.value, e.target.value)}
+                                aria-label={d.label}
+                              />
+                            </div>
+                          ))}
+                          <div className="ph-cash-total mkt-num">
+                            <span>Total</span>
+                            <strong>{formatInr(cashTotal)}</strong>
+                          </div>
+                        </div>
+                      )}
+
+                      {workerTab === 'qr' && (
+                        <div className="ph-qr-panel">
+                          <div className="ph-qr-box">
+                            <QrCode size={58} strokeWidth={1.5} />
+                          </div>
+                          <div className="ph-qr-state">
+                            {checkedIn ? 'Checked in · 09:04 am' : 'Not checked in'}
+                          </div>
+                          <button
+                            type="button"
+                            className="ph-primary-btn"
+                            onClick={toggleAttendance}
+                          >
+                            {checkedIn ? 'Scan · Check out' : 'Scan · Check in'}
+                          </button>
+                        </div>
+                      )}
                     </div>
 
-                    <div className="mkt-cash-total-bar">
-                      <span>Counted drawer total</span>
-                      <strong className="mkt-num">{formatInr(cashTotal)}</strong>
-                    </div>
-                  </div>
-                )}
-
-                {demoTab === 'review' && (
-                  <div className="mkt-demo-pane">
-                    <div className="mkt-demo-pane-head">
-                      <div>
-                        <div className="mkt-demo-pane-title">Indiranagar Outlet · Closing Check</div>
-                        <div className="mkt-demo-pane-sub">Submitted by Anubhav at 10:42 PM · Cash: {formatInr(cashTotal)}</div>
-                      </div>
-                      <div className="mkt-demo-counter">
-                        {reviewDecision === 'approved'
-                          ? 'Approved'
-                          : reviewDecision === 'redo'
-                          ? 'Sent back for redo'
-                          : 'Waiting for review'}
-                      </div>
-                    </div>
-
-                    <div className="mkt-review-summary">
-                      <div className="mkt-review-line">
-                        <span>Main chiller temperature</span>
-                        <strong className="mkt-num">{demoTemp || '—'} °C</strong>
-                      </div>
-                      <div className="mkt-review-line">
-                        <span>Cash drawer counted</span>
-                        <strong className="mkt-num">{formatInr(cashTotal)}</strong>
-                      </div>
-                      <div className="mkt-review-line">
-                        <span>Opening checklist</span>
-                        <strong className="mkt-num">{doneChecklistCount} / 5 steps complete</strong>
-                      </div>
-                    </div>
-
-                    <label className="mkt-review-note-wrap">
-                      <span className="mkt-review-label">Note (sent if you ask for a redo)</span>
-                      <input
-                        className="mkt-review-input"
-                        value={redoNote}
-                        onChange={(e) => setRedoNote(e.target.value)}
-                      />
-                    </label>
-
-                    <div className="mkt-review-actions">
+                    <div className="ph-bottom-nav" role="tablist" aria-label="Worker phone tabs">
                       <button
                         type="button"
-                        className="mkt-btn mkt-btn-primary"
-                        onClick={() => setReviewDecision('approved')}
+                        role="tab"
+                        aria-selected={workerTab === 'tasks'}
+                        className={`ph-tab ${workerTab === 'tasks' ? 'is-active' : ''}`}
+                        onClick={() => setWorkerTab('tasks')}
                       >
-                        Approve checklist
+                        <ListChecks size={15} />
+                        <span>Tasks</span>
                       </button>
                       <button
                         type="button"
-                        className="mkt-btn mkt-btn-secondary"
-                        onClick={() => setReviewDecision('redo')}
+                        role="tab"
+                        aria-selected={workerTab === 'cash'}
+                        className={`ph-tab ${workerTab === 'cash' ? 'is-active' : ''}`}
+                        onClick={() => setWorkerTab('cash')}
                       >
-                        Send back to redo
+                        <IndianRupee size={15} />
+                        <span>Cash</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={workerTab === 'qr'}
+                        className={`ph-tab ${workerTab === 'qr' ? 'is-active' : ''}`}
+                        onClick={() => setWorkerTab('qr')}
+                      >
+                        <QrCode size={15} />
+                        <span>QR</span>
                       </button>
                     </div>
                   </div>
-                )}
+                  <div className="ph-home-bar" aria-hidden="true" />
+                </div>
               </div>
+
+              {/* OWNER PHONE */}
+              <div className={`ph-col ${mobilePhoneFocus === 'worker' ? 'is-mobile-hidden' : ''}`}>
+                <div className="ph-caption">Owner · Indiranagar</div>
+                <div className="ph-frame is-owner" aria-label="Interactive owner phone">
+                  <div className="ph-notch" aria-hidden="true" />
+                  <div className="ph-statusbar mkt-num">
+                    <span>9:04</span>
+                    <span>5G</span>
+                  </div>
+
+                  <div className="ph-screen">
+                    <div className="ph-push-toast" role="status">
+                      {ownerToast}
+                    </div>
+
+                    <div className="ph-app-head">
+                      <div>
+                        <div className="ph-app-title">Today</div>
+                        <div className="ph-app-sub">{statusLabel}</div>
+                      </div>
+                      <div className="ph-big-frac mkt-num">{doneCount}/4</div>
+                    </div>
+
+                    <div className="ph-progress-track">
+                      <div
+                        className="ph-progress-fill"
+                        style={{ width: `${(doneCount / 4) * 100}%` }}
+                      />
+                    </div>
+
+                    <div className="ph-body">
+                      <div className="ph-stats-3 mkt-num">
+                        <div className="ph-stat-cell">
+                          <span>Cash</span>
+                          <strong>{formatInr(cashTotal)}</strong>
+                        </div>
+                        <div className="ph-stat-cell">
+                          <span>Chiller</span>
+                          <strong>{tempVal || '—'}°C</strong>
+                        </div>
+                        <div className="ph-stat-cell">
+                          <span>Raju</span>
+                          <strong>{checkedIn ? 'In' : 'Out'}</strong>
+                        </div>
+                      </div>
+
+                      <div className="ph-review-box">
+                        <div className="ph-chip-row">
+                          {REDO_CHIPS.map((chip) => (
+                            <button
+                              key={chip}
+                              type="button"
+                              className={`ph-chip ${redoNote === chip ? 'is-active' : ''}`}
+                              onClick={() => setRedoNote(chip)}
+                            >
+                              {chip}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="ph-review-btns">
+                          <button
+                            type="button"
+                            className="ph-primary-btn"
+                            onClick={handleOwnerApprove}
+                          >
+                            Approve
+                          </button>
+                          <button
+                            type="button"
+                            className="ph-secondary-btn"
+                            onClick={handleOwnerRedo}
+                          >
+                            Redo
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="ph-feed">
+                        {feed.map((ev) => (
+                          <div key={ev.id} className="ph-feed-row">
+                            <Clock size={11} />
+                            <span className="ph-feed-text">{ev.text}</span>
+                            <span className="ph-feed-time mkt-num">{ev.time}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="ph-home-bar" aria-hidden="true" />
+                </div>
+              </div>
+            </div>
+
+            <div className="ph-reset-wrap">
+              <span className="ph-hint">Tap either phone — both stay in sync.</span>
+              <button type="button" className="mkt-demo-reset" onClick={resetDemo}>
+                <RotateCcw size={12} />
+                <span>Reset</span>
+              </button>
             </div>
           </div>
         </section>
 
-        {/* Exact Capabilities — Ruled Editorial Table */}
-        <section id="features" className="mkt-section">
+        {/* Minimal 6-item Features Grid */}
+        <section id="features" className="mkt-section mkt-section-paper">
           <div className="mkt-container">
-            <div className="mkt-section-head">
-              <p className="mkt-eyebrow">What it actually does</p>
-              <h2 className="mkt-section-title">
-                No dashboards built for slides. Only the tools a shift uses.
-              </h2>
-            </div>
-
-            <div className="mkt-ruled-list">
-              {EXACT_CAPABILITIES.map((item, idx) => (
-                <div key={item.title} className="mkt-ruled-row">
-                  <div className="mkt-ruled-num mkt-num">{String(idx + 1).padStart(2, '0')}</div>
-                  <div className="mkt-ruled-title">{item.title}</div>
-                  <div className="mkt-ruled-detail">{item.detail}</div>
+            <div className="mkt-min-grid">
+              {SIX_POINTS.map((p) => (
+                <div key={p.title} className="mkt-min-cell">
+                  <div className="mkt-min-title">{p.title}</div>
+                  <div className="mkt-min-line">{p.line}</div>
                 </div>
               ))}
             </div>
           </div>
         </section>
 
-        {/* Industry Workflows */}
-        <section id="workflows" className="mkt-section mkt-section-paper">
+        {/* Compact Industry Tabs */}
+        <section className="mkt-section">
           <div className="mkt-container">
-            <div className="mkt-section-head">
-              <p className="mkt-eyebrow">Starter templates</p>
-              <h2 className="mkt-section-title">
-                Pick your business type. Start with real checklists on day one.
-              </h2>
+            <div className="mkt-industry-tabs" role="tablist" aria-label="Business types">
+              {INDUSTRY_BLUEPRINTS.map((bp) => (
+                <button
+                  key={bp.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={bp.id === currentBlueprint.id}
+                  className={`mkt-industry-tab ${bp.id === currentBlueprint.id ? 'is-active' : ''}`}
+                  onClick={() => setSelectedIndustry(bp.id)}
+                >
+                  {bp.label}
+                </button>
+              ))}
             </div>
 
-            <div className="mkt-industry-tabs" role="tablist" aria-label="Industries">
-              {INDUSTRY_BLUEPRINTS.map((bp) => {
-                const active = bp.id === currentBlueprint.id;
-                return (
-                  <button
-                    key={bp.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    className={`mkt-industry-tab ${active ? 'is-active' : ''}`}
-                    onClick={() => setSelectedIndustry(bp.id)}
-                  >
-                    {bp.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="mkt-industry-panel">
-              <div className="mkt-industry-left">
-                <h3 className="mkt-industry-heading">{currentBlueprint.label}</h3>
-                <p className="mkt-industry-desc">{currentBlueprint.summary}</p>
-                <p className="mkt-industry-meta">
-                  Departments: {currentBlueprint.departments.join(', ')}
-                </p>
-
-                {currentMedia && (
-                  <div className="mkt-industry-photo-wrap">
-                    <img
-                      src={currentMedia.src}
-                      alt={currentMedia.alt}
-                      className="mkt-industry-photo"
-                      referrerPolicy="no-referrer"
-                    />
-                  </div>
-                )}
-
-                <div style={{ marginTop: 22 }}>
-                  <Link
-                    to={`/onboarding?industry=${currentBlueprint.id}`}
-                    className="mkt-btn mkt-btn-secondary"
-                  >
-                    <span>Start with {currentBlueprint.label.toLowerCase()} setup</span>
-                    <ArrowRight size={15} />
-                  </Link>
-                </div>
-              </div>
-
-              <div className="mkt-template-list">
+            <div className="mkt-bp-strip">
+              <div className="mkt-bp-list">
                 {currentBlueprint.starterSops.map((sop) => (
-                  <article key={sop.key} className="mkt-template-row">
-                    <div className="mkt-template-head">
-                      <h4 className="mkt-template-title">{sop.title}</h4>
-                      <span className="mkt-template-meta mkt-num">
-                        {sop.department} · {sop.steps.length} steps · Due {sop.due_time}
-                      </span>
-                    </div>
-                    <p className="mkt-template-desc">{sop.description}</p>
-                  </article>
+                  <div key={sop.key} className="mkt-bp-item">
+                    <span className="mkt-bp-title">{sop.title}</span>
+                    <span className="mkt-bp-meta mkt-num">
+                      {sop.steps.length} steps · {sop.due_time}
+                    </span>
+                  </div>
                 ))}
               </div>
+              <Link
+                to={`/onboarding?industry=${currentBlueprint.id}`}
+                className="mkt-btn mkt-btn-secondary"
+              >
+                <span>Use {currentBlueprint.label.toLowerCase()} setup</span>
+                <ArrowRight size={14} />
+              </Link>
             </div>
           </div>
         </section>
 
-        {/* Transparent India Pricing */}
-        <section id="pricing" className="mkt-section">
+        {/* Minimal Pricing */}
+        <section id="pricing" className="mkt-section mkt-section-paper">
           <div className="mkt-container">
             <div className="mkt-pricing-head">
-              <div className="mkt-section-head" style={{ marginBottom: 0 }}>
-                <p className="mkt-eyebrow">Simple pricing for India</p>
-                <h2 className="mkt-section-title">
-                  Priced per outlet. Nothing hidden in a sales call.
-                </h2>
-                <p className="mkt-section-sub">
-                  Every plan includes a 14-day free trial. Prices are exclusive of 18% GST.
-                </p>
+              <div>
+                <h2 className="mkt-section-title">Pricing</h2>
+                <p className="mkt-section-sub">Per outlet. + 18% GST. 14-day free trial.</p>
               </div>
-
               <div className="mkt-billing-toggle" role="group" aria-label="Billing period">
                 <button
                   type="button"
@@ -604,7 +641,7 @@ export default function LandingPage() {
                   className={`mkt-billing-btn ${billingYearly ? 'is-active' : ''}`}
                   onClick={() => setBillingYearly(true)}
                 >
-                  Yearly (save 20%)
+                  Yearly -20%
                 </button>
               </div>
             </div>
@@ -612,7 +649,7 @@ export default function LandingPage() {
             <div className="mkt-pricing-grid">
               {SAAS_PLANS.map((plan) => {
                 const isCustom = plan.priceLabel === 'Custom';
-                const displayPrice = billingYearly
+                const price = billingYearly
                   ? Math.round(plan.pricePerOutletInr * 0.8)
                   : plan.pricePerOutletInr;
                 return (
@@ -622,146 +659,62 @@ export default function LandingPage() {
                   >
                     <div className="mkt-price-top">
                       <div className="mkt-price-name">{plan.name}</div>
-                      {plan.recommended && (
-                        <span className="mkt-price-note-inline">Most teams pick this</span>
-                      )}
+                      {plan.recommended && <span className="mkt-price-note-inline">Popular</span>}
                     </div>
-
                     <div className="mkt-price-amount mkt-num">
-                      {isCustom ? 'Custom' : formatInr(displayPrice)}
+                      {isCustom ? 'Custom' : formatInr(price)}
                     </div>
                     <div className="mkt-price-unit">
-                      {isCustom
-                        ? `Typical rate ${formatInr(displayPrice)}/outlet/mo for 5+ branches`
-                        : `per outlet / month (+ 18% GST)`}
+                      {isCustom ? `From ${formatInr(price)} / outlet` : 'per outlet / month'}
                     </div>
-
-                    <p className="mkt-price-desc">{plan.tagline}</p>
-
                     <ul className="mkt-price-features">
-                      {plan.features.map((f) => (
+                      {plan.features.slice(0, 4).map((f) => (
                         <li key={f}>
-                          <Check size={14} strokeWidth={2.4} />
+                          <Check size={13} strokeWidth={2.4} />
                           <span>{f}</span>
                         </li>
                       ))}
                     </ul>
-
                     <Link
                       to={`/onboarding?plan=${plan.id}`}
                       className={`mkt-btn mkt-btn-full ${
                         plan.recommended ? 'mkt-btn-primary' : 'mkt-btn-secondary'
                       }`}
                     >
-                      {isCustom ? 'Request chain setup' : 'Start 14-day free trial'}
+                      {isCustom ? 'Request setup' : 'Start trial'}
                     </Link>
                   </article>
                 );
               })}
             </div>
 
-            {/* Interactive Estimator */}
-            <div className="mkt-calc-box">
-              <div className="mkt-calc-left">
-                <div className="mkt-calc-title">Estimate your monthly bill</div>
-                <div className="mkt-calc-controls">
-                  <div className="mkt-calc-plan-row">
-                    {SAAS_PLANS.map((p) => (
-                      <button
-                        key={p.id}
-                        type="button"
-                        className={`mkt-calc-plan-btn ${calcPlanId === p.id ? 'is-active' : ''}`}
-                        onClick={() => setCalcPlanId(p.id)}
-                      >
-                        {p.name}
-                      </button>
-                    ))}
-                  </div>
-                  <label className="mkt-calc-slider">
-                    <div className="mkt-calc-slider-top">
-                      <span>Number of outlets</span>
-                      <strong className="mkt-num">{calcOutlets} {calcOutlets === 1 ? 'outlet' : 'outlets'}</strong>
-                    </div>
-                    <input
-                      type="range"
-                      min="1"
-                      max="25"
-                      value={calcOutlets}
-                      onChange={(e) => setCalcOutlets(Number(e.target.value))}
-                    />
-                  </label>
-                </div>
-              </div>
-
-              <div className="mkt-calc-right mkt-num">
-                <div className="mkt-calc-row">
-                  <span>{calcPlan.name} × {calcOutlets} {calcOutlets === 1 ? 'outlet' : 'outlets'}</span>
-                  <span>{formatInr(calcTotalExclGst)}</span>
-                </div>
-                <div className="mkt-calc-row is-muted">
-                  <span>GST (18%)</span>
-                  <span>{formatInr(calcGst)}</span>
-                </div>
-                <div className="mkt-calc-total">
-                  <span>Estimated monthly total</span>
-                  <strong>{formatInr(calcTotalExclGst + calcGst)}</strong>
-                </div>
-              </div>
-            </div>
-
-            {/* Modular Add-ons */}
-            <div className="mkt-addons-block">
-              <div className="mkt-addons-head">
-                <h3 className="mkt-addons-title">Optional add-ons for Starter plans</h3>
-                <p className="mkt-addons-sub">
-                  Only pay for extra workflows if you stay on Starter. Growth includes all software add-ons.
-                </p>
-              </div>
-              <div className="mkt-addons-list">
-                {MODULAR_ADDONS_INR.map((addon) => (
-                  <div key={addon.name} className="mkt-addon-row">
-                    <span className="mkt-addon-name">{addon.name}</span>
-                    <span className="mkt-addon-price mkt-num">
-                      {formatInr(addon.price)} <em>{addon.note}</em>
-                    </span>
-                  </div>
+            {/* Compact 1-line estimator */}
+            <div className="mkt-calc-min">
+              <div className="mkt-calc-plan-row">
+                {SAAS_PLANS.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className={`mkt-calc-plan-btn ${calcPlanId === p.id ? 'is-active' : ''}`}
+                    onClick={() => setCalcPlanId(p.id)}
+                  >
+                    {p.name}
+                  </button>
                 ))}
               </div>
-            </div>
-          </div>
-        </section>
-
-        {/* How onboarding works */}
-        <section id="how-it-works" className="mkt-section mkt-section-paper">
-          <div className="mkt-container">
-            <div className="mkt-section-head">
-              <p className="mkt-eyebrow">Getting started</p>
-              <h2 className="mkt-section-title">
-                Live at your first branch in an afternoon.
-              </h2>
-            </div>
-
-            <div className="mkt-steps-grid">
-              <div className="mkt-step-card">
-                <div className="mkt-step-num mkt-num">01</div>
-                <h3 className="mkt-step-title">Set up your organization</h3>
-                <p className="mkt-step-text-body">
-                  Add your company name, branch names, and choose starter checklists tailored to your industry.
-                </p>
-              </div>
-              <div className="mkt-step-card">
-                <div className="mkt-step-num mkt-num">02</div>
-                <h3 className="mkt-step-title">Print one QR &amp; add staff</h3>
-                <p className="mkt-step-text-body">
-                  Create manager and worker logins with phone numbers. Stick the check-in QR near the entrance or counter.
-                </p>
-              </div>
-              <div className="mkt-step-card">
-                <div className="mkt-step-num mkt-num">03</div>
-                <h3 className="mkt-step-title">Review shifts as they finish</h3>
-                <p className="mkt-step-text-body">
-                  Staff tick off steps with photos and cash totals. You get calm, clear alerts instead of chasing phone calls.
-                </p>
+              <label className="mkt-calc-range-inline">
+                <span className="mkt-num">{calcOutlets} {calcOutlets === 1 ? 'outlet' : 'outlets'}</span>
+                <input
+                  type="range"
+                  min="1"
+                  max="25"
+                  value={calcOutlets}
+                  onChange={(e) => setCalcOutlets(Number(e.target.value))}
+                />
+              </label>
+              <div className="mkt-calc-result-inline mkt-num">
+                <strong>{formatInr(calcTotal)}</strong>
+                <span>/mo incl. GST</span>
               </div>
             </div>
           </div>
@@ -770,16 +723,10 @@ export default function LandingPage() {
         {/* Quiet Closing CTA */}
         <section className="mkt-cta-band">
           <div className="mkt-container mkt-cta-inner">
-            <div>
-              <h2 className="mkt-cta-title">Ready to try it at one outlet first?</h2>
-              <p className="mkt-cta-sub">
-                Start with a 14-day free trial. Cancel anytime if it does not fit your team.
-              </p>
-            </div>
+            <h2 className="mkt-cta-title">Try it at one branch.</h2>
             <div className="mkt-hero-cta-row">
               <Link to="/onboarding" className="mkt-btn mkt-btn-primary mkt-btn-lg">
-                <span>Start 14-day free trial</span>
-                <ArrowRight size={16} />
+                Start 14-day trial
               </Link>
               <Link to="/login" className="mkt-btn mkt-btn-secondary mkt-btn-lg">
                 Sign in
@@ -791,15 +738,12 @@ export default function LandingPage() {
 
       <footer className="mkt-footer">
         <div className="mkt-container mkt-footer-inner">
-          <div className="mkt-footer-brand">
-            <span className="mkt-brand">SOP-Fast</span>
-            <span className="mkt-footer-note">Operations checklists, cash counts &amp; QR attendance for multi-outlet teams.</span>
-          </div>
+          <span className="mkt-brand">Churmuri Task</span>
           <nav className="mkt-footer-links" aria-label="Footer links">
             <Link to="/onboarding">Start trial</Link>
             <Link to="/login">Sign in</Link>
             <Link to="/admin">Admin</Link>
-            <Link to="/privacy">Privacy Policy</Link>
+            <Link to="/privacy">Privacy</Link>
           </nav>
         </div>
       </footer>

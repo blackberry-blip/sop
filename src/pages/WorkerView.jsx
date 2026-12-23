@@ -591,7 +591,7 @@ export default function WorkerView() {
         {/* Desktop Sidebar */}
         <aside className="w-sidebar" aria-label="Navigation">
           <div className="w-brand" style={{ padding: '4px 15px 18px' }}>
-            {restaurant?.name || 'SOP-Fast'}
+            {restaurant?.name || 'Churmuri Task'}
           </div>
           {navItems.map((item) => {
             const Icon = item.icon;
@@ -613,7 +613,7 @@ export default function WorkerView() {
         <div style={{ flex: 1, minWidth: 0 }}>
           {/* Minimal Top Bar: attendance on Tasks/Query, Sign out icon only on Profile */}
           <header className="w-topbar">
-            <span className="w-brand">{restaurant?.name || 'SOP-Fast'}</span>
+            <span className="w-brand">{restaurant?.name || 'Churmuri Task'}</span>
             {tab === 'profile' ? (
               <button
                 type="button"

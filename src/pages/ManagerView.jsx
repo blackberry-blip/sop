@@ -400,7 +400,7 @@ export default function ManagerView() {
         {/* Desktop Sidebar matching Worker app */}
         <aside className="w-sidebar" aria-label="Manager navigation">
           <div className="w-brand" style={{ padding: '4px 15px 18px' }}>
-            {restaurant?.name || 'SOP-Fast'}
+            {restaurant?.name || 'Churmuri Task'}
           </div>
           {navItems.map((item) => {
             const Icon = item.icon;
@@ -446,7 +446,7 @@ export default function ManagerView() {
           {/* Minimal Frosted Top Bar: Outlet Switcher + Sign out icon ONLY on the Team tab */}
           <header className="w-topbar m-topbar">
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-              <span className="w-brand">{restaurant?.name || 'SOP-Fast'}</span>
+              <span className="w-brand">{restaurant?.name || 'Churmuri Task'}</span>
               <button
                 type="button"
                 className="m-chip-btn"

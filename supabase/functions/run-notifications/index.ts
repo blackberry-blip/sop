@@ -271,7 +271,7 @@ Deno.serve(async (req) => {
           const workerSubs = subsByUser.get(workerId) || [];
           const dedupeKey = `reminder:${clock.dayKey}:${sop.id}:${workerId}`;
           const title = `Task due soon: ${sop.title}`;
-          const body = `Due by ${dueLabel}. Open SOP-Fast to complete your checklist.`;
+          const body = `Due by ${dueLabel}. Open Churmuri Task to complete your checklist.`;
 
           if (workerSubs.length > 0 && vapid.configured) {
             const claimed = await claimDedupeKey({

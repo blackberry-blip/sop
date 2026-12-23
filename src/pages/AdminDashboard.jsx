@@ -91,7 +91,7 @@ function AdminSignInCard({ onSignedIn }) {
     <div className="adm-auth-shell">
       <div className="adm-auth-card">
         <div className="adm-auth-brand">
-          <Link to="/" className="adm-brand-link">SOP-Fast</Link>
+          <Link to="/" className="adm-brand-link">Churmuri Task</Link>
           <span className="adm-brand-sub">Platform console</span>
         </div>
         <h1 className="adm-auth-title">Supervisor sign in</h1>
@@ -998,7 +998,7 @@ export default function AdminDashboard() {
     <div className="adm-shell">
       <aside className="adm-sidebar">
         <div className="adm-sidebar-brand">
-          <Link to="/" className="adm-brand-link">SOP-Fast</Link>
+          <Link to="/" className="adm-brand-link">Churmuri Task</Link>
           <span className="adm-brand-sub">Supervisor</span>
         </div>
 
