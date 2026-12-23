@@ -1,18 +1,59 @@
 import { useEffect, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from './lib/auth.jsx';
+import { supabase } from './lib/supabase.js';
 import { playNotificationChime } from './lib/pushNotifications.js';
 import Login from './pages/Login.jsx';
+import LandingPage from './pages/LandingPage.jsx';
+import OnboardingPage from './pages/OnboardingPage.jsx';
+import AdminDashboard from './pages/AdminDashboard.jsx';
 import ManagerView from './pages/ManagerView.jsx';
 import WorkerView from './pages/WorkerView.jsx';
 import PrivacyPolicyPage from './components/PrivacyPolicyPage.jsx';
 
 export default function App() {
-  const { session, profile, loading } = useAuth();
+  const { session, profile, loading, signOut } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [banner, setBanner] = useState(null);
   const bannerTimerRef = useRef(null);
+  const [orgGate, setOrgGate] = useState({ checked: false, status: 'active', name: '', endsAt: null });
+
+  useEffect(() => {
+    if (!profile?.restaurant_id || profile?.role === 'super_admin') {
+      setOrgGate({ checked: true, status: 'active', name: '', endsAt: null });
+      return;
+    }
+    let active = true;
+    supabase
+      .from('restaurants')
+      .select('*')
+      .eq('id', profile.restaurant_id)
+      .single()
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error || !data) {
+          setOrgGate({ checked: true, status: 'active', name: '', endsAt: null });
+          return;
+        }
+        const status = data.account_status || 'active';
+        const endsAt = data.subscription_ends_at || null;
+        const isPastEnd =
+          endsAt && new Date(endsAt).getTime() < Date.now() && status === 'trial';
+        setOrgGate({
+          checked: true,
+          status: isPastEnd ? 'expired' : status,
+          name: data.name || 'Your organization',
+          endsAt,
+        });
+      })
+      .catch(() => {
+        if (active) setOrgGate({ checked: true, status: 'active', name: '', endsAt: null });
+      });
+    return () => {
+      active = false;
+    };
+  }, [profile?.restaurant_id, profile?.role]);
 
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return undefined;
@@ -102,8 +143,40 @@ export default function App() {
     );
   }
 
+  if (location.pathname === '/admin' || location.pathname.startsWith('/admin/')) {
+    return (
+      <>
+        {bannerNode}
+        <AdminDashboard />
+      </>
+    );
+  }
+
+  if (location.pathname === '/onboarding' || location.pathname === '/signup') {
+    return (
+      <>
+        {bannerNode}
+        <OnboardingPage />
+      </>
+    );
+  }
+
+  if (location.pathname === '/website' || location.pathname === '/home') {
+    return (
+      <>
+        {bannerNode}
+        <LandingPage />
+      </>
+    );
+  }
+
   if (loading) return <div className="spinner" />;
-  if (!session) return <Login />;
+  if (!session) {
+    if (location.pathname === '/login') {
+      return <Login />;
+    }
+    return <LandingPage />;
+  }
   if (!profile) {
     return (
       <div style={{ padding: 40, textAlign: 'center' }}>
@@ -111,6 +184,52 @@ export default function App() {
         <p style={{ color: 'var(--ink-mute)' }}>
           Your auth user exists but has no profile row. Run the seed SQL or contact your admin.
         </p>
+      </div>
+    );
+  }
+
+  if (profile.role === 'super_admin') {
+    return (
+      <>
+        {bannerNode}
+        <AdminDashboard />
+      </>
+    );
+  }
+
+  if (
+    orgGate.checked &&
+    (orgGate.status === 'pending' || orgGate.status === 'suspended' || orgGate.status === 'expired')
+  ) {
+    const title =
+      orgGate.status === 'pending'
+        ? 'Workspace awaiting approval'
+        : orgGate.status === 'suspended'
+        ? 'Workspace paused'
+        : 'Subscription ended';
+    const message =
+      orgGate.status === 'pending'
+        ? `${orgGate.name} has been created and is waiting for approval. We activate new organizations shortly after review.`
+        : orgGate.status === 'suspended'
+        ? `Access to ${orgGate.name} is temporarily paused. Please reach out to your account administrator to reactivate.`
+        : `The access period for ${orgGate.name} has ended. Renew your plan to continue running daily checklists and attendance.`;
+
+    return (
+      <div className="adm-auth-shell">
+        <div className="adm-auth-card">
+          <div className="adm-auth-brand">
+            <Link to="/website" className="adm-brand-link">SOP-Fast</Link>
+            <span className="adm-brand-sub">{orgGate.name}</span>
+          </div>
+          <h1 className="adm-auth-title">{title}</h1>
+          <p className="adm-auth-desc">{message}</p>
+          <div className="adm-denied-actions">
+            <Link to="/website" className="adm-btn adm-btn-secondary">Back to website</Link>
+            <button type="button" className="adm-btn adm-btn-primary" onClick={signOut}>
+              Sign out
+            </button>
+          </div>
+        </div>
       </div>
     );
   }

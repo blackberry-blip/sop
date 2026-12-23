@@ -108,12 +108,32 @@ export default function Login() {
               <strong style={{ color: 'var(--w-ink)' }}>password</strong>)
             </div>
           )}
-          <div style={{ marginTop: 12 }}>
+          <div style={{ marginTop: 12, display: 'flex', justifyContent: 'center', gap: 16, flexWrap: 'wrap' }}>
             <Link
-              to="/privacy"
+              to="/onboarding"
               style={{
                 color: 'var(--w-tab-accent)',
                 fontWeight: 800,
+                textDecoration: 'none',
+              }}
+            >
+              Create organization
+            </Link>
+            <Link
+              to="/"
+              style={{
+                color: 'var(--w-muted)',
+                fontWeight: 700,
+                textDecoration: 'none',
+              }}
+            >
+              Website
+            </Link>
+            <Link
+              to="/privacy"
+              style={{
+                color: 'var(--w-muted)',
+                fontWeight: 700,
                 textDecoration: 'none',
               }}
             >

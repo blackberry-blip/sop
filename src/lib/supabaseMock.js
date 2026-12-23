@@ -1,10 +1,14 @@
 // In-memory (with best-effort localStorage persistence) Supabase client stub
 // used ONLY when VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY are not configured.
 
-const STORAGE_KEY = 'sop_fast_mock_db_v3';
+const STORAGE_KEY = 'sop_fast_mock_db_v4';
 const SESSION_KEY = 'sop_fast_mock_session_v1';
 
 const RESTAURANT_ID = '11111111-1111-1111-1111-111111111111';
+const ORG_2_ID = '11111111-1111-1111-1111-111111111102';
+const ORG_3_ID = '11111111-1111-1111-1111-111111111103';
+const ORG_4_ID = '11111111-1111-1111-1111-111111111104';
+const SUPER_ADMIN_ID = '00000000-0000-0000-0000-000000000001';
 const MANAGER_ID = '8ff86e96-0b33-4d4f-bb76-09f484fa1188';
 const WORKER_1_ID = '22222222-2222-2222-2222-222222222201';
 const WORKER_2_ID = '22222222-2222-2222-2222-222222222202';
@@ -40,14 +44,91 @@ function createSeedState() {
   const yesterdayTs = Date.now() - 26 * 60 * 60 * 1000;
   return {
     users: [
+      { id: SUPER_ADMIN_ID, email: '9000000001@sopfast.app', password: 'password' },
       { id: MANAGER_ID, email: '9000000005@sopfast.app', password: 'password' },
       { id: WORKER_1_ID, email: '9000000010@sopfast.app', password: 'password' },
       { id: WORKER_2_ID, email: '9000000011@sopfast.app', password: 'password' },
     ],
     restaurants: [
-      { id: RESTAURANT_ID, name: 'One Bite', city: 'Thiruvananthapuram', created_at: createdAt },
+      {
+        id: RESTAURANT_ID,
+        name: 'One Bite',
+        city: 'Thiruvananthapuram',
+        industry: 'restaurant',
+        country: 'India',
+        timezone: 'Asia/Kolkata',
+        account_status: 'active',
+        plan_tier: 'growth',
+        plan_price_inr: 1799,
+        billing_cycle: 'monthly',
+        max_outlets: 5,
+        subscription_started_at: createdAt,
+        subscription_ends_at: new Date(Date.now() + 28 * 86400000).toISOString(),
+        admin_notes: 'Flagship launch customer.',
+        created_at: createdAt,
+      },
+      {
+        id: ORG_2_ID,
+        name: 'Spice Route Kitchens',
+        city: 'Bengaluru',
+        industry: 'restaurant',
+        country: 'India',
+        timezone: 'Asia/Kolkata',
+        account_status: 'pending',
+        plan_tier: 'growth',
+        plan_price_inr: 1799,
+        billing_cycle: 'monthly',
+        max_outlets: 10,
+        subscription_started_at: nowIso(),
+        subscription_ends_at: new Date(Date.now() + 14 * 86400000).toISOString(),
+        admin_notes: 'Signed up via self-onboarding with 3 Indiranagar/Koramangala outlets.',
+        created_at: new Date(Date.now() - 3 * 3600000).toISOString(),
+      },
+      {
+        id: ORG_3_ID,
+        name: 'Bayview Boutique Hotel',
+        city: 'Goa',
+        industry: 'hotel',
+        country: 'India',
+        timezone: 'Asia/Kolkata',
+        account_status: 'trial',
+        plan_tier: 'chain',
+        plan_price_inr: 1499,
+        billing_cycle: 'yearly',
+        max_outlets: 12,
+        subscription_started_at: new Date(Date.now() - 6 * 86400000).toISOString(),
+        subscription_ends_at: new Date(Date.now() + 8 * 86400000).toISOString(),
+        admin_notes: 'Interested in housekeeping + front desk cash float checklist.',
+        created_at: new Date(Date.now() - 6 * 86400000).toISOString(),
+      },
+      {
+        id: ORG_4_ID,
+        name: 'FreshMart Retail',
+        city: 'Pune',
+        industry: 'retail',
+        country: 'India',
+        timezone: 'Asia/Kolkata',
+        account_status: 'active',
+        plan_tier: 'starter',
+        plan_price_inr: 999,
+        billing_cycle: 'monthly',
+        max_outlets: 3,
+        subscription_started_at: new Date(Date.now() - 25 * 86400000).toISOString(),
+        subscription_ends_at: new Date(Date.now() + 4 * 86400000).toISOString(),
+        admin_notes: 'Renewal due in 4 days — send WhatsApp reminder.',
+        created_at: new Date(Date.now() - 25 * 86400000).toISOString(),
+      },
     ],
     profiles: [
+      {
+        id: SUPER_ADMIN_ID,
+        restaurant_id: RESTAURANT_ID,
+        role: 'super_admin',
+        full_name: 'Platform Supervisor',
+        phone: '9000000001',
+        worker_role: 'Super Admin',
+        created_at: createdAt,
+      },
       {
         id: MANAGER_ID,
         restaurant_id: RESTAURANT_ID,
@@ -74,6 +155,33 @@ function createSeedState() {
         phone: '9000000011',
         worker_role: 'Server',
         created_at: createdAt,
+      },
+      {
+        id: '22222222-2222-2222-2222-222222222301',
+        restaurant_id: ORG_2_ID,
+        role: 'owner',
+        full_name: 'Vikram Rao',
+        phone: '9880011223',
+        worker_role: 'Owner',
+        created_at: new Date(Date.now() - 3 * 3600000).toISOString(),
+      },
+      {
+        id: '22222222-2222-2222-2222-222222222401',
+        restaurant_id: ORG_3_ID,
+        role: 'owner',
+        full_name: 'Ananya Desai',
+        phone: '9822011224',
+        worker_role: 'Owner',
+        created_at: new Date(Date.now() - 6 * 86400000).toISOString(),
+      },
+      {
+        id: '22222222-2222-2222-2222-222222222501',
+        restaurant_id: ORG_4_ID,
+        role: 'owner',
+        full_name: 'Rohan Kulkarni',
+        phone: '9765011225',
+        worker_role: 'Owner',
+        created_at: new Date(Date.now() - 25 * 86400000).toISOString(),
       },
     ],
     sops: [
@@ -628,6 +736,224 @@ export function createMockSupabase() {
     },
     functions: {
       async invoke(name, { body } = {}) {
+        if (name === 'onboard-organization') {
+          const orgName = String(body?.orgName || '').trim();
+          const ownerName = String(body?.ownerName || '').trim();
+          const cleanPhone = String(body?.ownerPhone || '').replace(/\D/g, '');
+          const password = String(body?.password || '');
+          const rawOutlets = Array.isArray(body?.outlets) ? body.outlets : [];
+          const outlets = rawOutlets.filter((o) => String(o?.name || '').trim().length > 0);
+          const starterSops = Array.isArray(body?.starterSops) ? body.starterSops : [];
+
+          if (!orgName) return { data: null, error: new Error('Organization name is required.') };
+          if (!ownerName) return { data: null, error: new Error('Owner name is required.') };
+          if (cleanPhone.length < 7 || cleanPhone.length > 15) {
+            return { data: null, error: new Error('Enter a valid phone number (7–15 digits).') };
+          }
+          if (password.length < 8) {
+            return { data: null, error: new Error('Password must be at least 8 characters.') };
+          }
+          if (outlets.length === 0) {
+            return { data: null, error: new Error('Add at least one branch or outlet.') };
+          }
+          const email = phoneToEmail(cleanPhone);
+          if (db.users.some((u) => u.email === email) || db.profiles.some((p) => p.phone === cleanPhone)) {
+            return {
+              data: null,
+              error: new Error('An account with this phone number already exists. Sign in instead.'),
+            };
+          }
+
+          const ts = nowIso();
+          const orgId = makeId();
+          const ownerId = makeId();
+
+          const PLAN_DEFAULTS = {
+            starter: { price: 999, maxOutlets: 3 },
+            growth: { price: 1799, maxOutlets: 10 },
+            chain: { price: 1499, maxOutlets: 50 },
+          };
+          const planTier = PLAN_DEFAULTS[body?.planTier] ? body.planTier : 'growth';
+          const planCfg = PLAN_DEFAULTS[planTier];
+
+          db.restaurants.push({
+            id: orgId,
+            name: orgName,
+            city: outlets[0].address || body?.country || null,
+            industry: body?.industry || 'company',
+            country: body?.country || null,
+            timezone: body?.timezone || 'UTC',
+            onboarding_completed: true,
+            account_status: 'pending',
+            plan_tier: planTier,
+            plan_price_inr: planCfg.price,
+            billing_cycle: 'monthly',
+            max_outlets: Math.max(planCfg.maxOutlets, outlets.length),
+            subscription_started_at: ts,
+            subscription_ends_at: new Date(Date.now() + 14 * 86400000).toISOString(),
+            admin_notes: '',
+            created_at: ts,
+          });
+
+          if (!Array.isArray(db.outlets)) db.outlets = [];
+          const createdOutlets = outlets.map((o, idx) => ({
+            id: makeId(),
+            restaurant_id: orgId,
+            name: String(o.name).trim(),
+            address: String(o.address || '').trim() || null,
+            lat: null,
+            lng: null,
+            radius_meters: Math.max(25, Number(o.radiusMeters) || 150),
+            is_primary: idx === 0,
+            created_at: ts,
+          }));
+          db.outlets.push(...createdOutlets);
+
+          db.users.push({ id: ownerId, email, password });
+          db.profiles.push({
+            id: ownerId,
+            restaurant_id: orgId,
+            role: 'owner',
+            full_name: ownerName,
+            phone: cleanPhone,
+            worker_role: 'Owner',
+            outlet_id: createdOutlets[0]?.id || null,
+            created_at: ts,
+          });
+
+          let starterCount = 0;
+          starterSops.forEach((s) => {
+            if (!s?.title) return;
+            db.sops.push({
+              id: makeId(),
+              restaurant_id: orgId,
+              outlet_id: createdOutlets[0]?.id || null,
+              title: s.title,
+              description: s.description || null,
+              type: s.type === 'onetime' ? 'onetime' : 'recurring',
+              department: s.department || 'Operations',
+              due_time: s.due_time || null,
+              steps: Array.isArray(s.steps) ? s.steps : [],
+              archived: false,
+              created_by: ownerId,
+              created_at: ts,
+            });
+            starterCount += 1;
+          });
+
+          persistDb();
+          return {
+            data: {
+              organizationId: orgId,
+              organizationName: orgName,
+              ownerId,
+              outletCount: createdOutlets.length,
+              starterSopsCreated: starterCount,
+            },
+            error: null,
+          };
+        }
+
+        if (name === 'platform-admin') {
+          if (!currentSession?.user) {
+            return { data: null, error: new Error('Sign in required.') };
+          }
+          const caller = db.profiles.find((p) => p.id === currentSession.user.id);
+          if (!caller || caller.role !== 'super_admin') {
+            return { data: null, error: new Error('Super-admin access required.') };
+          }
+          const action = body?.action;
+          if (action === 'me') {
+            return {
+              data: {
+                isSuperAdmin: true,
+                admin: { id: caller.id, name: caller.full_name, phone: caller.phone },
+              },
+              error: null,
+            };
+          }
+          if (action === 'list_organizations') {
+            const organizations = db.restaurants.map((org) => {
+              const orgProfiles = db.profiles.filter((p) => p.restaurant_id === org.id && p.role !== 'super_admin');
+              const owner =
+                orgProfiles.find((p) => p.role === 'owner') ||
+                orgProfiles.find((p) => p.role === 'manager') ||
+                null;
+              const orgOutlets = (db.outlets || []).filter((o) => o.restaurant_id === org.id);
+              const orgSops = db.sops.filter((s) => s.restaurant_id === org.id && !s.archived);
+              const sopIds = new Set(orgSops.map((s) => s.id));
+              const compCount = db.completions.filter((c) => sopIds.has(c.sop_id)).length;
+              return {
+                ...org,
+                account_status: org.account_status || 'active',
+                plan_tier: org.plan_tier || 'growth',
+                plan_price_inr: Number(org.plan_price_inr ?? 1799),
+                billing_cycle: org.billing_cycle || 'monthly',
+                max_outlets: Number(org.max_outlets ?? 5),
+                owner_name: owner?.full_name || 'Unassigned',
+                owner_phone: owner?.phone || '',
+                outlet_count: orgOutlets.length || (org.id === ORG_2_ID ? 3 : org.id === ORG_3_ID ? 2 : org.id === ORG_4_ID ? 2 : 1),
+                staff_count: orgProfiles.length,
+                manager_count: orgProfiles.filter((p) => p.role === 'owner' || p.role === 'manager').length,
+                worker_count: orgProfiles.filter((p) => p.role === 'worker').length,
+                sop_count: orgSops.length,
+                completions_30d: compCount,
+                last_activity_at: org.created_at,
+              };
+            });
+            return { data: { organizations }, error: null };
+          }
+          if (action === 'get_organization_detail') {
+            const orgId = body?.organizationId;
+            return {
+              data: {
+                outlets: (db.outlets || []).filter((o) => o.restaurant_id === orgId),
+                members: db.profiles.filter((p) => p.restaurant_id === orgId && p.role !== 'super_admin'),
+                sops: db.sops.filter((s) => s.restaurant_id === orgId),
+              },
+              error: null,
+            };
+          }
+          if (action === 'update_organization') {
+            const idx = db.restaurants.findIndex((r) => r.id === body?.organizationId);
+            if (idx === -1) return { data: null, error: new Error('Organization not found.') };
+            const allowed = [
+              'name',
+              'account_status',
+              'plan_tier',
+              'billing_cycle',
+              'plan_price_inr',
+              'max_outlets',
+              'subscription_started_at',
+              'subscription_ends_at',
+              'admin_notes',
+            ];
+            const patch = {};
+            allowed.forEach((k) => {
+              if (body[k] !== undefined) patch[k] = body[k];
+            });
+            if (patch.account_status === 'active' || patch.account_status === 'trial') {
+              patch.approved_at = nowIso();
+              patch.approved_by = caller.id;
+            }
+            db.restaurants[idx] = { ...db.restaurants[idx], ...patch };
+            persistDb();
+            return { data: { organization: db.restaurants[idx] }, error: null };
+          }
+          if (action === 'delete_organization') {
+            const orgId = body?.organizationId;
+            db.restaurants = db.restaurants.filter((r) => r.id !== orgId);
+            db.profiles = db.profiles.filter((p) => p.restaurant_id !== orgId || p.role === 'super_admin');
+            db.sops = db.sops.filter((s) => s.restaurant_id !== orgId);
+            if (Array.isArray(db.outlets)) {
+              db.outlets = db.outlets.filter((o) => o.restaurant_id !== orgId);
+            }
+            persistDb();
+            return { data: { deletedId: orgId }, error: null };
+          }
+          return { data: null, error: new Error(`Unknown admin action: ${action}`) };
+        }
+
         if (name !== 'create-worker') {
           return { data: null, error: new Error(`Function ${name} not available in local mode`) };
         }
@@ -635,8 +961,8 @@ export function createMockSupabase() {
           return { data: null, error: new Error('Not signed in') };
         }
         const caller = db.profiles.find((p) => p.id === currentSession.user.id);
-        if (!caller || caller.role !== 'manager') {
-          return { data: null, error: new Error('Only managers can create workers') };
+        if (!caller || (caller.role !== 'manager' && caller.role !== 'owner')) {
+          return { data: null, error: new Error('Only owners or managers can create workers') };
         }
         const { name: workerName, phone, password, workerRole } = body || {};
         if (!workerName || !phone || !password) {

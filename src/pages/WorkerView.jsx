@@ -1212,6 +1212,7 @@ export default function WorkerView() {
 
       {activeSop && (
         <WorkerSopRunner
+          key={`${activeSop.id}:${dayKeyFor(activeSop.type)}`}
           sop={activeSop}
           completion={completions.find(
             (c) => c.sop_id === activeSop.id && c.day_key === dayKeyFor(activeSop.type)

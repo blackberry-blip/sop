@@ -59,8 +59,8 @@ Deno.serve(async (req) => {
     if (profileErr || !callerProfile) {
       return json({ error: "Caller has no profile" }, 403);
     }
-    if (callerProfile.role !== "manager") {
-      return json({ error: "Only managers can create workers" }, 403);
+    if (callerProfile.role !== "manager" && callerProfile.role !== "owner") {
+      return json({ error: "Only owners or managers can create workers" }, 403);
     }
 
     // ----- Now use the service role to atomically create the worker -----

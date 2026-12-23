@@ -342,7 +342,11 @@ export function isDynamicStepReady(step, entry = {}) {
     }
     case 'cash': {
       const counts = entry.cash_counts || {};
-      return CASH_DENOMINATIONS.some((d) => Number(counts[d] || counts[String(d)] || 0) > 0) && reqPhotoOk;
+      const hasEnteredCount = CASH_DENOMINATIONS.some((d) => {
+        const val = counts[d] ?? counts[String(d)];
+        return val !== '' && val !== null && val !== undefined && Number.isFinite(Number(val)) && Number(val) >= 0;
+      });
+      return hasEnteredCount && reqPhotoOk;
     }
     case 'temperature':
       return entry.temp_c !== '' && entry.temp_c !== undefined && entry.temp_c !== null && reqPhotoOk;

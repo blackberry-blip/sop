@@ -69,6 +69,8 @@ export default function WorkerSopRunner({
 
   const completionRef = useRef(initialCompletion || null);
   const saveChainRef = useRef(Promise.resolve());
+  const debounceTimerRef = useRef(null);
+  const dirtyRemoteRef = useRef(false);
   const cameraRefs = useRef({});
   const videoInputRefs = useRef({});
   const fileInputRefs = useRef({});
@@ -94,6 +96,25 @@ export default function WorkerSopRunner({
 
   useEffect(() => {
     return () => {
+      if (debounceTimerRef.current) {
+        window.clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+      if (dirtyRemoteRef.current) {
+        dirtyRemoteRef.current = false;
+        const snapshotSteps = completionRef.current?.step_completions;
+        if (snapshotSteps) {
+          saveChainRef.current = saveChainRef.current
+            .then(async () => {
+              const remote = await ensureCompletionRemote();
+              await supabase
+                .from('completions')
+                .update({ step_completions: completionRef.current?.step_completions || snapshotSteps })
+                .eq('id', remote.id);
+            })
+            .catch(() => {});
+        }
+      }
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((track) => track.stop());
       }
@@ -185,7 +206,56 @@ export default function WorkerSopRunner({
     return data;
   };
 
-  const updateStep = (stepId, patch) => {
+  const persistStepsRemote = (stepId, fallbackSteps) => {
+    dirtyRemoteRef.current = false;
+    saveChainRef.current = saveChainRef.current
+      .then(async () => {
+        const remote = await ensureCompletionRemote();
+        const latestSteps = completionRef.current?.step_completions || fallbackSteps;
+        const { data, error } = await supabase
+          .from('completions')
+          .update({ step_completions: latestSteps })
+          .eq('id', remote.id)
+          .select()
+          .single();
+        if (error) throw new Error(error.message || 'Could not save step.');
+        // Keep local completed_at authoritative while editing so a stale/conflicting DB row
+        // can never silently flip an active task into Completed and lock the inputs.
+        const localCompletedAt = completionRef.current?.completed_at ?? null;
+        const mergedRow = {
+          ...data,
+          id: data.id,
+          completed_at: localCompletedAt,
+          step_completions: completionRef.current?.step_completions || data.step_completions,
+        };
+        completionRef.current = mergedRow;
+        setCompletion((curr) =>
+          curr && curr.id === data.id ? curr : { ...(curr || mergedRow), id: data.id }
+        );
+        if (onOptimisticChange) onOptimisticChange(mergedRow);
+      })
+      .catch((err) => {
+        setStepError({ stepId, message: err.message || 'Could not save step.' });
+      });
+  };
+
+  const flushPendingSave = () => {
+    if (debounceTimerRef.current) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    if (dirtyRemoteRef.current && completionRef.current?.step_completions) {
+      persistStepsRemote(null, completionRef.current.step_completions);
+    }
+  };
+
+  const handleBack = () => {
+    flushPendingSave();
+    onBack();
+  };
+
+  const updateStep = (stepId, patch, options = {}) => {
+    const { debounce = false, playSound = true } = options;
     setStepError((prev) => (prev?.stepId === stepId ? null : prev));
     const prev = completionRef.current;
     const prevSteps = prev?.step_completions || {};
@@ -205,42 +275,34 @@ export default function WorkerSopRunner({
     };
 
     // Instant tactile chime when a step flips done/undone
-    if (patch.done === true && !prevEntry.done) {
-      playStepDoneSound();
-    } else if (patch.done === false && prevEntry.done) {
-      playStepUndoSound();
+    if (playSound) {
+      if (patch.done === true && !prevEntry.done) {
+        playStepDoneSound();
+      } else if (patch.done === false && prevEntry.done) {
+        playStepUndoSound();
+      }
     }
 
-    // Instant 0ms visual feedback on tap
+    // Instant 0ms visual feedback on tap/type
     completionRef.current = optimisticRow;
     setCompletion(optimisticRow);
     if (onOptimisticChange) onOptimisticChange(optimisticRow);
 
-    // Queue remote persistence so rapid multi-taps never overwrite each other
-    saveChainRef.current = saveChainRef.current
-      .then(async () => {
-        const remote = await ensureCompletionRemote();
-        const latestSteps = completionRef.current?.step_completions || optimisticSteps;
-        const { data, error } = await supabase
-          .from('completions')
-          .update({ step_completions: latestSteps })
-          .eq('id', remote.id)
-          .select()
-          .single();
-        if (error) throw new Error(error.message || 'Could not save step.');
-        const merged = {
-          ...data,
-          step_completions: completionRef.current?.step_completions || data.step_completions,
-        };
-        completionRef.current = { ...data, id: data.id, step_completions: merged.step_completions };
-        setCompletion((curr) =>
-          curr && curr.id === data.id ? curr : { ...(curr || data), id: data.id }
-        );
-        if (onOptimisticChange) onOptimisticChange(completionRef.current);
-      })
-      .catch((err) => {
-        setStepError({ stepId, message: err.message || 'Could not save step.' });
-      });
+    if (debounce) {
+      dirtyRemoteRef.current = true;
+      if (debounceTimerRef.current) window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = window.setTimeout(() => {
+        debounceTimerRef.current = null;
+        persistStepsRemote(stepId, completionRef.current?.step_completions || optimisticSteps);
+      }, 350);
+      return;
+    }
+
+    if (debounceTimerRef.current) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    persistStepsRemote(stepId, optimisticSteps);
   };
 
   const handleEvidenceUpload = async (step, file, kind = 'photo') => {
@@ -284,6 +346,7 @@ export default function WorkerSopRunner({
   };
 
   const finish = async () => {
+    flushPendingSave();
     const current = completionRef.current;
     if (!current || !allDone) return;
     playTaskCompleteSound();
@@ -389,21 +452,29 @@ export default function WorkerSopRunner({
   };
 
   const updateCashCount = (step, denom, rawVal) => {
-    if (alreadyDone) return;
-    const cs = stepCs[step.id] || {};
+    const latestSteps = completionRef.current?.step_completions || {};
+    const cs = latestSteps[step.id] || {};
+    const rep = getStepRepeatState(step, cs, nowTick);
+    if (alreadyDone && !(rep.isRecurring && rep.isDueNow)) return;
     const prevCounts = cs.cash_counts || {};
-    const clean = rawVal === '' ? '' : Math.max(0, Math.floor(Number(rawVal) || 0));
+    const digitsOnly = String(rawVal ?? '').replace(/\D/g, '');
+    const clean = digitsOnly === '' ? '' : digitsOnly.replace(/^0+(?=\d)/, '');
     const nextCounts = { ...prevCounts, [denom]: clean };
     const total = calcCashTotal(nextCounts);
-    const hasAny = CASH_DENOMINATIONS.some((d) => Number(nextCounts[d] || nextCounts[String(d)] || 0) > 0);
-    const autoDone = hasAny && (!step.requirePhoto || Boolean(cs.photo_url));
-    updateStep(step.id, { cash_counts: nextCounts, cash_total: total, done: autoDone });
+    const hasPositive = CASH_DENOMINATIONS.some((d) => Number(nextCounts[d] ?? nextCounts[String(d)] ?? 0) > 0);
+    const autoDone = hasPositive && (!step.requirePhoto || Boolean(cs.photo_url));
+    updateStep(
+      step.id,
+      { cash_counts: nextCounts, cash_total: total, done: autoDone },
+      { debounce: true, playSound: false }
+    );
   };
 
   const updateStructured = (step, patch) => {
-    const rep = getStepRepeatState(step, stepCs[step.id], nowTick);
+    const latestSteps = completionRef.current?.step_completions || {};
+    const cs = latestSteps[step.id] || {};
+    const rep = getStepRepeatState(step, cs, nowTick);
     if (alreadyDone && !(rep.isRecurring && rep.isDueNow)) return;
-    const cs = stepCs[step.id] || {};
     const merged = { ...cs, ...patch };
     const ready = isStepDataReady(step, merged);
     const autoDone = ready && (!step.requirePhoto || Boolean(merged.photo_url));
@@ -488,7 +559,7 @@ export default function WorkerSopRunner({
       <header className="w-runner-header">
         <div className="w-runner-header-inner">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <button type="button" className="w-icon-btn" onClick={onBack} aria-label="Back">
+            <button type="button" className="w-icon-btn" onClick={handleBack} aria-label="Back">
               <ArrowLeft size={22} />
             </button>
             <div style={{ flex: 1, minWidth: 0 }}>
@@ -700,13 +771,17 @@ export default function WorkerSopRunner({
                           <label key={denom} style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 12, fontWeight: 800, color: 'var(--w-muted)' }}>
                             <span className="w-num">₹{denom}</span>
                             <input
-                              type="number"
-                              min="0"
+                              type="text"
                               inputMode="numeric"
+                              pattern="[0-9]*"
+                              autoComplete="off"
                               disabled={stepReadOnly}
                               className="w-input w-num"
                               style={{ minHeight: 38, fontSize: 14, padding: '0 8px', background: '#fff' }}
                               value={cs.cash_counts?.[denom] ?? ''}
+                              onFocus={(e) => {
+                                if (e.target.value === '0') e.target.select();
+                              }}
                               onChange={(e) => updateCashCount(step, denom, e.target.value)}
                               placeholder="0"
                             />
@@ -1399,7 +1474,7 @@ export default function WorkerSopRunner({
       <div className="w-runner-footer">
         <div className="w-runner-footer-inner">
           {alreadyDone ? (
-            <button type="button" className="w-btn w-btn-subtle w-btn-full" onClick={onBack}>
+            <button type="button" className="w-btn w-btn-subtle w-btn-full" onClick={handleBack}>
               Back to tasks
             </button>
           ) : (

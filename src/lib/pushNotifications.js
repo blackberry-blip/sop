@@ -100,6 +100,19 @@ export async function getCurrentPushSubscription() {
   }
 }
 
+async function extractFunctionError(error, fallback) {
+  if (!error) return fallback;
+  try {
+    if (error.context && typeof error.context.json === 'function') {
+      const ctx = await error.context.json();
+      if (ctx?.error) return String(ctx.error);
+    }
+  } catch {
+    // ignore json parse errors
+  }
+  return error.message || fallback;
+}
+
 async function invokePush(body) {
   let session = null;
   try {
@@ -261,10 +274,8 @@ export async function enableDevicePush({ publicKey, timezone }) {
   });
 
   if (error || data?.error) {
-    return {
-      ok: false,
-      error: data?.error || error?.message || 'Could not save notification subscription on the server.',
-    };
+    const detail = data?.error || (await extractFunctionError(error, 'Could not save notification subscription on the server.'));
+    return { ok: false, error: detail };
   }
 
   return { ok: true, subscription: sub };
@@ -292,10 +303,8 @@ export async function sendTestPush() {
   }
   const { data, error } = await invokePush({ action: 'test' });
   if (error || data?.error) {
-    return {
-      ok: false,
-      error: data?.error || error?.message || 'Could not send test push notification.',
-    };
+    const detail = data?.error || (await extractFunctionError(error, 'Could not send test push notification.'));
+    return { ok: false, error: detail };
   }
   return { ok: true, delivered: Number(data?.delivered || 0), failed: Number(data?.failed || 0) };
 }

@@ -1096,23 +1096,29 @@ function CompletionViewer({
                         </span>
                       </div>
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                        {CASH_DENOMINATIONS.filter((d) => Number(s.cash_counts[d] || s.cash_counts[String(d)] || 0) > 0).map(
-                          (d) => (
-                            <span
-                              key={d}
-                              className="w-num"
-                              style={{
-                                fontSize: 12,
-                                fontWeight: 800,
-                                padding: '3px 8px',
-                                borderRadius: 8,
-                                background: '#f1f5f9',
-                                color: 'var(--w-ink)',
-                              }}
-                            >
-                              ₹{d} × {s.cash_counts[d] || s.cash_counts[String(d)]}
-                            </span>
+                        {CASH_DENOMINATIONS.filter((d) => Number(s.cash_counts[d] || s.cash_counts[String(d)] || 0) > 0).length > 0 ? (
+                          CASH_DENOMINATIONS.filter((d) => Number(s.cash_counts[d] || s.cash_counts[String(d)] || 0) > 0).map(
+                            (d) => (
+                              <span
+                                key={d}
+                                className="w-num"
+                                style={{
+                                  fontSize: 12,
+                                  fontWeight: 800,
+                                  padding: '3px 8px',
+                                  borderRadius: 8,
+                                  background: '#f1f5f9',
+                                  color: 'var(--w-ink)',
+                                }}
+                              >
+                                ₹{d} × {s.cash_counts[d] || s.cash_counts[String(d)]}
+                              </span>
+                            )
                           )
+                        ) : (
+                          <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--w-muted)' }}>
+                            No bills or coins logged (₹0 drawer)
+                          </span>
                         )}
                       </div>
                     </div>
