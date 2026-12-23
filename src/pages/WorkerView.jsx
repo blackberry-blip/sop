@@ -411,6 +411,68 @@ export default function WorkerView() {
     }, 230);
   }, [loadCompletions]);
 
+  // Deep-link to a specific assigned task when opening from a push notification
+  const [deepLinkSopId, setDeepLinkSopId] = useState(() => {
+    try {
+      return new URL(window.location.href).searchParams.get('sop') || null;
+    } catch {
+      return null;
+    }
+  });
+
+  useEffect(() => {
+    const applyNav = (rawUrl) => {
+      try {
+        const parsed = new URL(rawUrl, window.location.origin);
+        const nextTab = parsed.searchParams.get('tab');
+        const sopId = parsed.searchParams.get('sop');
+        if (nextTab && TAB_ORDER.includes(nextTab)) {
+          setTab(nextTab);
+        }
+        if (sopId) {
+          setTab('tasks');
+          setDeepLinkSopId(sopId);
+        }
+      } catch {
+        // ignore malformed URL
+      }
+    };
+    const onCustomNav = (event) => {
+      if (event?.detail?.url) applyNav(event.detail.url);
+    };
+    window.addEventListener('sop-fast-navigate', onCustomNav);
+
+    if (!('serviceWorker' in navigator)) {
+      return () => window.removeEventListener('sop-fast-navigate', onCustomNav);
+    }
+    const onMessage = (event) => {
+      if (event?.data?.type === 'SOP_FAST_NAVIGATE' && event.data?.url) {
+        applyNav(event.data.url);
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onMessage);
+    return () => {
+      window.removeEventListener('sop-fast-navigate', onCustomNav);
+      navigator.serviceWorker.removeEventListener('message', onMessage);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!deepLinkSopId || !sops.length) return;
+    const target = sops.find((s) => s.id === deepLinkSopId);
+    if (!target) return;
+    setTab('tasks');
+    setDeepLinkSopId(null);
+    openTask(target, null);
+    try {
+      const clean = new URL(window.location.href);
+      clean.searchParams.delete('sop');
+      window.history.replaceState({}, '', clean.pathname + clean.search + clean.hash);
+    } catch {
+      // ignore history errors
+    }
+  }, [deepLinkSopId, sops, openTask]);
+
   const openAttendance = useCallback(
     (e) => {
       setAttendanceOrigin(getOriginFromEvent(e));

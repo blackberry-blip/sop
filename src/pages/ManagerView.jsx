@@ -45,7 +45,53 @@ export default function ManagerView() {
   const [outletsOrigin, setOutletsOrigin] = useState(null);
   const [showQr, setShowQr] = useState(false);
   const [qrOrigin, setQrOrigin] = useState(null);
+  const [pendingReviewTarget, setPendingReviewTarget] = useState(null);
   const touchStartRef = useRef(null);
+
+  const parseDeepLink = useCallback((rawUrl) => {
+    try {
+      const parsed = new URL(rawUrl, window.location.origin);
+      const nextTab = parsed.searchParams.get('tab');
+      const reviewCompletion = parsed.searchParams.get('reviewCompletion');
+      const sopId = parsed.searchParams.get('sop');
+      const workerId = parsed.searchParams.get('worker');
+      if (nextTab && TAB_ORDER.includes(nextTab)) {
+        setTab(nextTab);
+      }
+      if (reviewCompletion || (sopId && workerId)) {
+        setTab('today');
+        setPendingReviewTarget({
+          completionId: reviewCompletion || null,
+          sopId: sopId || null,
+          workerId: workerId || null,
+        });
+      }
+    } catch {
+      // ignore malformed URL
+    }
+  }, []);
+
+  useEffect(() => {
+    parseDeepLink(window.location.href);
+    const onCustomNav = (event) => {
+      if (event?.detail?.url) parseDeepLink(event.detail.url);
+    };
+    window.addEventListener('sop-fast-navigate', onCustomNav);
+
+    if (!('serviceWorker' in navigator)) {
+      return () => window.removeEventListener('sop-fast-navigate', onCustomNav);
+    }
+    const onMessage = (event) => {
+      if (event?.data?.type === 'SOP_FAST_NAVIGATE' && event.data?.url) {
+        parseDeepLink(event.data.url);
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onMessage);
+    return () => {
+      window.removeEventListener('sop-fast-navigate', onCustomNav);
+      navigator.serviceWorker.removeEventListener('message', onMessage);
+    };
+  }, [parseDeepLink]);
 
   // Sync browser/PWA header & footer color with the active tab
   useEffect(() => {
@@ -462,6 +508,19 @@ export default function ManagerView() {
                     loadNotices();
                   }}
                   onOpenInbox={() => switchTab('inbox')}
+                  initialReviewTarget={pendingReviewTarget}
+                  onConsumeReviewTarget={() => {
+                    setPendingReviewTarget(null);
+                    try {
+                      const clean = new URL(window.location.href);
+                      clean.searchParams.delete('reviewCompletion');
+                      clean.searchParams.delete('sop');
+                      clean.searchParams.delete('worker');
+                      window.history.replaceState({}, '', clean.pathname + clean.search + clean.hash);
+                    } catch {
+                      // ignore history errors
+                    }
+                  }}
                 />
               )}
               {tab === 'sops' && (

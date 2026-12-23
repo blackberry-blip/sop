@@ -58,6 +58,8 @@ export default function TodayProgress({
   managerId,
   onReviewed,
   onOpenInbox,
+  initialReviewTarget = null,
+  onConsumeReviewTarget,
 }) {
   const [taskFilter, setTaskFilter] = useState('pending'); // 'pending' | 'completed' | 'approved'
   const [viewing, setViewing] = useState(null);
@@ -182,6 +184,30 @@ export default function TodayProgress({
     });
     return out;
   }, [sops, workers, completions, today]);
+
+  useEffect(() => {
+    if (!initialReviewTarget || rows.length === 0) return;
+    const match = rows.find((r) => {
+      if (initialReviewTarget.completionId && r.completion?.id === initialReviewTarget.completionId) {
+        return true;
+      }
+      if (
+        initialReviewTarget.sopId &&
+        initialReviewTarget.workerId &&
+        r.sop.id === initialReviewTarget.sopId &&
+        r.worker.id === initialReviewTarget.workerId
+      ) {
+        return true;
+      }
+      return false;
+    });
+    if (!match || !match.completion) return;
+    setTaskFilter(match.status === 'approved' ? 'approved' : 'completed');
+    setViewOrigin(null);
+    setViewClosing(false);
+    setViewing(match);
+    if (onConsumeReviewTarget) onConsumeReviewTarget();
+  }, [initialReviewTarget, rows, onConsumeReviewTarget]);
 
   const approvedRows = rows.filter((r) => r.status === 'approved');
   const completedRows = rows.filter((r) => r.status === 'done' || r.status === 'done-prior');

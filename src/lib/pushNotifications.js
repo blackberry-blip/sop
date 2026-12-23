@@ -285,3 +285,197 @@ export async function notifyNoticePush(noticeId) {
     // Non-blocking best-effort broadcast
   }
 }
+
+export async function notifyTaskAssignedPush(sopId, workerIds = []) {
+  if (!sopId || !Array.isArray(workerIds) || workerIds.length === 0 || isMockSupabase) return;
+  try {
+    await supabase.functions.invoke('push-subscribe', {
+      body: { action: 'notify_task_assigned', sopId, workerIds },
+    });
+  } catch {
+    // Non-blocking best-effort push
+  }
+}
+
+export async function notifyTaskCompletedPush(completionId) {
+  if (!completionId || isMockSupabase) return;
+  try {
+    await supabase.functions.invoke('push-subscribe', {
+      body: { action: 'notify_task_completed', completionId },
+    });
+  } catch {
+    // Non-blocking best-effort push
+  }
+}
+
+// ============================================================================
+// Custom In-App Alert Chime (Web Audio API — no external audio files needed)
+// Note: Android/iOS OS settings govern background/lock-screen push sounds.
+// ============================================================================
+const SOUND_PREF_KEY = 'sop_fast_notif_sound_v1';
+
+export function isAlertSoundEnabled() {
+  try {
+    const raw = localStorage.getItem(SOUND_PREF_KEY);
+    return raw === null ? true : raw === 'true';
+  } catch {
+    return true;
+  }
+}
+
+export function setAlertSoundEnabled(enabled) {
+  try {
+    localStorage.setItem(SOUND_PREF_KEY, enabled ? 'true' : 'false');
+  } catch {
+    // ignore storage errors
+  }
+}
+
+let sharedAudioCtx = null;
+function getAudioContext() {
+  if (typeof window === 'undefined') return null;
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return null;
+  if (!sharedAudioCtx) {
+    sharedAudioCtx = new Ctx();
+  }
+  if (sharedAudioCtx.state === 'suspended') {
+    sharedAudioCtx.resume().catch(() => {});
+  }
+  return sharedAudioCtx;
+}
+
+export function playNotificationChime(kind = 'default', force = false) {
+  if (!force && !isAlertSoundEnabled()) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  const patterns = {
+    task_completed: [
+      { freq: 587.33, offset: 0, dur: 0.14 },
+      { freq: 783.99, offset: 0.12, dur: 0.14 },
+      { freq: 1046.5, offset: 0.24, dur: 0.26 },
+    ],
+    task_assigned: [
+      { freq: 523.25, offset: 0, dur: 0.15 },
+      { freq: 659.25, offset: 0.13, dur: 0.24 },
+    ],
+    task_overdue: [
+      { freq: 440, offset: 0, dur: 0.14 },
+      { freq: 440, offset: 0.2, dur: 0.18 },
+    ],
+    default: [
+      { freq: 659.25, offset: 0, dur: 0.14 },
+      { freq: 880, offset: 0.12, dur: 0.22 },
+    ],
+  };
+
+  const notes = patterns[kind] || patterns.default;
+  const now = ctx.currentTime;
+
+  try {
+    notes.forEach(({ freq, offset, dur }) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + offset);
+      gain.gain.setValueAtTime(0.0001, now + offset);
+      gain.gain.exponentialRampToValueAtTime(0.18, now + offset + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + offset);
+      osc.stop(now + offset + dur + 0.03);
+    });
+  } catch {
+    // ignore autoplay/audio errors
+  }
+}
+
+function playWarmTone(ctx, { freq, start, dur, volume = 0.11, overtoneGain = 0.035, type = 'sine' }) {
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, start);
+  gain.gain.setValueAtTime(0.0001, start);
+  gain.gain.exponentialRampToValueAtTime(volume, start + 0.012);
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(start);
+  osc.stop(start + dur + 0.03);
+
+  if (overtoneGain > 0) {
+    const over = ctx.createOscillator();
+    const oGain = ctx.createGain();
+    over.type = 'triangle';
+    over.frequency.setValueAtTime(freq * 2, start);
+    oGain.gain.setValueAtTime(0.0001, start);
+    oGain.gain.exponentialRampToValueAtTime(overtoneGain, start + 0.01);
+    oGain.gain.exponentialRampToValueAtTime(0.0001, start + dur * 0.55);
+    over.connect(oGain);
+    oGain.connect(ctx.destination);
+    over.start(start);
+    over.stop(start + dur * 0.6 + 0.02);
+  }
+}
+
+/** Soft, warm major-third pop for checking off a single step */
+export function playStepDoneSound() {
+  if (!isAlertSoundEnabled()) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  try {
+    playWarmTone(ctx, { freq: 523.25, start: now, dur: 0.18, volume: 0.085, overtoneGain: 0.02 });
+    playWarmTone(ctx, { freq: 659.25, start: now + 0.055, dur: 0.24, volume: 0.095, overtoneGain: 0.026 });
+  } catch {
+    // ignore autoplay/audio errors
+  }
+}
+
+/** Subtle gentle downward tap when unchecking a step */
+export function playStepUndoSound() {
+  if (!isAlertSoundEnabled()) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  try {
+    playWarmTone(ctx, { freq: 440, start: now, dur: 0.09, volume: 0.04, overtoneGain: 0 });
+    playWarmTone(ctx, { freq: 349.23, start: now + 0.035, dur: 0.1, volume: 0.03, overtoneGain: 0 });
+  } catch {
+    // ignore autoplay/audio errors
+  }
+}
+
+/** Uplifting warm major-9th celebration chime when completing an entire task */
+export function playTaskCompleteSound() {
+  if (!isAlertSoundEnabled()) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  try {
+    // Gentle warm bass root bloom
+    playWarmTone(ctx, { freq: 261.63, start: now, dur: 0.85, volume: 0.06, overtoneGain: 0 });
+    // Ascending feel-good major-9th shimmer arpeggio
+    const chime = [
+      { freq: 523.25, offset: 0.0, dur: 0.36, vol: 0.09, ot: 0.024 },
+      { freq: 659.25, offset: 0.07, dur: 0.4, vol: 0.095, ot: 0.028 },
+      { freq: 783.99, offset: 0.14, dur: 0.46, vol: 0.1, ot: 0.032 },
+      { freq: 987.77, offset: 0.22, dur: 0.56, vol: 0.09, ot: 0.026 },
+      { freq: 1046.5, offset: 0.31, dur: 0.78, vol: 0.115, ot: 0.035 },
+    ];
+    chime.forEach((n) => {
+      playWarmTone(ctx, {
+        freq: n.freq,
+        start: now + n.offset,
+        dur: n.dur,
+        volume: n.vol,
+        overtoneGain: n.ot,
+      });
+    });
+  } catch {
+    // ignore autoplay/audio errors
+  }
+}
+

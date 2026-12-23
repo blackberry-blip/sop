@@ -13,6 +13,9 @@ import {
   enableDevicePush,
   disableDevicePush,
   sendTestPush,
+  isAlertSoundEnabled,
+  setAlertSoundEnabled,
+  playNotificationChime,
 } from '../lib/pushNotifications.js';
 
 const REMINDER_OPTIONS = [10, 15, 30, 60];
@@ -25,6 +28,7 @@ export default function PushNotificationsModal({ open, onClose, userId, restaura
   const [serverStatus, setServerStatus] = useState({ configured: false, publicKey: null, activeDevices: 0, reachable: false });
   const [subscribed, setSubscribed] = useState(false);
   const [permission, setPermission] = useState(() => getNotificationPermission());
+  const [soundEnabled, setSoundEnabled] = useState(() => isAlertSoundEnabled());
   const [message, setMessage] = useState(null); // { tone: 'ok' | 'info' | 'warn', text }
 
   const supported = isPushSupported();
@@ -310,6 +314,17 @@ export default function PushNotificationsModal({ open, onClose, userId, restaura
                   onChange={(val) => updatePref({ notice_alerts: val })}
                 />
               )}
+
+              <ToggleRow
+                label="In-app alert chime"
+                desc="Custom tone while the app is open (background sounds follow phone settings)"
+                checked={soundEnabled}
+                onChange={(val) => {
+                  setSoundEnabled(val);
+                  setAlertSoundEnabled(val);
+                  if (val) playNotificationChime(isManager ? 'task_completed' : 'task_assigned', true);
+                }}
+              />
             </div>
 
             {/* Timezone display */}

@@ -55,6 +55,7 @@ import {
   formatScheduleSummary,
 } from '../lib/sopEngine.js';
 import { saveEntityOutletFallback, getEntityOutletId } from '../lib/outlets.js';
+import { notifyTaskAssignedPush } from '../lib/pushNotifications.js';
 import InAppSelect from './InAppSelect.jsx';
 
 function getOriginFromEvent(e) {
@@ -285,7 +286,12 @@ export default function SopsManager({
     setSaveError('');
     try {
       let targetSopId = sop.id;
+      let newlyAssignedIds = [];
       if (sop.id) {
+        const previousSop = sops.find((item) => item.id === sop.id);
+        const prevAssigned = new Set(previousSop?.assigned_to || []);
+        newlyAssignedIds = (sop.assigned_to || []).filter((id) => !prevAssigned.has(id));
+
         const { error } = await attemptWrite(true);
         if (error) {
           setSaveError(error.message || 'Could not update SOP.');
@@ -312,6 +318,7 @@ export default function SopsManager({
         }
         if (data?.id) {
           targetSopId = data.id;
+          newlyAssignedIds = [...(sop.assigned_to || [])];
           saveSopDueTimeFallback(data.id, cleanDue);
           saveSopDepartmentFallback(data.id, cleanDept);
           saveSopMetaFallback(data.id, dynamicMeta);
@@ -322,6 +329,10 @@ export default function SopsManager({
               .insert(sop.assigned_to.map((workerId) => ({ sop_id: data.id, worker_id: workerId })));
           }
         }
+      }
+
+      if (targetSopId && newlyAssignedIds.length > 0) {
+        notifyTaskAssignedPush(targetSopId, newlyAssignedIds);
       }
 
       if (targetSopId) {

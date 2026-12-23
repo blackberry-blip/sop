@@ -41,6 +41,12 @@ import {
   formatIntervalMinutes,
 } from '../lib/sopEngine.js';
 import { getCompletionReview, clearReviewOnResubmit, stripReviewMeta } from '../lib/reviews.js';
+import {
+  notifyTaskCompletedPush,
+  playStepDoneSound,
+  playStepUndoSound,
+  playTaskCompleteSound,
+} from '../lib/pushNotifications.js';
 import SignaturePad from './SignaturePad.jsx';
 import DynamicStepTimer from './DynamicStepTimer.jsx';
 
@@ -183,7 +189,8 @@ export default function WorkerSopRunner({
     setStepError((prev) => (prev?.stepId === stepId ? null : prev));
     const prev = completionRef.current;
     const prevSteps = prev?.step_completions || {};
-    const newStepEntry = { ...(prevSteps[stepId] || {}), ...patch, ts: Date.now() };
+    const prevEntry = prevSteps[stepId] || {};
+    const newStepEntry = { ...prevEntry, ...patch, ts: Date.now() };
     const optimisticSteps = { ...prevSteps, [stepId]: newStepEntry };
     const optimisticRow = {
       ...(prev || {
@@ -196,6 +203,13 @@ export default function WorkerSopRunner({
       step_completions: optimisticSteps,
       updated_at: new Date().toISOString(),
     };
+
+    // Instant tactile chime when a step flips done/undone
+    if (patch.done === true && !prevEntry.done) {
+      playStepDoneSound();
+    } else if (patch.done === false && prevEntry.done) {
+      playStepUndoSound();
+    }
 
     // Instant 0ms visual feedback on tap
     completionRef.current = optimisticRow;
@@ -272,6 +286,7 @@ export default function WorkerSopRunner({
   const finish = async () => {
     const current = completionRef.current;
     if (!current || !allDone) return;
+    playTaskCompleteSound();
     setBusy(true);
     setStepError(null);
 
@@ -346,6 +361,7 @@ export default function WorkerSopRunner({
         error = retry.error;
       }
       if (error) throw new Error(error.message || 'Could not complete task.');
+      if (data?.id) notifyTaskCompletedPush(data.id);
       if (onOptimisticChange) onOptimisticChange(data);
     });
 

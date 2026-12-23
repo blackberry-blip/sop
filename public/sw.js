@@ -1,9 +1,11 @@
-const CACHE_NAME = 'sop-fast-pwa-v5';
+const CACHE_NAME = 'sop-fast-pwa-v7';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
   '/manifest.json',
-  '/favicon.svg'
+  '/favicon.svg',
+  '/notification-icon.png',
+  '/notification-badge.png'
 ];
 
 // Install event: Pre-cache core PWA assets
@@ -117,6 +119,7 @@ self.addEventListener('push', (event) => {
           url: typeof parsed.url === 'string' ? parsed.url : '/',
           tag: typeof parsed.tag === 'string' ? parsed.tag.slice(0, 80) : payload.tag,
           renotify: Boolean(parsed.renotify),
+          kind: typeof parsed?.data?.kind === 'string' ? parsed.data.kind : 'default',
         };
       }
     } catch {
@@ -131,14 +134,27 @@ self.addEventListener('push', (event) => {
       : '/';
 
   event.waitUntil(
-    self.registration.showNotification(payload.title, {
-      body: payload.body,
-      icon: '/favicon.svg',
-      badge: '/favicon.svg',
-      tag: payload.tag,
-      renotify: payload.renotify,
-      data: { url: safeUrl },
-    })
+    Promise.all([
+      self.registration.showNotification(payload.title, {
+        body: payload.body,
+        icon: '/notification-icon.png',
+        badge: '/notification-badge.png',
+        tag: payload.tag,
+        renotify: payload.renotify,
+        vibrate: [120, 60, 120],
+        data: { url: safeUrl, kind: payload.kind || 'default' },
+      }),
+      self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+        for (const client of windowClients) {
+          if (client.url.startsWith(self.location.origin)) {
+            client.postMessage({
+              type: 'SOP_FAST_PUSH',
+              payload: { ...payload, url: safeUrl },
+            });
+          }
+        }
+      }),
+    ])
   );
 });
 
@@ -155,6 +171,7 @@ self.addEventListener('notificationclick', (event) => {
       for (const client of windowClients) {
         if (client.url.startsWith(self.location.origin) && 'focus' in client) {
           client.focus();
+          client.postMessage({ type: 'SOP_FAST_NAVIGATE', url: safePath });
           if ('navigate' in client && client.url !== targetUrl) {
             return client.navigate(targetUrl).catch(() => client);
           }

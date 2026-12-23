@@ -321,6 +321,263 @@ Deno.serve(async (req) => {
       return json({ ok: true, ...result });
     }
 
+    if (action === "notify_task_assigned") {
+      if (caller.role !== "owner" && caller.role !== "manager") {
+        return json({ error: "Only managers or owners can send task assignment alerts" }, 403);
+      }
+      if (!vapid.configured) {
+        return json({ ok: false, reason: "vapid_not_configured", delivered: 0 });
+      }
+
+      const sopId = typeof body?.sopId === "string" ? body.sopId.trim() : "";
+      if (!sopId) {
+        return json({ error: "sopId is required" }, 400);
+      }
+
+      const { data: sop } = await adminClient
+        .from("sops")
+        .select("id, restaurant_id, title, due_time")
+        .eq("id", sopId)
+        .eq("restaurant_id", caller.restaurant_id)
+        .maybeSingle();
+
+      if (!sop) {
+        return json({ error: "Task not found" }, 404);
+      }
+
+      let requestedIds: string[] = Array.isArray(body?.workerIds)
+        ? body.workerIds.filter((x: unknown): x is string => typeof x === "string" && x.length > 0)
+        : [];
+
+      if (requestedIds.length === 0) {
+        const { data: assignments } = await adminClient
+          .from("sop_assignments")
+          .select("worker_id")
+          .eq("sop_id", sop.id);
+        requestedIds = (assignments || []).map((a: { worker_id: string }) => a.worker_id);
+      }
+
+      if (requestedIds.length === 0) {
+        return json({ ok: true, delivered: 0, failed: 0 });
+      }
+
+      const { data: validWorkers } = await adminClient
+        .from("profiles")
+        .select("id")
+        .eq("restaurant_id", caller.restaurant_id)
+        .eq("role", "worker")
+        .in("id", requestedIds);
+
+      const targetIds = (validWorkers || []).map((w: { id: string }) => w.id);
+      if (targetIds.length === 0) {
+        return json({ ok: true, delivered: 0, failed: 0 });
+      }
+
+      const { data: prefsRows } = await adminClient
+        .from("notification_preferences")
+        .select("user_id, push_enabled, task_reminders")
+        .in("user_id", targetIds);
+
+      const optedOut = new Set(
+        (prefsRows || [])
+          .filter(
+            (p: { push_enabled?: boolean; task_reminders?: boolean }) =>
+              p.push_enabled === false || p.task_reminders === false,
+          )
+          .map((p: { user_id: string }) => p.user_id),
+      );
+
+      const allowedIds = targetIds.filter((id) => !optedOut.has(id));
+      if (allowedIds.length === 0) {
+        return json({ ok: true, delivered: 0, failed: 0 });
+      }
+
+      const { data: subs } = await adminClient
+        .from("push_subscriptions")
+        .select("id, endpoint, p256dh, auth, user_id")
+        .eq("restaurant_id", caller.restaurant_id)
+        .eq("enabled", true)
+        .in("user_id", allowedIds);
+
+      if (!subs || subs.length === 0) {
+        return json({ ok: true, delivered: 0, failed: 0 });
+      }
+
+      const dueSuffix = sop.due_time ? ` (due ${sop.due_time})` : "";
+      const title = "New task assigned";
+      const msg = `${sop.title || "New checklist"}${dueSuffix}`;
+      const deepLink = `/?tab=tasks&sop=${encodeURIComponent(sop.id)}`;
+
+      const result = await sendPushToSubscriptions(subs as PushSubscriptionRow[], {
+        title,
+        body: msg,
+        url: deepLink,
+        tag: `task-assigned-${sop.id}`,
+        renotify: true,
+        data: { kind: "task_assigned", sopId: sop.id },
+      });
+
+      if (result.goneIds.length > 0) {
+        await adminClient.from("push_subscriptions").delete().in("id", result.goneIds);
+      }
+
+      const dayKey = new Date().toISOString().slice(0, 10);
+      await adminClient
+        .from("notification_dispatch_log")
+        .insert({
+          restaurant_id: caller.restaurant_id,
+          user_id: caller.id,
+          sop_id: sop.id,
+          kind: "task_assigned",
+          day_key: dayKey,
+          dedupe_key: `task_assigned:${sop.id}:${Date.now()}`,
+          title,
+          body: msg,
+          delivered_count: result.delivered,
+          failed_count: result.failed,
+        })
+        .then(() => undefined, () => undefined);
+
+      return json({ ok: true, ...result });
+    }
+
+    if (action === "notify_task_completed") {
+      if (!vapid.configured) {
+        return json({ ok: false, reason: "vapid_not_configured", delivered: 0 });
+      }
+
+      const completionId = typeof body?.completionId === "string" ? body.completionId.trim() : "";
+      if (!completionId) {
+        return json({ error: "completionId is required" }, 400);
+      }
+
+      let completion: {
+        id: string;
+        sop_id: string;
+        worker_id: string;
+        day_key?: string;
+        completed_at?: string | null;
+        updated_at?: string | null;
+        review_status?: string | null;
+        step_completions?: Record<string, unknown> | null;
+      } | null = null;
+
+      const compRes = await adminClient
+        .from("completions")
+        .select("id, sop_id, worker_id, day_key, completed_at, updated_at, review_status, step_completions")
+        .eq("id", completionId)
+        .maybeSingle();
+
+      if (compRes.error && /review_status|column/i.test(String(compRes.error.message || ""))) {
+        const retryRes = await adminClient
+          .from("completions")
+          .select("id, sop_id, worker_id, day_key, completed_at, updated_at, step_completions")
+          .eq("id", completionId)
+          .maybeSingle();
+        completion = retryRes.data;
+      } else {
+        completion = compRes.data;
+      }
+
+      if (!completion || completion.worker_id !== caller.id || !completion.completed_at) {
+        return json({ error: "Completed task not found for caller" }, 404);
+      }
+
+      const { data: sop } = await adminClient
+        .from("sops")
+        .select("id, restaurant_id, title")
+        .eq("id", completion.sop_id)
+        .eq("restaurant_id", caller.restaurant_id)
+        .maybeSingle();
+
+      if (!sop) {
+        return json({ error: "Task not found" }, 404);
+      }
+
+      const { data: managers } = await adminClient
+        .from("profiles")
+        .select("id")
+        .eq("restaurant_id", caller.restaurant_id)
+        .in("role", ["owner", "manager"]);
+
+      const managerIds = (managers || []).map((m: { id: string }) => m.id);
+      if (managerIds.length === 0) {
+        return json({ ok: true, delivered: 0, failed: 0 });
+      }
+
+      const { data: prefsRows } = await adminClient
+        .from("notification_preferences")
+        .select("user_id, push_enabled")
+        .in("user_id", managerIds);
+
+      const optedOut = new Set(
+        (prefsRows || [])
+          .filter((p: { push_enabled?: boolean }) => p.push_enabled === false)
+          .map((p: { user_id: string }) => p.user_id),
+      );
+
+      const allowedIds = managerIds.filter((id) => !optedOut.has(id));
+      if (allowedIds.length === 0) {
+        return json({ ok: true, delivered: 0, failed: 0 });
+      }
+
+      const { data: subs } = await adminClient
+        .from("push_subscriptions")
+        .select("id, endpoint, p256dh, auth, user_id")
+        .eq("restaurant_id", caller.restaurant_id)
+        .eq("enabled", true)
+        .in("user_id", allowedIds);
+
+      if (!subs || subs.length === 0) {
+        return json({ ok: true, delivered: 0, failed: 0 });
+      }
+
+      const workerName = String(caller.full_name || "A team member").trim();
+      const sopTitle = String(sop.title || "a task").trim();
+      const embeddedReview = (completion.step_completions?._review as { review_status?: string } | undefined)?.review_status;
+      const isAutoVerified = completion.review_status === "approved" || embeddedReview === "approved";
+      const title = isAutoVerified ? "Task completed" : "Ready for review";
+      const msg = isAutoVerified
+        ? `${workerName} completed ${sopTitle}.`
+        : `${workerName} completed ${sopTitle}. Tap to review.`;
+      const deepLink = `/?tab=today&reviewCompletion=${encodeURIComponent(completion.id)}&sop=${encodeURIComponent(sop.id)}&worker=${encodeURIComponent(caller.id)}`;
+
+      const result = await sendPushToSubscriptions(subs as PushSubscriptionRow[], {
+        title,
+        body: msg,
+        url: deepLink,
+        tag: `task-review-${completion.id}`,
+        renotify: true,
+        data: { kind: "task_completed", completionId: completion.id, sopId: sop.id, workerId: caller.id },
+      });
+
+      if (result.goneIds.length > 0) {
+        await adminClient.from("push_subscriptions").delete().in("id", result.goneIds);
+      }
+
+      const dayKey = String(completion.day_key || new Date().toISOString().slice(0, 10));
+      await adminClient
+        .from("notification_dispatch_log")
+        .upsert(
+          {
+            restaurant_id: caller.restaurant_id,
+            user_id: caller.id,
+            sop_id: sop.id,
+            kind: "task_completed",
+            day_key: dayKey,
+            dedupe_key: `task_completed:${completion.id}:${completion.updated_at || completion.completed_at}`,
+            title,
+            body: msg,
+            delivered_count: result.delivered,
+            failed_count: result.failed,
+          },
+          { onConflict: "dedupe_key", ignoreDuplicates: true },
+        )
+        .then(() => undefined, () => undefined);
+
+      return json({ ok: true, ...result });
+    }
+
     return json({ error: `Unknown action: ${action}` }, 400);
   } catch (err) {
     console.error("push-subscribe error:", err);
