@@ -15,6 +15,11 @@ import { todayKey } from '../lib/api.js';
 import { computeWorkerMetrics } from '../lib/workerStats.js';
 import { getWorkerDepartment } from '../lib/departments.js';
 import { getWorkerWorkHours, evaluateEarlyCheckOut } from '../lib/attendance.js';
+import {
+  getWorkerLunchSchedule,
+  formatLunchWindowLabel,
+  getTodayLunchReturn,
+} from '../lib/lunchBreak.js';
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -97,7 +102,12 @@ export default function StaffDetailsModal({
   }, [workerLogs]);
 
   const workHours = useMemo(() => getWorkerWorkHours(worker), [worker]);
+  const lunchSchedule = useMemo(() => getWorkerLunchSchedule(worker), [worker]);
   const todayLog = logsByDay.get(todayStr) || null;
+  const todayLunchReturnedAt = useMemo(
+    () => getTodayLunchReturn(worker.id, todayStr, todayLog),
+    [worker.id, todayStr, todayLog]
+  );
   const todayEarly = useMemo(
     () => evaluateEarlyCheckOut(todayLog, workHours),
     [todayLog, workHours]
@@ -341,6 +351,16 @@ export default function StaffDetailsModal({
             </div>
           );
         })()}
+
+        {lunchSchedule && (
+          <div className="m-today-status is-lunch w-num" style={{ marginTop: 8 }}>
+            <Clock size={15} />
+            <span>
+              Lunch: {formatLunchWindowLabel(lunchSchedule)} ({lunchSchedule.durationMinutes} min)
+              {todayLunchReturnedAt ? ` · Back ${formatTime(todayLunchReturnedAt)}` : ''}
+            </span>
+          </div>
+        )}
 
         {/* At-a-glance Present / Absent / Work Rating tiles */}
         <div className="m-staff-stats-grid">

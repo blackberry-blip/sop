@@ -19,8 +19,25 @@ import {
   evaluateEarlyCheckOut,
 } from '../lib/attendance.js';
 import { todayKey } from '../lib/api.js';
+import {
+  getWorkerLunchSchedule,
+  saveWorkerLunchSchedule,
+  deleteWorkerLunchScheduleFallback,
+  normalizeLunchSchedule,
+  addMinutesToHHMM,
+  computeLunchDurationMinutes,
+  formatLunchWindowLabel,
+} from '../lib/lunchBreak.js';
 import InAppSelect from './InAppSelect.jsx';
 import StaffDetailsModal from './StaffDetailsModal.jsx';
+
+const EMPTY_LUNCH_FIELDS = {
+  enabled: false,
+  mode: 'range', // 'range' | 'duration'
+  startTime: '13:00',
+  endTime: '13:45',
+  durationMinutes: '45',
+};
 
 function getOriginFromEvent(e) {
   const rect = e?.currentTarget?.getBoundingClientRect?.();
@@ -60,6 +77,7 @@ export default function WorkersManager({
     department: 'Kitchen',
     outletId: '',
     workHours: '',
+    lunch: { ...EMPTY_LUNCH_FIELDS },
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -145,6 +163,7 @@ export default function WorkersManager({
       department: selectedDept !== 'All' ? selectedDept : 'Kitchen',
       outletId: activeOutletId !== 'all' ? activeOutletId : outlets[0]?.id || '',
       workHours: '',
+      lunch: { ...EMPTY_LUNCH_FIELDS },
     });
     setAddOrigin(getOriginFromEvent(e));
     setAddClosing(false);
@@ -185,6 +204,7 @@ export default function WorkersManager({
     setEditOrigin(e ? getOriginFromEvent(e) : viewOrigin);
     setEditClosing(false);
     const existingHours = getWorkerWorkHours(worker);
+    const existingLunch = getWorkerLunchSchedule(worker);
     setEditingWorker({
       id: worker.id,
       full_name: worker.full_name || '',
@@ -193,6 +213,15 @@ export default function WorkersManager({
       department: getWorkerDepartment(worker),
       outlet_id: getEntityOutletId('worker', worker, outlets[0]?.id || ''),
       work_hours: existingHours ? String(existingHours) : '',
+      lunch: existingLunch
+        ? {
+            enabled: true,
+            mode: 'range',
+            startTime: existingLunch.startTime,
+            endTime: existingLunch.endTime,
+            durationMinutes: String(existingLunch.durationMinutes),
+          }
+        : { ...EMPTY_LUNCH_FIELDS },
     });
   };
 
@@ -215,6 +244,11 @@ export default function WorkersManager({
     }
     if (form.password.length < 6) {
       setError('Password must be at least 6 characters.');
+      return;
+    }
+    const normalizedLunch = normalizeLunchSchedule(form.lunch);
+    if (form.lunch?.enabled && !normalizedLunch) {
+      setError('Enter a valid lunch break time (1 to 240 minutes).');
       return;
     }
     setBusy(true);
@@ -243,6 +277,9 @@ export default function WorkersManager({
     if (newId && form.workHours !== '' && Number.isFinite(parsedHours) && parsedHours > 0) {
       saveWorkerWorkHoursFallback(newId, parsedHours);
       await supabase.from('profiles').update({ work_hours: parsedHours }).eq('id', newId);
+    }
+    if (newId && normalizedLunch) {
+      await saveWorkerLunchSchedule(newId, normalizedLunch);
     }
     closeAdd();
     onChange();
@@ -281,11 +318,17 @@ export default function WorkersManager({
       setError(updErr.message || 'Could not update staff details.');
       return;
     }
+    const normalizedLunch = normalizeLunchSchedule(updated.lunch);
+    if (updated.lunch?.enabled && !normalizedLunch) {
+      setError('Enter a valid lunch break time (1 to 240 minutes).');
+      return;
+    }
     const dept = (updated.department || 'General').trim() || 'General';
     addCustomDepartment(dept);
     saveWorkerDepartmentFallback(updated.id, dept);
     saveEntityOutletFallback('worker', updated.id, updated.outlet_id || null);
     saveWorkerWorkHoursFallback(updated.id, parsedHours);
+    await saveWorkerLunchSchedule(updated.id, normalizedLunch);
     closeEdit();
     onChange();
   };
@@ -301,6 +344,7 @@ export default function WorkersManager({
     }
     deleteWorkerDepartmentFallback(id);
     deleteWorkerWorkHoursFallback(id);
+    deleteWorkerLunchScheduleFallback(id);
     saveEntityOutletFallback('worker', id, null);
     closeEdit();
     onChange();
@@ -432,6 +476,10 @@ export default function WorkersManager({
                             {` · Early ${earlyOut.earlyLabel}`}
                           </span>
                         ) : null}
+                        {(() => {
+                          const ls = getWorkerLunchSchedule(w);
+                          return ls ? ` · Lunch ${formatLunchWindowLabel(ls)}` : '';
+                        })()}
                       </div>
                     </div>
                     <button
@@ -647,6 +695,13 @@ function AddStaffModal({ form, setForm, departments, onAddCustomDept, outlets = 
           )}
         </div>
 
+        <div style={{ height: 12 }} />
+        <LunchBreakFields
+          idPrefix="add"
+          value={form.lunch || EMPTY_LUNCH_FIELDS}
+          onChange={(lunch) => setForm({ ...form, lunch })}
+        />
+
         {error && (
           <div style={{ color: 'var(--w-red)', fontSize: 13.5, fontWeight: 700, marginTop: 10 }}>
             {error}
@@ -800,6 +855,13 @@ function EditStaffModal({
           )}
         </div>
 
+        <div style={{ height: 12 }} />
+        <LunchBreakFields
+          idPrefix="edit"
+          value={worker.lunch || EMPTY_LUNCH_FIELDS}
+          onChange={(lunch) => setWorker({ ...worker, lunch })}
+        />
+
         {error && (
           <div style={{ color: 'var(--w-red)', fontSize: 13.5, fontWeight: 700, marginTop: 10 }}>
             {error}
@@ -860,6 +922,133 @@ function EditStaffModal({
           </div>
         </div>
       </form>
+    </div>
+  );
+}
+
+function LunchBreakFields({ idPrefix, value, onChange }) {
+  const safe = value || EMPTY_LUNCH_FIELDS;
+  const preview = normalizeLunchSchedule(safe);
+
+  const setMode = (mode) => {
+    if (mode === 'duration') {
+      const dur = computeLunchDurationMinutes(safe.startTime, safe.endTime) || Number(safe.durationMinutes) || 45;
+      onChange({ ...safe, mode, durationMinutes: String(dur) });
+    } else {
+      const end = addMinutesToHHMM(safe.startTime, Number(safe.durationMinutes) || 45) || safe.endTime || '13:45';
+      onChange({ ...safe, mode, endTime: end });
+    }
+  };
+
+  const handleStartChange = (startTime) => {
+    if (safe.mode === 'duration') {
+      const endTime = addMinutesToHHMM(startTime, Number(safe.durationMinutes) || 45);
+      onChange({ ...safe, startTime, endTime: endTime || safe.endTime });
+    } else {
+      const dur = computeLunchDurationMinutes(startTime, safe.endTime);
+      onChange({ ...safe, startTime, durationMinutes: dur ? String(dur) : safe.durationMinutes });
+    }
+  };
+
+  const handleEndChange = (endTime) => {
+    const dur = computeLunchDurationMinutes(safe.startTime, endTime);
+    onChange({ ...safe, endTime, durationMinutes: dur ? String(dur) : safe.durationMinutes });
+  };
+
+  const handleDurationChange = (durationMinutes) => {
+    const num = Number(durationMinutes);
+    const endTime = Number.isFinite(num) && num > 0 ? addMinutesToHHMM(safe.startTime, num) : safe.endTime;
+    onChange({ ...safe, durationMinutes, endTime: endTime || safe.endTime });
+  };
+
+  return (
+    <div className="w-lunch-editor">
+      <div className="w-lunch-editor-top">
+        <div>
+          <div className="w-label" style={{ marginBottom: 1 }}>Lunch break (optional)</div>
+          <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--w-muted)' }}>
+            Starts a live countdown & requires outlet QR scan to return
+          </div>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={Boolean(safe.enabled)}
+          className={`w-lunch-toggle ${safe.enabled ? 'is-on' : ''}`}
+          onClick={() => onChange({ ...safe, enabled: !safe.enabled })}
+        >
+          <span className="w-lunch-toggle-knob" />
+        </button>
+      </div>
+
+      {safe.enabled && (
+        <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div className="w-lunch-mode-toggle" role="group" aria-label="Lunch schedule input mode">
+            <button
+              type="button"
+              className={`w-lunch-mode-btn ${safe.mode !== 'duration' ? 'active' : ''}`}
+              onClick={() => setMode('range')}
+            >
+              From – To
+            </button>
+            <button
+              type="button"
+              className={`w-lunch-mode-btn ${safe.mode === 'duration' ? 'active' : ''}`}
+              onClick={() => setMode('duration')}
+            >
+              Start + Minutes
+            </button>
+          </div>
+
+          <div className="m-grid-2">
+            <div>
+              <label className="w-label" htmlFor={`${idPrefix}-lunch-start`}>Start time</label>
+              <input
+                id={`${idPrefix}-lunch-start`}
+                type="time"
+                className="w-input w-num"
+                value={safe.startTime || '13:00'}
+                onChange={(e) => handleStartChange(e.target.value)}
+              />
+            </div>
+
+            {safe.mode === 'duration' ? (
+              <div>
+                <label className="w-label" htmlFor={`${idPrefix}-lunch-duration`}>Minutes</label>
+                <input
+                  id={`${idPrefix}-lunch-duration`}
+                  type="number"
+                  min="1"
+                  max="240"
+                  step="1"
+                  inputMode="numeric"
+                  className="w-input w-num"
+                  value={safe.durationMinutes ?? '45'}
+                  onChange={(e) => handleDurationChange(e.target.value)}
+                  placeholder="45"
+                />
+              </div>
+            ) : (
+              <div>
+                <label className="w-label" htmlFor={`${idPrefix}-lunch-end`}>End time</label>
+                <input
+                  id={`${idPrefix}-lunch-end`}
+                  type="time"
+                  className="w-input w-num"
+                  value={safe.endTime || '13:45'}
+                  onChange={(e) => handleEndChange(e.target.value)}
+                />
+              </div>
+            )}
+          </div>
+
+          {preview && (
+            <div className="w-lunch-preview w-num">
+              {formatLunchWindowLabel(preview)} · {preview.durationMinutes} min daily
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

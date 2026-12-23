@@ -9,6 +9,7 @@ import {
   recordAttendanceCheckIn,
   recordAttendanceCheckOut,
 } from '../lib/attendance.js';
+import { recordLunchReturn } from '../lib/lunchBreak.js';
 
 export default function WorkerCheckInModal({
   open,
@@ -21,10 +22,16 @@ export default function WorkerCheckInModal({
   mode = 'checkin',
   existingLog = null,
   onCheckedOut,
+  onLunchReturned,
   origin,
 }) {
   const isCheckout = mode === 'checkout';
-  const alreadyDone = isCheckout ? Boolean(existingLog?.checked_out_at) : Boolean(alreadyCheckedIn);
+  const isLunchReturn = mode === 'lunch_return';
+  const alreadyDone = isLunchReturn
+    ? Boolean(existingLog?.lunch_returned_at)
+    : isCheckout
+    ? Boolean(existingLog?.checked_out_at)
+    : Boolean(alreadyCheckedIn);
 
   const [rendered, setRendered] = useState(open);
   const [closing, setClosing] = useState(false);
@@ -117,6 +124,37 @@ export default function WorkerCheckInModal({
         }
       }
 
+      if (isLunchReturn) {
+        const { data, error } = await recordLunchReturn({
+          log: existingLog,
+          workerId,
+          dayKey,
+        });
+
+        if (error) {
+          verifyingRef.current = false;
+          setBusy(false);
+          setErrorMsg(error.message || 'Could not log lunch return');
+          if (fromCamera) {
+            scanPausedUntilRef.current = Date.now() + 1200;
+          }
+          return;
+        }
+
+        stopCamera();
+        setBusy(false);
+        setVerified(true);
+        verifyingRef.current = false;
+        if (onLunchReturned) onLunchReturned(data);
+
+        if (autoCloseTimerRef.current) window.clearTimeout(autoCloseTimerRef.current);
+        autoCloseTimerRef.current = window.setTimeout(() => {
+          autoCloseTimerRef.current = null;
+          if (onClose) onClose(true);
+        }, 650);
+        return;
+      }
+
       if (isCheckout) {
         const { data, error } = await recordAttendanceCheckOut({
           log: existingLog,
@@ -181,7 +219,7 @@ export default function WorkerCheckInModal({
         if (onClose) onClose(true);
       }, 650);
     },
-    [outlets, restaurantId, workerId, isCheckout, existingLog, onCheckedIn, onCheckedOut, onClose, stopCamera]
+    [outlets, restaurantId, workerId, isCheckout, isLunchReturn, existingLog, onCheckedIn, onCheckedOut, onLunchReturned, onClose, stopCamera]
   );
 
   const scanFrame = useCallback(() => {
@@ -311,7 +349,7 @@ export default function WorkerCheckInModal({
       onClick={() => onClose && onClose(false)}
       role="dialog"
       aria-modal="true"
-      aria-label={isCheckout ? 'QR check-out' : 'QR check-in'}
+      aria-label={isLunchReturn ? 'Scan QR to return from lunch' : isCheckout ? 'QR check-out' : 'QR check-in'}
     >
       <div
         className={`w-modal-sheet w-checkin-modal-sheet ${closing ? 'closing' : ''}`}
@@ -332,7 +370,9 @@ export default function WorkerCheckInModal({
             <div className="w-checkin-done-circle">
               <Check size={28} strokeWidth={3} />
             </div>
-            <div className="w-checkin-done-label">{isCheckout ? 'Checked out' : 'Checked in'}</div>
+            <div className="w-checkin-done-label">
+              {isLunchReturn ? 'Back from lunch' : isCheckout ? 'Checked out' : 'Checked in'}
+            </div>
           </div>
         ) : (
           <div className="w-checkin-minimal">

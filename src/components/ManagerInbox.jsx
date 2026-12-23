@@ -71,8 +71,11 @@ export default function ManagerInbox({ queries, workers, managerId, onChange }) 
   };
 
   const quickAcknowledge = async (q) => {
-    const isOverdueAlert = String(q.message || '').startsWith('Overdue task:');
-    const ackText = isOverdueAlert
+    const isLunchAlert = String(q.message || '').startsWith('Lunch break overdue:');
+    const isOverdueAlert = String(q.message || '').startsWith('Overdue task:') || isLunchAlert;
+    const ackText = isLunchAlert
+      ? 'Noted — please scan the outlet QR and check back in from lunch.'
+      : isOverdueAlert
       ? 'Noted — please complete this delayed task as soon as possible.'
       : 'Acknowledged — thanks for letting us know.';
     setBusyId(q.id);
@@ -119,7 +122,8 @@ export default function ManagerInbox({ queries, workers, managerId, onChange }) 
             const worker = workers.find((w) => w.id === q.worker_id);
             const isReplying = activeId === q.id;
             const isReplied = q.status === 'replied';
-            const isOverdueAlert = String(q.message || '').startsWith('Overdue task:');
+            const isLunchAlert = String(q.message || '').startsWith('Lunch break overdue:');
+            const isOverdueAlert = String(q.message || '').startsWith('Overdue task:') || isLunchAlert;
             const timeLeft = formatQueryTimeLeft(q, nowMs);
 
             return (
@@ -138,7 +142,7 @@ export default function ManagerInbox({ queries, workers, managerId, onChange }) 
                       {worker?.full_name || 'Staff member'}
                     </div>
                     <div className="m-meta-line w-num">
-                      {isOverdueAlert ? 'Delayed task' : CATEGORY_LABELS[q.category] || 'Question'} ·{' '}
+                      {isLunchAlert ? 'Lunch break' : isOverdueAlert ? 'Delayed task' : CATEGORY_LABELS[q.category] || 'Question'} ·{' '}
                       {formatWhen(q.created_at)}
                       {timeLeft ? ` · ${timeLeft}` : ''}
                     </div>

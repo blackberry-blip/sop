@@ -9,6 +9,7 @@ import {
   AlertTriangle,
   Play,
   CornerUpLeft,
+  QrCode,
 } from 'lucide-react';
 import {
   createQuery,
@@ -19,6 +20,7 @@ import {
   acknowledgeQuery,
   needsWorkerQueryAction,
 } from '../lib/queries.js';
+import { isLunchOverdueQuery } from '../lib/lunchBreak.js';
 import { dayKeyFor } from '../lib/api.js';
 
 const CATEGORIES = [
@@ -46,6 +48,8 @@ export default function WorkerQueryTab({
   onCreated,
   onOpenTask,
   onAckChange,
+  onScanLunchQr,
+  lunchReturnedToday = false,
 }) {
   const [composerOpen, setComposerOpen] = useState(false);
   const [composerClosing, setComposerClosing] = useState(false);
@@ -186,13 +190,16 @@ export default function WorkerQueryTab({
 
   const enrichedQueries = useMemo(() => {
     const items = queries.map((q) => {
+      const isLunchAlert = isLunchOverdueQuery(q);
       const isOverdueAlert = isOverdueTaskQuery(q);
       const isReplied = isQueryReplied(q);
       const overdueTitle = isOverdueAlert ? extractOverdueTaskTitle(q.message) : '';
       const matchedSop = overdueTitle
         ? sops.find((s) => String(s.title || '').trim().toLowerCase() === overdueTitle.toLowerCase())
         : null;
-      const isTaskDone = matchedSop
+      const isTaskDone = isLunchAlert
+        ? Boolean(lunchReturnedToday)
+        : matchedSop
         ? matchedSop.type === 'onetime'
           ? Boolean(completions.find((c) => c.sop_id === matchedSop.id && c.completed_at))
           : Boolean(
@@ -205,19 +212,30 @@ export default function WorkerQueryTab({
             )
         : false;
       const isAcked = isQueryAcknowledged(q, ackMap);
-      const needsAction = needsWorkerQueryAction(q, ackMap, isTaskDone);
-      return { q, isOverdueAlert, isReplied, overdueTitle, matchedSop, isTaskDone, isAcked, needsAction };
+      const needsAction =
+        !isAcked && (isReplied || (isOverdueAlert && !isTaskDone) || (isLunchAlert && !isTaskDone));
+      return {
+        q,
+        isLunchAlert,
+        isOverdueAlert,
+        isReplied,
+        overdueTitle,
+        matchedSop,
+        isTaskDone,
+        isAcked,
+        needsAction,
+      };
     });
 
-    // Show items needing action (new replies / active delayed tasks) first
+    // Show items needing action (new replies / active delayed tasks / lunch alerts) first
     return items.sort((a, b) => {
       if (a.needsAction !== b.needsAction) return a.needsAction ? -1 : 1;
       return String(b.q.created_at || '').localeCompare(String(a.q.created_at || ''));
     });
-  }, [queries, sops, completions, ackMap]);
+  }, [queries, sops, completions, ackMap, lunchReturnedToday]);
 
   const actionCount = enrichedQueries.filter((i) => i.needsAction).length;
-  const waitingCount = enrichedQueries.filter((i) => !i.isReplied && !i.isOverdueAlert).length;
+  const waitingCount = enrichedQueries.filter((i) => !i.isReplied && !i.isOverdueAlert && !i.isLunchAlert).length;
 
   const floatingControls =
     typeof document !== 'undefined'
@@ -392,15 +410,17 @@ export default function WorkerQueryTab({
       ) : (
         <div className="w-task-list">
           {enrichedQueries.map(
-            ({ q, isOverdueAlert, isReplied, overdueTitle, matchedSop, isTaskDone, isAcked, needsAction }) => {
+            ({ q, isLunchAlert, isOverdueAlert, isReplied, overdueTitle, matchedSop, isTaskDone, isAcked, needsAction }) => {
               const catLabel = CATEGORIES.find((c) => c.id === q.category)?.label || 'Question';
+              const isAlert = isOverdueAlert || isLunchAlert;
               const isInlineOpen = replyingId === q.id;
               const canDoTask = Boolean(isOverdueAlert && matchedSop && !isTaskDone && onOpenTask);
+              const canScanLunch = Boolean(isLunchAlert && !isTaskDone && onScanLunchQr);
               const showAckBtn = needsAction;
 
               const cardClass = [
                 'w-query-card',
-                isOverdueAlert && !isTaskDone && !isAcked
+                isAlert && !isTaskDone && !isAcked
                   ? 'is-overdue'
                   : isReplied && !isAcked
                   ? 'is-unread'
@@ -415,22 +435,22 @@ export default function WorkerQueryTab({
                 <div key={q.id} className={cardClass}>
                   <div className="w-query-head">
                     <span className="w-query-meta w-num">
-                      {isOverdueAlert && !isTaskDone && (
+                      {isAlert && !isTaskDone && (
                         <AlertTriangle size={14} color="#dc2626" />
                       )}
                       <span>
-                        {isOverdueAlert ? 'Delayed task' : catLabel} · {formatWhen(q.created_at)}
+                        {isLunchAlert ? 'Lunch break' : isOverdueAlert ? 'Delayed task' : catLabel} · {formatWhen(q.created_at)}
                       </span>
                     </span>
 
-                    {isOverdueAlert && isTaskDone ? (
+                    {isAlert && isTaskDone ? (
                       <span className="w-query-pill is-done">
                         <Check size={12} strokeWidth={3} />
-                        <span>Task done</span>
+                        <span>{isLunchAlert ? 'Returned' : 'Task done'}</span>
                       </span>
                     ) : isReplied && !isAcked ? (
                       <span className="w-query-pill is-new">New reply</span>
-                    ) : isOverdueAlert && !isAcked ? (
+                    ) : isAlert && !isAcked ? (
                       <span className="w-query-pill is-overdue">Action needed</span>
                     ) : isAcked ? (
                       <span className="w-query-pill is-done">
@@ -459,7 +479,11 @@ export default function WorkerQueryTab({
                       onSubmit={(e) => handleSendInlineReply(e, q, overdueTitle)}
                     >
                       <label className="w-label" htmlFor={`inline-reply-${q.id}`} style={{ marginBottom: 0 }}>
-                        {isOverdueAlert ? 'Respond about this delayed task' : 'Send a follow-up response'}
+                        {isLunchAlert
+                          ? 'Explain late return from lunch'
+                          : isOverdueAlert
+                          ? 'Respond about this delayed task'
+                          : 'Send a follow-up response'}
                       </label>
                       <textarea
                         id={`inline-reply-${q.id}`}
@@ -471,8 +495,8 @@ export default function WorkerQueryTab({
                           if (replyError) setReplyError('');
                         }}
                         placeholder={
-                          isOverdueAlert
-                            ? 'Add an update (e.g. starting now, waiting on supply...)'
+                          isAlert
+                            ? 'Add an update (e.g. back at outlet now...)'
                             : 'Write a quick reply...'
                         }
                       />
@@ -504,7 +528,7 @@ export default function WorkerQueryTab({
                       </div>
                     </form>
                   ) : (
-                    (canDoTask || showAckBtn || isReplied || isOverdueAlert) && (
+                    (canDoTask || canScanLunch || showAckBtn || isReplied || isAlert) && (
                       <div className="w-query-actions">
                         {canDoTask && (
                           <button
@@ -516,10 +540,20 @@ export default function WorkerQueryTab({
                             <span>Do task</span>
                           </button>
                         )}
+                        {canScanLunch && (
+                          <button
+                            type="button"
+                            className="w-btn w-btn-danger w-btn-sm"
+                            onClick={(e) => onScanLunchQr(e)}
+                          >
+                            <QrCode size={14} />
+                            <span>Scan QR</span>
+                          </button>
+                        )}
                         {showAckBtn && (
                           <button
                             type="button"
-                            className={`w-btn w-btn-sm ${canDoTask ? 'w-btn-subtle' : 'w-btn-green'}`}
+                            className={`w-btn w-btn-sm ${canDoTask || canScanLunch ? 'w-btn-subtle' : 'w-btn-green'}`}
                             onClick={() => handleAcknowledge(q)}
                           >
                             <Check size={15} strokeWidth={2.8} />

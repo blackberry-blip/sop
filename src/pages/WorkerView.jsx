@@ -26,8 +26,18 @@ import {
   readQueryAckMap,
   isOverdueTaskQuery,
   extractOverdueTaskTitle,
+  isQueryReplied,
+  isQueryAcknowledged,
   needsWorkerQueryAction,
 } from '../lib/queries.js';
+import {
+  getWorkerLunchSchedule,
+  getTodayLunchReturn,
+  evaluateLunchStatus,
+  reportLunchOverdueIfNeeded,
+  isLunchOverdueQuery,
+  LUNCH_CHANGED_EVENT,
+} from '../lib/lunchBreak.js';
 import {
   listWorkerUnreadNotices,
   acknowledgeNotice,
@@ -55,6 +65,7 @@ import WorkerQueryTab from '../components/WorkerQueryTab.jsx';
 import WorkerAttendanceTab from '../components/WorkerAttendanceTab.jsx';
 import WorkerCheckInModal from '../components/WorkerCheckInModal.jsx';
 import PushNotificationsModal from '../components/PushNotificationsModal.jsx';
+import LunchCountdownCard from '../components/LunchCountdownCard.jsx';
 
 const TAB_ORDER = ['tasks', 'query', 'attendance', 'profile'];
 
@@ -75,7 +86,11 @@ export default function WorkerView() {
   const [attendanceLoaded, setAttendanceLoaded] = useState(false);
   const [showCheckIn, setShowCheckIn] = useState(false);
   const [showCheckOutQr, setShowCheckOutQr] = useState(false);
+  const [showLunchReturnQr, setShowLunchReturnQr] = useState(false);
+  const [liveProfile, setLiveProfile] = useState(profile);
+  const [lunchVersion, setLunchVersion] = useState(0);
   const [nowTick, setNowTick] = useState(() => Date.now());
+  const lunchAlertSentRef = useRef(new Set());
   const [checkInOrigin, setCheckInOrigin] = useState(null);
   const pendingSopRef = useRef(null);
   const [taskFilter, setTaskFilter] = useState('active');
@@ -379,6 +394,21 @@ export default function WorkerView() {
     setAttendanceLoaded(true);
   }, [profile.restaurant_id, profile.id]);
 
+  const loadLiveProfile = useCallback(async () => {
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', profile.id)
+      .maybeSingle();
+    if (!error && data) {
+      setLiveProfile(data);
+    }
+  }, [profile.id]);
+
+  useEffect(() => {
+    setLiveProfile(profile);
+  }, [profile]);
+
   useEffect(() => {
     loadSops();
     loadCompletions();
@@ -387,12 +417,61 @@ export default function WorkerView() {
     loadHolidays();
     loadOutlets();
     loadTodayAttendance();
-  }, [loadSops, loadCompletions, loadQueries, loadNotices, loadHolidays, loadOutlets, loadTodayAttendance]);
+    loadLiveProfile();
+  }, [loadSops, loadCompletions, loadQueries, loadNotices, loadHolidays, loadOutlets, loadTodayAttendance, loadLiveProfile]);
 
+  const lunchSchedule = useMemo(
+    () => getWorkerLunchSchedule(liveProfile),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [liveProfile, lunchVersion]
+  );
+
+  const lunchReturnedAt = useMemo(
+    () => getTodayLunchReturn(profile.id, todayKey(), todayCheckIn),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [profile.id, todayCheckIn, lunchVersion, nowTick]
+  );
+
+  const lunchStatus = useMemo(
+    () => evaluateLunchStatus(lunchSchedule, nowTick, lunchReturnedAt),
+    [lunchSchedule, nowTick, lunchReturnedAt]
+  );
+
+  // Tick every 1s during active/warning/overdue lunch break; 30s otherwise
   useEffect(() => {
-    const id = window.setInterval(() => setNowTick(Date.now()), 30000);
+    const fast =
+      lunchStatus.phase === 'active' ||
+      lunchStatus.phase === 'warning' ||
+      lunchStatus.phase === 'overdue';
+    const id = window.setInterval(() => setNowTick(Date.now()), fast ? 1000 : 30000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [lunchStatus.phase]);
+
+  // Notify staff and auto-raise manager/owner query if lunch timer finishes without QR scan
+  useEffect(() => {
+    if (!lunchSchedule || lunchStatus.phase !== 'overdue' || lunchReturnedAt) return;
+    const dKey = todayKey();
+    const alertKey = `${dKey}:${profile.id}`;
+    if (!lunchAlertSentRef.current.has(alertKey)) {
+      lunchAlertSentRef.current.add(alertKey);
+      emitInAppAlert({
+        kind: 'task_overdue',
+        dedupeKey: `lunch-overdue-${alertKey}`,
+        title: 'Lunch time finished',
+        body: 'Please scan the outlet QR right away to check back in from lunch.',
+        url: '/?tab=tasks',
+      });
+    }
+    reportLunchOverdueIfNeeded({
+      workerId: profile.id,
+      restaurantId: profile.restaurant_id,
+      dayKey: dKey,
+      schedule: lunchSchedule,
+      existingQueries: queries,
+    }).then((didReport) => {
+      if (didReport) loadQueries();
+    });
+  }, [lunchSchedule, lunchStatus.phase, lunchReturnedAt, profile.id, profile.restaurant_id, queries, loadQueries]);
 
   // Automatic overdue task check & report to manager inbox (deduplicated per task+worker+day)
   useEffect(() => {
@@ -439,6 +518,9 @@ export default function WorkerView() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'holidays' }, () => {
         loadHolidays();
       })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'profiles', filter: `id=eq.${profile.id}` }, () => {
+        loadLiveProfile();
+      })
       .subscribe();
     const onLocalQueries = () => {
       setQueryAckMap(readQueryAckMap(profile.id));
@@ -449,6 +531,11 @@ export default function WorkerView() {
     const onLocalOutlets = () => loadOutlets();
     const onLocalAttendance = () => loadTodayAttendance();
     const onLocalReviews = () => loadCompletions();
+    const onLocalLunch = () => {
+      setLunchVersion((v) => v + 1);
+      loadLiveProfile();
+      loadTodayAttendance();
+    };
     const onVisible = () => {
       if (document.visibilityState === 'visible') {
         loadSops();
@@ -456,6 +543,8 @@ export default function WorkerView() {
         loadNotices();
         loadQueries();
         loadHolidays();
+        loadLiveProfile();
+        setNowTick(Date.now());
       }
     };
     const pollTimer = window.setInterval(() => {
@@ -464,6 +553,7 @@ export default function WorkerView() {
         loadCompletions();
         loadNotices();
         loadQueries();
+        loadLiveProfile();
       }
     }, 20000);
     window.addEventListener(QUERIES_CHANGED_EVENT, onLocalQueries);
@@ -472,11 +562,13 @@ export default function WorkerView() {
     window.addEventListener(OUTLETS_CHANGED_EVENT, onLocalOutlets);
     window.addEventListener(ATTENDANCE_CHANGED_EVENT, onLocalAttendance);
     window.addEventListener(REVIEW_CHANGED_EVENT, onLocalReviews);
+    window.addEventListener(LUNCH_CHANGED_EVENT, onLocalLunch);
     window.addEventListener('storage', onLocalQueries);
     window.addEventListener('storage', onLocalNotices);
     window.addEventListener('storage', onLocalHolidays);
     window.addEventListener('storage', onLocalAttendance);
     window.addEventListener('storage', onLocalReviews);
+    window.addEventListener('storage', onLocalLunch);
     window.addEventListener('focus', onVisible);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
@@ -488,15 +580,17 @@ export default function WorkerView() {
       window.removeEventListener(OUTLETS_CHANGED_EVENT, onLocalOutlets);
       window.removeEventListener(ATTENDANCE_CHANGED_EVENT, onLocalAttendance);
       window.removeEventListener(REVIEW_CHANGED_EVENT, onLocalReviews);
+      window.removeEventListener(LUNCH_CHANGED_EVENT, onLocalLunch);
       window.removeEventListener('storage', onLocalQueries);
       window.removeEventListener('storage', onLocalNotices);
       window.removeEventListener('storage', onLocalHolidays);
       window.removeEventListener('storage', onLocalAttendance);
       window.removeEventListener('storage', onLocalReviews);
+      window.removeEventListener('storage', onLocalLunch);
       window.removeEventListener('focus', onVisible);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [profile.id, loadSops, loadQueries, loadNotices, loadHolidays, loadOutlets, loadTodayAttendance, loadCompletions]);
+  }, [profile.id, loadSops, loadQueries, loadNotices, loadHolidays, loadOutlets, loadTodayAttendance, loadCompletions, loadLiveProfile]);
 
   useEffect(() => {
     return () => {
@@ -540,9 +634,11 @@ export default function WorkerView() {
   const handleCloseCheckIn = useCallback(
     (didComplete = false) => {
       const wasCheckout = showCheckOutQr;
+      const wasLunchReturn = showLunchReturnQr;
       setShowCheckIn(false);
       setShowCheckOutQr(false);
-      if (!wasCheckout && didComplete && pendingSopRef.current) {
+      setShowLunchReturnQr(false);
+      if (!wasCheckout && !wasLunchReturn && didComplete && pendingSopRef.current) {
         const pending = pendingSopRef.current;
         pendingSopRef.current = null;
         window.setTimeout(() => {
@@ -552,7 +648,7 @@ export default function WorkerView() {
         pendingSopRef.current = null;
       }
     },
-    [launchTask, showCheckOutQr]
+    [launchTask, showCheckOutQr, showLunchReturnQr]
   );
 
   const openCheckOutQr = useCallback(
@@ -560,7 +656,19 @@ export default function WorkerView() {
       pendingSopRef.current = null;
       setCheckInOrigin(getOriginFromEvent(e));
       setShowCheckIn(false);
+      setShowLunchReturnQr(false);
       setShowCheckOutQr(true);
+    },
+    [getOriginFromEvent]
+  );
+
+  const openLunchReturnQr = useCallback(
+    (e) => {
+      pendingSopRef.current = null;
+      setCheckInOrigin(getOriginFromEvent(e));
+      setShowCheckIn(false);
+      setShowCheckOutQr(false);
+      setShowLunchReturnQr(true);
     },
     [getOriginFromEvent]
   );
@@ -720,6 +828,11 @@ export default function WorkerView() {
 
   const queryActionCount = useMemo(() => {
     return queries.filter((q) => {
+      if (isLunchOverdueQuery(q)) {
+        if (isQueryAcknowledged(q, queryAckMap)) return false;
+        if (isQueryReplied(q)) return true;
+        return !lunchReturnedAt;
+      }
       let isTaskDone = false;
       if (isOverdueTaskQuery(q)) {
         const title = extractOverdueTaskTitle(q.message);
@@ -742,7 +855,7 @@ export default function WorkerView() {
       }
       return needsWorkerQueryAction(q, queryAckMap, isTaskDone);
     }).length;
-  }, [queries, queryAckMap, sops, completions]);
+  }, [queries, queryAckMap, sops, completions, lunchReturnedAt]);
 
   const navItems = [
     { id: 'tasks', label: 'Tasks', icon: ClipboardList },
@@ -848,6 +961,9 @@ export default function WorkerView() {
             <div key={tab} className={`w-tab-panel ${slideDir}`}>
               {tab === 'tasks' && (
                 <div>
+                  {/* Big Rounded Lunch Break Countdown Clock */}
+                  <LunchCountdownCard status={lunchStatus} onScanQr={openLunchReturnQr} />
+
                   {/* Manager Notice replaces greeting box until acknowledged */}
                   {unreadNotices.length > 0 ? (
                     <>
@@ -1206,6 +1322,8 @@ export default function WorkerView() {
                   onCreated={loadQueries}
                   onOpenTask={(sop, e) => openTask(sop, e)}
                   onAckChange={() => setQueryAckMap(readQueryAckMap(profile.id))}
+                  onScanLunchQr={openLunchReturnQr}
+                  lunchReturnedToday={Boolean(lunchReturnedAt)}
                 />
               )}
 
@@ -1397,17 +1515,22 @@ export default function WorkerView() {
       )}
 
       <WorkerCheckInModal
-        open={showCheckIn || showCheckOutQr}
+        open={showCheckIn || showCheckOutQr || showLunchReturnQr}
         onClose={handleCloseCheckIn}
         outlets={outlets}
         restaurantId={profile.restaurant_id}
         workerId={profile.id}
-        mode={showCheckOutQr ? 'checkout' : 'checkin'}
+        mode={showLunchReturnQr ? 'lunch_return' : showCheckOutQr ? 'checkout' : 'checkin'}
         existingLog={todayCheckIn}
         alreadyCheckedIn={Boolean(todayCheckIn)}
         onCheckedIn={loadTodayAttendance}
         onCheckedOut={(updated) => {
           if (updated) setTodayCheckIn(updated);
+          loadTodayAttendance();
+        }}
+        onLunchReturned={(updated) => {
+          if (updated) setTodayCheckIn(updated);
+          setLunchVersion((v) => v + 1);
           loadTodayAttendance();
         }}
         origin={checkInOrigin}
