@@ -136,9 +136,15 @@ export default function TodayProgress({
         const worker = workers.find((w) => w.id === workerId);
         if (!worker) return;
         const dKey = dayKeyFor(sop.type);
-        const completion = completions.find(
-          (c) => c.sop_id === sop.id && c.worker_id === workerId && c.day_key === dKey
-        );
+        const completion =
+          completions.find(
+            (c) => c.sop_id === sop.id && c.worker_id === workerId && c.day_key === dKey
+          ) ||
+          (sop.type === 'onetime'
+            ? completions.find(
+                (c) => c.sop_id === sop.id && c.worker_id === workerId && c.completed_at
+              )
+            : undefined);
 
         const review = getCompletionReview(completion);
 

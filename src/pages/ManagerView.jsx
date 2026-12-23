@@ -16,6 +16,7 @@ import {
 } from '../lib/outlets.js';
 import { REVIEW_CHANGED_EVENT, syncUnsyncedLocalReviews } from '../lib/reviews.js';
 import { listAttendanceLogs, ATTENDANCE_CHANGED_EVENT } from '../lib/attendance.js';
+import { playNotificationChime } from '../lib/pushNotifications.js';
 import { applyThemeColor, TAB_THEME_COLORS } from '../lib/themeColor.js';
 import TodayProgress from '../components/TodayProgress.jsx';
 import SopsManager from '../components/SopsManager.jsx';
@@ -47,6 +48,12 @@ export default function ManagerView() {
   const [showQr, setShowQr] = useState(false);
   const [qrOrigin, setQrOrigin] = useState(null);
   const [pendingReviewTarget, setPendingReviewTarget] = useState(null);
+  const [liveAlert, setLiveAlert] = useState(null);
+  const liveAlertTimerRef = useRef(null);
+  const completionsSeededRef = useRef(false);
+  const seenCompletedKeysRef = useRef(new Set());
+  const workersRef = useRef([]);
+  const sopsRef = useRef([]);
   const touchStartRef = useRef(null);
 
   const parseDeepLink = useCallback((rawUrl) => {
@@ -187,15 +194,74 @@ export default function ManagerView() {
     setSops(flat);
   }, [profile.restaurant_id]);
 
+  useEffect(() => {
+    workersRef.current = workers;
+  }, [workers]);
+
+  useEffect(() => {
+    sopsRef.current = sops;
+  }, [sops]);
+
+  useEffect(() => {
+    return () => {
+      if (liveAlertTimerRef.current) window.clearTimeout(liveAlertTimerRef.current);
+    };
+  }, []);
+
   // Load completions
   const loadCompletions = useCallback(async () => {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('completions')
       .select('*')
       .order('updated_at', { ascending: false })
       .limit(500);
+    if (error) {
+      console.error('Failed to load completions:', error);
+      return;
+    }
     const list = data || [];
     setCompletions(list);
+
+    // Trigger an in-app alert banner + chime when a task is newly submitted while open
+    if (!completionsSeededRef.current) {
+      const initial = new Set();
+      list.forEach((c) => {
+        if (c.completed_at) initial.add(`${c.id}:${c.completed_at}`);
+      });
+      seenCompletedKeysRef.current = initial;
+      completionsSeededRef.current = true;
+    } else {
+      let newest = null;
+      list.forEach((c) => {
+        if (!c.completed_at) return;
+        const key = `${c.id}:${c.completed_at}`;
+        if (!seenCompletedKeysRef.current.has(key)) {
+          seenCompletedKeysRef.current.add(key);
+          if (!newest || new Date(c.completed_at) > new Date(newest.completed_at)) {
+            newest = c;
+          }
+        }
+      });
+      if (newest) {
+        const w = workersRef.current.find((x) => x.id === newest.worker_id);
+        const s = sopsRef.current.find((x) => x.id === newest.sop_id);
+        const isAutoApproved =
+          newest.review_status === 'approved' ||
+          newest.step_completions?._review?.review_status === 'approved';
+        playNotificationChime('task_completed');
+        setLiveAlert({
+          id: `${newest.id}:${newest.completed_at}`,
+          completionId: newest.id,
+          sopId: newest.sop_id,
+          workerId: newest.worker_id,
+          title: isAutoApproved ? 'Task completed' : 'Ready for review',
+          body: `${w?.full_name || 'A team member'} completed ${s?.title || 'a task'}.${isAutoApproved ? '' : ' Tap to review.'}`,
+        });
+        if (liveAlertTimerRef.current) window.clearTimeout(liveAlertTimerRef.current);
+        liveAlertTimerRef.current = window.setTimeout(() => setLiveAlert(null), 6500);
+      }
+    }
+
     // Backfill any approvals saved only in manager localStorage before RLS/columns were set
     if (list.length > 0) {
       syncUnsyncedLocalReviews(list, profile.id).then((didSync) => {
@@ -205,8 +271,8 @@ export default function ManagerView() {
             .select('*')
             .order('updated_at', { ascending: false })
             .limit(500)
-            .then(({ data: refreshed }) => {
-              if (refreshed) setCompletions(refreshed);
+            .then(({ data: refreshed, error: refreshErr }) => {
+              if (!refreshErr && refreshed) setCompletions(refreshed);
             });
         }
       });
@@ -332,6 +398,18 @@ export default function ManagerView() {
       loadWorkers();
       loadAttendanceLogs();
     };
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        loadCompletions();
+        loadQueries();
+        loadAttendanceLogs();
+      }
+    };
+    const pollTimer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        loadCompletions();
+      }
+    }, 20000);
     window.addEventListener(QUERIES_CHANGED_EVENT, onLocalQueries);
     window.addEventListener(NOTICES_CHANGED_EVENT, onLocalNotices);
     window.addEventListener(HOLIDAYS_CHANGED_EVENT, onLocalHolidays);
@@ -343,8 +421,11 @@ export default function ManagerView() {
     window.addEventListener('storage', onLocalHolidays);
     window.addEventListener('storage', onLocalReviews);
     window.addEventListener('storage', onLocalAttendance);
+    window.addEventListener('focus', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
 
     return () => {
+      window.clearInterval(pollTimer);
       supabase.removeChannel(channel);
       window.removeEventListener(QUERIES_CHANGED_EVENT, onLocalQueries);
       window.removeEventListener(NOTICES_CHANGED_EVENT, onLocalNotices);
@@ -357,6 +438,8 @@ export default function ManagerView() {
       window.removeEventListener('storage', onLocalHolidays);
       window.removeEventListener('storage', onLocalReviews);
       window.removeEventListener('storage', onLocalAttendance);
+      window.removeEventListener('focus', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [profile.restaurant_id, loadCompletions, loadQueries, loadNotices, loadHolidays, loadOutlets, loadWorkers, loadAttendanceLogs]);
 
@@ -397,6 +480,42 @@ export default function ManagerView() {
 
   return (
     <div className={`w-app w-theme-${tab}`}>
+      {liveAlert && (
+        <div
+          key={liveAlert.id}
+          role="status"
+          className="sop-push-banner is-completed"
+          onClick={() => {
+            const target = liveAlert;
+            setLiveAlert(null);
+            if (liveAlertTimerRef.current) window.clearTimeout(liveAlertTimerRef.current);
+            setTab('today');
+            setPendingReviewTarget({
+              completionId: target.completionId,
+              sopId: target.sopId,
+              workerId: target.workerId,
+            });
+          }}
+        >
+          <div className="sop-push-banner-icon" aria-hidden="true">C</div>
+          <div className="sop-push-banner-body">
+            <div className="sop-push-banner-title">{liveAlert.title}</div>
+            <div className="sop-push-banner-text">{liveAlert.body}</div>
+          </div>
+          <button
+            type="button"
+            className="sop-push-banner-close"
+            aria-label="Dismiss notification"
+            onClick={(e) => {
+              e.stopPropagation();
+              setLiveAlert(null);
+              if (liveAlertTimerRef.current) window.clearTimeout(liveAlertTimerRef.current);
+            }}
+          >
+            ×
+          </button>
+        </div>
+      )}
       <OpeningSplash brandName={restaurant?.name || 'Churmuri Task'} scope="manager" />
       <div className="w-shell is-manager">
         {/* Desktop Floating Glass Left Rail */}

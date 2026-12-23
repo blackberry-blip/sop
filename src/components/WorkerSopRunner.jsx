@@ -64,6 +64,7 @@ export default function WorkerSopRunner({
   const [uploadingStepId, setUploadingStepId] = useState(null);
   const [cameraStepId, setCameraStepId] = useState(null);
   const [stepError, setStepError] = useState(null);
+  const [finishError, setFinishError] = useState('');
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [historyOpen, setHistoryOpen] = useState({});
 
@@ -348,41 +349,22 @@ export default function WorkerSopRunner({
   const finish = async () => {
     flushPendingSave();
     const current = completionRef.current;
-    if (!current || !allDone) return;
-    playTaskCompleteSound();
+    if (!current || !allDone || busy) return;
     setBusy(true);
     setStepError(null);
+    setFinishError('');
 
     const completedAt = new Date().toISOString();
     const isAutoVerify = getSopMeta(sop).verification_mode === 'auto';
-    clearReviewOnResubmit(current);
-    const cleanSteps = stripReviewMeta(current.step_completions);
-    const finalSteps = isAutoVerify
-      ? {
-          ...cleanSteps,
-          _review: {
-            review_status: 'approved',
-            review_reason: 'Auto-verified on submission',
-            reviewed_at: completedAt,
-            reviewed_by: null,
-          },
-        }
-      : cleanSteps;
 
-    const optimisticDone = {
-      ...current,
-      step_completions: finalSteps,
-      completed_at: completedAt,
-      updated_at: completedAt,
-      review_status: isAutoVerify ? 'approved' : null,
-      review_reason: isAutoVerify ? 'Auto-verified on submission' : null,
-    };
-    completionRef.current = optimisticDone;
-    setCompletion(optimisticDone);
-    if (onOptimisticChange) onOptimisticChange(optimisticDone);
+    try {
+      // Wait for any in-flight step saves before finalizing so they don't overwrite the final state
+      try {
+        await saveChainRef.current;
+      } catch {
+        // Proceed and save the full latest step snapshot below
+      }
 
-    // Close smoothly right away while persisting in the background
-    const pendingSave = saveChainRef.current.then(async () => {
       const remote = await ensureCompletionRemote();
       const baseCleanSteps = stripReviewMeta(
         completionRef.current?.step_completions || remote.step_completions || {}
@@ -399,40 +381,95 @@ export default function WorkerSopRunner({
           }
         : baseCleanSteps;
 
+      const fullPayload = {
+        step_completions: persistSteps,
+        completed_at: completedAt,
+        review_status: isAutoVerify ? 'approved' : null,
+        review_reason: isAutoVerify ? 'Auto-verified on submission' : null,
+      };
+      const basePayload = {
+        step_completions: persistSteps,
+        completed_at: completedAt,
+      };
+
+      const missingReviewCols = (err) =>
+        /review_status|review_reason|schema cache|column/i.test(String(err?.message || ''));
+
       let { data, error } = await supabase
         .from('completions')
-        .update({
-          step_completions: persistSteps,
-          completed_at: completedAt,
-          review_status: isAutoVerify ? 'approved' : null,
-          review_reason: isAutoVerify ? 'Auto-verified on submission' : null,
-        })
+        .update(fullPayload)
         .eq('id', remote.id)
         .select()
         .single();
-      if (error && /review_status|review_reason|schema cache|column/i.test(String(error.message || ''))) {
+
+      if (error && missingReviewCols(error)) {
         const retry = await supabase
           .from('completions')
-          .update({
-            step_completions: persistSteps,
-            completed_at: completedAt,
-          })
+          .update(basePayload)
           .eq('id', remote.id)
           .select()
           .single();
         data = retry.data;
         error = retry.error;
       }
-      if (error) throw new Error(error.message || 'Could not complete task.');
-      if (data?.id) notifyTaskCompletedPush(data.id);
-      if (onOptimisticChange) onOptimisticChange(data);
-    });
 
-    pendingSave.catch((err) => {
+      // If the cached row ID is stale/missing, upsert by (sop_id, worker_id, day_key)
+      if (error || !data?.id) {
+        const upsertFull = await supabase
+          .from('completions')
+          .upsert(
+            {
+              sop_id: sop.id,
+              worker_id: profile.id,
+              day_key: day,
+              ...fullPayload,
+            },
+            { onConflict: 'sop_id,worker_id,day_key' }
+          )
+          .select()
+          .single();
+
+        if (upsertFull.error && missingReviewCols(upsertFull.error)) {
+          const upsertBase = await supabase
+            .from('completions')
+            .upsert(
+              {
+                sop_id: sop.id,
+                worker_id: profile.id,
+                day_key: day,
+                ...basePayload,
+              },
+              { onConflict: 'sop_id,worker_id,day_key' }
+            )
+            .select()
+            .single();
+          data = upsertBase.data;
+          error = upsertBase.error;
+        } else {
+          data = upsertFull.data;
+          error = upsertFull.error;
+        }
+      }
+
+      if (error || !data?.id) {
+        throw new Error(error?.message || 'Could not submit task. Please try again.');
+      }
+
+      clearReviewOnResubmit(current);
+      completionRef.current = data;
+      setCompletion(data);
+      if (onOptimisticChange) onOptimisticChange(data);
+      playTaskCompleteSound();
+      notifyTaskCompletedPush(data.id);
+      setBusy(false);
+      onBack();
+    } catch (err) {
       console.error('Failed to finalize task completion:', err);
-    });
-    setBusy(false);
-    onBack();
+      setFinishError(
+        err?.message || 'Could not submit task. Check your connection and try again.'
+      );
+      setBusy(false);
+    }
   };
 
   const toggleStep = (step) => {
@@ -1473,6 +1510,23 @@ export default function WorkerSopRunner({
 
       <div className="w-runner-footer">
         <div className="w-runner-footer-inner">
+          {finishError && (
+            <div
+              role="alert"
+              style={{
+                marginBottom: 8,
+                padding: '9px 12px',
+                borderRadius: 12,
+                background: '#fef2f2',
+                border: '1px solid #dc2626',
+                color: '#b91c1c',
+                fontSize: 13,
+                fontWeight: 700,
+              }}
+            >
+              {finishError}
+            </div>
+          )}
           {alreadyDone ? (
             <button type="button" className="w-btn w-btn-subtle w-btn-full" onClick={handleBack}>
               Back to tasks
@@ -1485,7 +1539,7 @@ export default function WorkerSopRunner({
               disabled={!allDone || busy}
             >
               <Check size={17} strokeWidth={2.8} />
-              <span>{allDone ? (busy ? 'Saving...' : 'Mark complete') : 'Finish all steps first'}</span>
+              <span>{allDone ? (busy ? 'Submitting...' : 'Mark complete') : 'Finish all steps first'}</span>
             </button>
           )}
         </div>
