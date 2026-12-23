@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useRef, useEffect } from 'react';
 import {
   ArrowLeft,
   Search,
@@ -9,6 +9,7 @@ import {
   MessageSquare,
   Megaphone,
   AlertTriangle,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { buildStaffActivityLogs } from '../lib/activityLogs.js';
 
@@ -80,7 +81,40 @@ export default function StaffLogsPage({
   const [search, setSearch] = useState('');
   const [selectedWorkerId, setSelectedWorkerId] = useState('all');
   const [category, setCategory] = useState('all');
-  const [range, setRange] = useState('7d');
+  const [range, setRange] = useState('today');
+  const [showFilters, setShowFilters] = useState(false);
+
+  const filterWrapRef = useRef(null);
+
+  useEffect(() => {
+    if (!showFilters) return undefined;
+    const handlePointerDown = (e) => {
+      if (filterWrapRef.current && !filterWrapRef.current.contains(e.target)) {
+        setShowFilters(false);
+      }
+    };
+    const handleKey = (e) => {
+      if (e.key === 'Escape') setShowFilters(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('touchstart', handlePointerDown);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('touchstart', handlePointerDown);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [showFilters]);
+
+  const sortedWorkers = useMemo(
+    () => [...workers].sort((a, b) => String(a.full_name || '').localeCompare(String(b.full_name || ''))),
+    [workers]
+  );
+
+  const selectedWorkerName = useMemo(() => {
+    if (selectedWorkerId === 'all') return '';
+    return workers.find((w) => w.id === selectedWorkerId)?.full_name || 'Staff';
+  }, [workers, selectedWorkerId]);
 
   const allLogs = useMemo(
     () =>
@@ -147,6 +181,16 @@ export default function StaffLogsPage({
     [filteredLogs]
   );
 
+  const activeFilterCount =
+    (selectedWorkerId !== 'all' ? 1 : 0) + (range !== 'today' ? 1 : 0);
+
+  const rangeLabel = RANGE_OPTIONS.find((r) => r.id === range)?.label || 'Today';
+
+  const resetPopoverFilters = () => {
+    setSelectedWorkerId('all');
+    setRange('today');
+  };
+
   return (
     <div
       className="logs-shell"
@@ -168,23 +212,23 @@ export default function StaffLogsPage({
           <div style={{ minWidth: 0 }}>
             <h1 className="rpt-title">Activity logs</h1>
             <div className="rpt-sub w-num">
-              {filteredLogs.length} {filteredLogs.length === 1 ? 'event' : 'events'}
+              {rangeLabel} · {filteredLogs.length} {filteredLogs.length === 1 ? 'event' : 'events'}
               {issueCount > 0 ? ` · ${issueCount} late or flagged` : ''}
             </div>
           </div>
         </div>
       </div>
 
-      {/* Search + Staff + Date Range */}
-      <div className="logs-controls">
-        <div className="m-team-search-wrap" style={{ flex: '1 1 240px' }}>
-          <Search size={16} className="m-team-search-icon" aria-hidden="true" />
+      {/* Search Bar + Filter Icon Popover on the same line */}
+      <div className="m-team-controls" ref={filterWrapRef}>
+        <div className="m-team-search-wrap">
+          <Search size={17} className="m-team-search-icon" aria-hidden="true" />
           <input
             type="search"
             className="m-team-search-input logs-search-input"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search staff, task, late reason, query, notice..."
+            placeholder="Search staff, task, late reason..."
             aria-label="Search activity logs"
           />
           {search && (
@@ -194,42 +238,117 @@ export default function StaffLogsPage({
               onClick={() => setSearch('')}
               aria-label="Clear search"
             >
-              <X size={14} />
+              <X size={15} />
             </button>
           )}
         </div>
 
-        <div className="logs-select-row">
-          <select
-            className="m-select logs-select"
-            value={selectedWorkerId}
-            onChange={(e) => setSelectedWorkerId(e.target.value)}
-            aria-label="Filter logs by staff member"
-          >
-            <option value="all">All staff</option>
-            {[...workers]
-              .sort((a, b) => String(a.full_name || '').localeCompare(String(b.full_name || '')))
-              .map((w) => (
-                <option key={w.id} value={w.id}>
-                  {w.full_name}
-                </option>
-              ))}
-          </select>
+        <button
+          type="button"
+          className={`m-team-filter-btn ${activeFilterCount > 0 || showFilters ? 'active' : ''}`}
+          onClick={() => setShowFilters((v) => !v)}
+          aria-expanded={showFilters}
+          aria-haspopup="true"
+          aria-label="Filter logs by staff and date"
+        >
+          <SlidersHorizontal size={17} />
+          {activeFilterCount > 0 && (
+            <span className="m-team-filter-badge w-num">{activeFilterCount}</span>
+          )}
+        </button>
 
-          <select
-            className="m-select logs-select"
-            value={range}
-            onChange={(e) => setRange(e.target.value)}
-            aria-label="Filter logs by date range"
-          >
-            {RANGE_OPTIONS.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.label}
-              </option>
-            ))}
-          </select>
-        </div>
+        {showFilters && (
+          <div className="m-team-filter-popover" role="dialog" aria-label="Log filters">
+            <div className="m-filter-pop-head">
+              <span>Filter logs</span>
+              {activeFilterCount > 0 && (
+                <button
+                  type="button"
+                  className="m-filter-reset-btn"
+                  onClick={resetPopoverFilters}
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+
+            <div className="m-filter-section">
+              <div className="m-filter-section-label">Date range</div>
+              <div className="m-filter-chip-grid">
+                {RANGE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    className={`m-chip-btn ${range === opt.id ? 'active' : ''}`}
+                    onClick={() => setRange(opt.id)}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="m-filter-section">
+              <label className="m-filter-section-label" htmlFor="logs-staff-filter">
+                Staff member
+              </label>
+              <select
+                id="logs-staff-filter"
+                className="m-select"
+                style={{ width: '100%', minHeight: 40, fontSize: 13.5 }}
+                value={selectedWorkerId}
+                onChange={(e) => setSelectedWorkerId(e.target.value)}
+                aria-label="Filter logs by staff member"
+              >
+                <option value="all">All staff</option>
+                {sortedWorkers.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.full_name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <button
+              type="button"
+              className="w-btn w-btn-primary w-btn-sm w-btn-full"
+              style={{ marginTop: 12 }}
+              onClick={() => setShowFilters(false)}
+            >
+              Show {filteredLogs.length} {filteredLogs.length === 1 ? 'log' : 'logs'}
+            </button>
+          </div>
+        )}
       </div>
+
+      {/* Active filter tags when Staff or non-default Date is selected */}
+      {activeFilterCount > 0 && (
+        <div className="m-active-filters" aria-label="Active log filters">
+          {range !== 'today' && (
+            <button
+              type="button"
+              className="m-active-filter-tag"
+              onClick={() => setRange('today')}
+            >
+              <span>Date: {rangeLabel}</span>
+              <X size={13} />
+            </button>
+          )}
+          {selectedWorkerId !== 'all' && (
+            <button
+              type="button"
+              className="m-active-filter-tag"
+              onClick={() => setSelectedWorkerId('all')}
+            >
+              <span>Staff: {selectedWorkerName}</span>
+              <X size={13} />
+            </button>
+          )}
+          <button type="button" className="m-active-filter-clear" onClick={resetPopoverFilters}>
+            Clear all
+          </button>
+        </div>
+      )}
 
       {/* Category Filter Strip */}
       <div className="logs-chips" role="tablist" aria-label="Log category filter">
@@ -252,10 +371,10 @@ export default function StaffLogsPage({
       {groupedByDay.length === 0 ? (
         <div className="rpt-clean-panel" style={{ textAlign: 'center', padding: '40px 20px' }}>
           <div style={{ fontSize: 15.5, fontWeight: 800, color: '#141414', marginBottom: 4 }}>
-            No matching logs
+            {range === 'today' ? 'No logs today' : 'No matching logs'}
           </div>
           <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--w-muted)' }}>
-            Try widening the date range or clearing your search filter.
+            Try widening the date range in the filter button or clearing your search.
           </div>
         </div>
       ) : (
