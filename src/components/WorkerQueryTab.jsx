@@ -1,7 +1,25 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { Send, MessageCircle, Plus, X, Check } from 'lucide-react';
-import { createQuery } from '../lib/queries.js';
+import {
+  Send,
+  MessageCircle,
+  Plus,
+  X,
+  Check,
+  AlertTriangle,
+  Play,
+  CornerUpLeft,
+} from 'lucide-react';
+import {
+  createQuery,
+  isOverdueTaskQuery,
+  extractOverdueTaskTitle,
+  isQueryReplied,
+  isQueryAcknowledged,
+  acknowledgeQuery,
+  needsWorkerQueryAction,
+} from '../lib/queries.js';
+import { dayKeyFor } from '../lib/api.js';
 
 const CATEGORIES = [
   { id: 'issue', label: 'Issue' },
@@ -19,22 +37,46 @@ const formatWhen = (iso) => {
   })}`;
 };
 
-export default function WorkerQueryTab({ queries, profile, onCreated }) {
+export default function WorkerQueryTab({
+  queries,
+  profile,
+  sops = [],
+  completions = [],
+  ackMap = {},
+  onCreated,
+  onOpenTask,
+  onAckChange,
+}) {
   const [composerOpen, setComposerOpen] = useState(false);
   const [composerClosing, setComposerClosing] = useState(false);
   const [category, setCategory] = useState('issue');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [sentNotice, setSentNotice] = useState(false);
+  const [sentNotice, setSentNotice] = useState('');
+
+  // Inline response state for a specific delayed task or query
+  const [replyingId, setReplyingId] = useState(null);
+  const [replyDraft, setReplyDraft] = useState('');
+  const [replyBusy, setReplyBusy] = useState(false);
+  const [replyError, setReplyError] = useState('');
+
   const closeTimerRef = useRef(null);
   const inputRef = useRef(null);
+  const noticeTimerRef = useRef(null);
 
   useEffect(() => {
     return () => {
       if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
+      if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
     };
   }, []);
+
+  const showToast = (text) => {
+    setSentNotice(text);
+    if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = window.setTimeout(() => setSentNotice(''), 2800);
+  };
 
   const openComposer = () => {
     if (closeTimerRef.current) {
@@ -82,18 +124,105 @@ export default function WorkerQueryTab({ queries, profile, onCreated }) {
 
     setMessage('');
     setCategory('issue');
-    setSentNotice(true);
+    showToast('Sent to your manager');
     closeComposer();
-    onCreated();
-    window.setTimeout(() => setSentNotice(false), 2800);
+    onCreated?.();
   };
 
-  const openCount = queries.filter((q) => q.status === 'open').length;
+  const handleAcknowledge = (q) => {
+    acknowledgeQuery(profile.id, q);
+    onAckChange?.();
+    showToast('Acknowledged');
+  };
+
+  const openInlineReply = (q) => {
+    setReplyError('');
+    if (replyingId === q.id) {
+      setReplyingId(null);
+      setReplyDraft('');
+      return;
+    }
+    setReplyingId(q.id);
+    setReplyDraft('');
+  };
+
+  const handleSendInlineReply = async (e, q, matchedTitle) => {
+    e.preventDefault();
+    const trimmed = replyDraft.trim();
+    if (!trimmed) {
+      setReplyError('Write a short response first.');
+      return;
+    }
+
+    const isOverdue = isOverdueTaskQuery(q);
+    const contextLabel = matchedTitle
+      ? `Re: Delayed task "${matchedTitle}"`
+      : `Re: "${String(q.message || '').slice(0, 60)}${String(q.message || '').length > 60 ? '...' : ''}"`;
+    const composed = `${contextLabel} — ${trimmed}`;
+
+    setReplyBusy(true);
+    setReplyError('');
+    const { error: insertErr } = await createQuery({
+      restaurantId: profile.restaurant_id,
+      workerId: profile.id,
+      category: isOverdue ? 'issue' : q.category || 'question',
+      message: composed,
+    });
+    setReplyBusy(false);
+
+    if (insertErr) {
+      setReplyError(insertErr.message || 'Could not send response.');
+      return;
+    }
+
+    // Acknowledge the original item once the staff has responded to it
+    acknowledgeQuery(profile.id, q);
+    onAckChange?.();
+    setReplyingId(null);
+    setReplyDraft('');
+    showToast('Response sent');
+    onCreated?.();
+  };
+
+  const enrichedQueries = useMemo(() => {
+    const items = queries.map((q) => {
+      const isOverdueAlert = isOverdueTaskQuery(q);
+      const isReplied = isQueryReplied(q);
+      const overdueTitle = isOverdueAlert ? extractOverdueTaskTitle(q.message) : '';
+      const matchedSop = overdueTitle
+        ? sops.find((s) => String(s.title || '').trim().toLowerCase() === overdueTitle.toLowerCase())
+        : null;
+      const isTaskDone = matchedSop
+        ? matchedSop.type === 'onetime'
+          ? Boolean(completions.find((c) => c.sop_id === matchedSop.id && c.completed_at))
+          : Boolean(
+              completions.find(
+                (c) =>
+                  c.sop_id === matchedSop.id &&
+                  c.day_key === dayKeyFor(matchedSop.type) &&
+                  c.completed_at
+              )
+            )
+        : false;
+      const isAcked = isQueryAcknowledged(q, ackMap);
+      const needsAction = needsWorkerQueryAction(q, ackMap, isTaskDone);
+      return { q, isOverdueAlert, isReplied, overdueTitle, matchedSop, isTaskDone, isAcked, needsAction };
+    });
+
+    // Show items needing action (new replies / active delayed tasks) first
+    return items.sort((a, b) => {
+      if (a.needsAction !== b.needsAction) return a.needsAction ? -1 : 1;
+      return String(b.q.created_at || '').localeCompare(String(a.q.created_at || ''));
+    });
+  }, [queries, sops, completions, ackMap]);
+
+  const actionCount = enrichedQueries.filter((i) => i.needsAction).length;
+  const waitingCount = enrichedQueries.filter((i) => !i.isReplied && !i.isOverdueAlert).length;
 
   const floatingControls =
     typeof document !== 'undefined'
       ? createPortal(
-          <>
+          <div className="w-query-portal">
             <button
               type="button"
               className="w-query-fab"
@@ -122,7 +251,7 @@ export default function WorkerQueryTab({ queries, profile, onCreated }) {
                     <div>
                       <h2 className="w-modal-title">Ask or report</h2>
                       <div className="w-modal-sub">
-                        Send a quick note straight to your manager.
+                        Send a quick note straight to your manager or owner.
                       </div>
                     </div>
                     <button
@@ -168,7 +297,7 @@ export default function WorkerQueryTab({ queries, profile, onCreated }) {
                     <div
                       role="alert"
                       style={{
-                        color: 'var(--w-red)',
+                        color: '#dc2626',
                         fontSize: 14,
                         fontWeight: 800,
                         marginTop: 10,
@@ -200,13 +329,13 @@ export default function WorkerQueryTab({ queries, profile, onCreated }) {
                 </form>
               </div>
             )}
-          </>,
+          </div>,
           document.body
         )
       : null;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14, paddingBottom: 88 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14, paddingBottom: 92 }}>
       <div>
         <h1
           style={{
@@ -220,10 +349,12 @@ export default function WorkerQueryTab({ queries, profile, onCreated }) {
           Queries
         </h1>
         <div className="m-meta-line w-num">
-          {openCount > 0
-            ? `${openCount} awaiting reply · ${queries.length} total`
+          {actionCount > 0
+            ? `${actionCount} to review · ${queries.length} total`
+            : waitingCount > 0
+            ? `All caught up · ${waitingCount} awaiting reply`
             : queries.length > 0
-            ? `All answered · ${queries.length} total`
+            ? `All caught up · ${queries.length} total`
             : 'Raise a question or report an issue anytime'}
         </div>
       </div>
@@ -236,7 +367,7 @@ export default function WorkerQueryTab({ queries, profile, onCreated }) {
             borderRadius: 14,
             background: '#ecfdf5',
             border: '1px solid #a7f3d0',
-            color: 'var(--w-green-ink)',
+            color: '#065f46',
             fontSize: 14,
             fontWeight: 800,
             display: 'inline-flex',
@@ -246,84 +377,170 @@ export default function WorkerQueryTab({ queries, profile, onCreated }) {
           }}
         >
           <Check size={16} strokeWidth={2.8} />
-          <span>Sent to your manager</span>
+          <span>{sentNotice}</span>
         </div>
       )}
 
-      {queries.length === 0 ? (
-        <div className="w-card" style={{ textAlign: 'center', padding: '44px 20px' }}>
-          <MessageCircle size={28} color="var(--w-muted)" style={{ marginBottom: 8 }} />
-          <div style={{ fontSize: 17.5, fontWeight: 800 }}>No queries yet</div>
-          <div style={{ fontSize: 14.5, fontWeight: 600, color: 'var(--w-muted)', marginTop: 3 }}>
+      {enrichedQueries.length === 0 ? (
+        <div className="w-query-card" style={{ textAlign: 'center', alignItems: 'center', padding: '44px 20px' }}>
+          <MessageCircle size={28} color="#52524e" />
+          <div style={{ fontSize: 17.5, fontWeight: 800, color: '#141414' }}>No queries yet</div>
+          <div style={{ fontSize: 14.5, fontWeight: 600, color: '#52524e' }}>
             Tap Ask / Report below to message your manager or owner.
           </div>
         </div>
       ) : (
         <div className="w-task-list">
-          {queries.map((q) => {
-            const catLabel = CATEGORIES.find((c) => c.id === q.category)?.label || 'Question';
-            const isOverdueAlert = String(q.message || '').startsWith('Overdue task:');
-            const isReplied = q.status === 'replied' && q.manager_reply;
-            return (
-              <div
-                key={q.id}
-                className="w-card"
-                style={{
-                  padding: 18,
-                  ...(isOverdueAlert && !isReplied
-                    ? { borderColor: 'rgba(220,38,38,0.42)', background: 'rgba(255,245,245,0.78)' }
-                    : {}),
-                }}
-              >
-                <div
-                  className="w-num"
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: 10,
-                    fontSize: 13.5,
-                    fontWeight: 800,
-                    color: 'var(--w-muted)',
-                    marginBottom: 8,
-                  }}
-                >
-                  <span>
-                    {isOverdueAlert ? 'Delayed task' : catLabel} · {formatWhen(q.created_at)}
-                  </span>
-                  <span style={{ color: isReplied ? 'var(--w-green-ink)' : isOverdueAlert ? 'var(--w-red)' : 'var(--w-amber)' }}>
-                    {isReplied ? 'Replied' : 'Waiting'}
-                  </span>
-                </div>
+          {enrichedQueries.map(
+            ({ q, isOverdueAlert, isReplied, overdueTitle, matchedSop, isTaskDone, isAcked, needsAction }) => {
+              const catLabel = CATEGORIES.find((c) => c.id === q.category)?.label || 'Question';
+              const isInlineOpen = replyingId === q.id;
+              const canDoTask = Boolean(isOverdueAlert && matchedSop && !isTaskDone && onOpenTask);
+              const showAckBtn = needsAction;
 
-                <div style={{ fontSize: 16.5, fontWeight: 700, lineHeight: 1.4, color: 'var(--w-ink)' }}>
-                  {q.message}
-                </div>
+              const cardClass = [
+                'w-query-card',
+                isOverdueAlert && !isTaskDone && !isAcked
+                  ? 'is-overdue'
+                  : isReplied && !isAcked
+                  ? 'is-unread'
+                  : isAcked
+                  ? 'is-acked'
+                  : '',
+              ]
+                .filter(Boolean)
+                .join(' ');
 
-                {isReplied && (
-                  <div
-                    style={{
-                      marginTop: 12,
-                      padding: '12px 14px',
-                      borderRadius: 14,
-                      background: 'var(--w-bg)',
-                      border: '1px solid var(--w-line)',
-                    }}
-                  >
-                    <div
-                      className="w-num"
-                      style={{ fontSize: 13, fontWeight: 800, color: 'var(--w-tab-accent)', marginBottom: 3 }}
-                    >
-                      Manager reply{q.replied_at ? ` · ${formatWhen(q.replied_at)}` : ''}
-                    </div>
-                    <div style={{ fontSize: 15.5, fontWeight: 700, lineHeight: 1.4, color: 'var(--w-ink)' }}>
-                      {q.manager_reply}
-                    </div>
+              return (
+                <div key={q.id} className={cardClass}>
+                  <div className="w-query-head">
+                    <span className="w-query-meta w-num">
+                      {isOverdueAlert && !isTaskDone && (
+                        <AlertTriangle size={14} color="#dc2626" />
+                      )}
+                      <span>
+                        {isOverdueAlert ? 'Delayed task' : catLabel} · {formatWhen(q.created_at)}
+                      </span>
+                    </span>
+
+                    {isOverdueAlert && isTaskDone ? (
+                      <span className="w-query-pill is-done">
+                        <Check size={12} strokeWidth={3} />
+                        <span>Task done</span>
+                      </span>
+                    ) : isReplied && !isAcked ? (
+                      <span className="w-query-pill is-new">New reply</span>
+                    ) : isOverdueAlert && !isAcked ? (
+                      <span className="w-query-pill is-overdue">Action needed</span>
+                    ) : isAcked ? (
+                      <span className="w-query-pill is-done">
+                        <Check size={12} strokeWidth={3} />
+                        <span>Acknowledged</span>
+                      </span>
+                    ) : (
+                      <span className="w-query-pill is-wait">Sent · waiting</span>
+                    )}
                   </div>
-                )}
-              </div>
-            );
-          })}
+
+                  <div className="w-query-message">{q.message}</div>
+
+                  {isReplied && (
+                    <div className={`w-query-reply ${!isAcked ? 'is-new' : ''}`}>
+                      <div className="w-query-reply-head w-num">
+                        Manager / Owner reply{q.replied_at ? ` · ${formatWhen(q.replied_at)}` : ''}
+                      </div>
+                      <div className="w-query-reply-body">{q.manager_reply}</div>
+                    </div>
+                  )}
+
+                  {isInlineOpen ? (
+                    <form
+                      className="w-query-inline-form"
+                      onSubmit={(e) => handleSendInlineReply(e, q, overdueTitle)}
+                    >
+                      <label className="w-label" htmlFor={`inline-reply-${q.id}`} style={{ marginBottom: 0 }}>
+                        {isOverdueAlert ? 'Respond about this delayed task' : 'Send a follow-up response'}
+                      </label>
+                      <textarea
+                        id={`inline-reply-${q.id}`}
+                        className="w-textarea"
+                        rows={2}
+                        value={replyDraft}
+                        onChange={(e) => {
+                          setReplyDraft(e.target.value);
+                          if (replyError) setReplyError('');
+                        }}
+                        placeholder={
+                          isOverdueAlert
+                            ? 'Add an update (e.g. starting now, waiting on supply...)'
+                            : 'Write a quick reply...'
+                        }
+                      />
+                      {replyError && (
+                        <div style={{ color: '#dc2626', fontSize: 13, fontWeight: 800 }}>
+                          {replyError}
+                        </div>
+                      )}
+                      <div className="w-query-actions" style={{ justifyContent: 'flex-end' }}>
+                        <button
+                          type="button"
+                          className="w-btn w-btn-subtle w-btn-sm"
+                          onClick={() => {
+                            setReplyingId(null);
+                            setReplyDraft('');
+                            setReplyError('');
+                          }}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          className="w-btn w-btn-primary w-btn-sm"
+                          disabled={replyBusy}
+                        >
+                          <Send size={14} />
+                          <span>{replyBusy ? 'Sending...' : 'Send'}</span>
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    (canDoTask || showAckBtn || isReplied || isOverdueAlert) && (
+                      <div className="w-query-actions">
+                        {canDoTask && (
+                          <button
+                            type="button"
+                            className="w-btn w-btn-danger w-btn-sm"
+                            onClick={(e) => onOpenTask(matchedSop, e)}
+                          >
+                            <Play size={14} fill="currentColor" />
+                            <span>Do task</span>
+                          </button>
+                        )}
+                        {showAckBtn && (
+                          <button
+                            type="button"
+                            className={`w-btn w-btn-sm ${canDoTask ? 'w-btn-subtle' : 'w-btn-green'}`}
+                            onClick={() => handleAcknowledge(q)}
+                          >
+                            <Check size={15} strokeWidth={2.8} />
+                            <span>Acknowledge</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="w-btn w-btn-subtle w-btn-sm"
+                          onClick={() => openInlineReply(q)}
+                        >
+                          <CornerUpLeft size={14} />
+                          <span>Respond</span>
+                        </button>
+                      </div>
+                    )
+                  )}
+                </div>
+              );
+            }
+          )}
         </div>
       )}
 

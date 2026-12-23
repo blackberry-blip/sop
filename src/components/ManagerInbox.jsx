@@ -70,6 +70,26 @@ export default function ManagerInbox({ queries, workers, managerId, onChange }) 
     onChange();
   };
 
+  const quickAcknowledge = async (q) => {
+    const isOverdueAlert = String(q.message || '').startsWith('Overdue task:');
+    const ackText = isOverdueAlert
+      ? 'Noted — please complete this delayed task as soon as possible.'
+      : 'Acknowledged — thanks for letting us know.';
+    setBusyId(q.id);
+    setError('');
+    const { error: updateErr } = await replyToQuery({
+      queryId: q.id,
+      reply: ackText,
+      managerId,
+    });
+    setBusyId(null);
+    if (updateErr) {
+      setError(updateErr.message || 'Could not acknowledge query.');
+      return;
+    }
+    onChange();
+  };
+
   return (
     <div>
       <div
@@ -194,7 +214,7 @@ export default function ManagerInbox({ queries, workers, managerId, onChange }) 
                     </div>
                   </div>
                 ) : (
-                  <div style={{ marginTop: 12 }}>
+                  <div style={{ marginTop: 12, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                     <button
                       type="button"
                       className={`w-btn w-btn-sm ${isReplied ? 'w-btn-subtle' : 'w-btn-primary'}`}
@@ -202,6 +222,17 @@ export default function ManagerInbox({ queries, workers, managerId, onChange }) 
                     >
                       {isReplied ? 'Edit reply' : 'Reply'}
                     </button>
+                    {!isReplied && (
+                      <button
+                        type="button"
+                        className="w-btn w-btn-subtle w-btn-sm"
+                        disabled={busyId === q.id}
+                        onClick={() => quickAcknowledge(q)}
+                      >
+                        <Check size={14} strokeWidth={2.8} />
+                        <span>{busyId === q.id ? 'Saving...' : 'Acknowledge'}</span>
+                      </button>
+                    )}
                   </div>
                 )}
               </div>

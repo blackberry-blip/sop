@@ -99,6 +99,71 @@ function sortDesc(rows) {
   return [...rows].sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
 }
 
+const ACK_STORAGE_KEY = 'sop_fast_query_acks_v1';
+
+export function isOverdueTaskQuery(query) {
+  return String(query?.message || '').startsWith('Overdue task:');
+}
+
+export function extractOverdueTaskTitle(message) {
+  const match = String(message || '').match(/^Overdue task:\s*"([^"]+)"/);
+  return match ? match[1].trim() : '';
+}
+
+export function isQueryReplied(query) {
+  return query?.status === 'replied' && Boolean(String(query?.manager_reply || '').trim());
+}
+
+export function getQueryAckKey(query) {
+  if (!query?.id) return '';
+  if (isQueryReplied(query)) {
+    return `${query.id}:reply:${query.replied_at || String(query.manager_reply || '').slice(0, 24)}`;
+  }
+  return `${query.id}:open`;
+}
+
+export function readQueryAckMap(workerId) {
+  if (!workerId || typeof localStorage === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(`${ACK_STORAGE_KEY}:${workerId}`);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function isQueryAcknowledged(query, ackMap) {
+  if (!query?.id) return true;
+  const key = getQueryAckKey(query);
+  return Boolean(key && ackMap && ackMap[key]);
+}
+
+export function acknowledgeQuery(workerId, query) {
+  if (!workerId || !query?.id || typeof localStorage === 'undefined') return {};
+  const key = getQueryAckKey(query);
+  if (!key) return readQueryAckMap(workerId);
+  const next = { ...readQueryAckMap(workerId), [key]: new Date().toISOString() };
+  try {
+    localStorage.setItem(`${ACK_STORAGE_KEY}:${workerId}`, JSON.stringify(next));
+  } catch {
+    // ignore storage quota errors
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(QUERIES_CHANGED_EVENT));
+  }
+  return next;
+}
+
+export function needsWorkerQueryAction(query, ackMap, isTaskDone = false) {
+  if (!query?.id) return false;
+  if (isQueryAcknowledged(query, ackMap)) return false;
+  if (isQueryReplied(query)) return true;
+  if (isOverdueTaskQuery(query) && !isTaskDone) return true;
+  return false;
+}
+
 export async function listWorkerQueries(workerId) {
   const { data, error } = await supabase
     .from('queries')

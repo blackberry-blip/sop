@@ -20,7 +20,14 @@ import { useAuth } from '../lib/auth.jsx';
 import { supabase } from '../lib/supabase.js';
 import { todayKey, dayKeyFor, computeProgress } from '../lib/api.js';
 import { computeWorkerMetrics, getTimeGreeting } from '../lib/workerStats.js';
-import { listWorkerQueries, QUERIES_CHANGED_EVENT } from '../lib/queries.js';
+import {
+  listWorkerQueries,
+  QUERIES_CHANGED_EVENT,
+  readQueryAckMap,
+  isOverdueTaskQuery,
+  extractOverdueTaskTitle,
+  needsWorkerQueryAction,
+} from '../lib/queries.js';
 import {
   listWorkerUnreadNotices,
   acknowledgeNotice,
@@ -59,6 +66,7 @@ export default function WorkerView() {
   const [sops, setSops] = useState([]);
   const [completions, setCompletions] = useState([]);
   const [queries, setQueries] = useState([]);
+  const [queryAckMap, setQueryAckMap] = useState(() => readQueryAckMap(profile.id));
   const [unreadNotices, setUnreadNotices] = useState([]);
   const [holidays, setHolidays] = useState([]);
   const [outlets, setOutlets] = useState([]);
@@ -432,7 +440,10 @@ export default function WorkerView() {
         loadHolidays();
       })
       .subscribe();
-    const onLocalQueries = () => loadQueries();
+    const onLocalQueries = () => {
+      setQueryAckMap(readQueryAckMap(profile.id));
+      loadQueries();
+    };
     const onLocalNotices = () => loadNotices();
     const onLocalHolidays = () => loadHolidays();
     const onLocalOutlets = () => loadOutlets();
@@ -707,11 +718,35 @@ export default function WorkerView() {
       ? 'Just 1 easy checklist left today.'
       : `${openTasks.length} checklists ready whenever you are.`;
 
-  const openQueryCount = queries.filter((q) => q.status === 'open').length;
+  const queryActionCount = useMemo(() => {
+    return queries.filter((q) => {
+      let isTaskDone = false;
+      if (isOverdueTaskQuery(q)) {
+        const title = extractOverdueTaskTitle(q.message);
+        const matchedSop = title
+          ? sops.find((s) => String(s.title || '').trim().toLowerCase() === title.toLowerCase())
+          : null;
+        if (matchedSop) {
+          isTaskDone =
+            matchedSop.type === 'onetime'
+              ? Boolean(completions.find((c) => c.sop_id === matchedSop.id && c.completed_at))
+              : Boolean(
+                  completions.find(
+                    (c) =>
+                      c.sop_id === matchedSop.id &&
+                      c.day_key === dayKeyFor(matchedSop.type) &&
+                      c.completed_at
+                  )
+                );
+        }
+      }
+      return needsWorkerQueryAction(q, queryAckMap, isTaskDone);
+    }).length;
+  }, [queries, queryAckMap, sops, completions]);
 
   const navItems = [
     { id: 'tasks', label: 'Tasks', icon: ClipboardList },
-    { id: 'query', label: 'Query', icon: MessageSquare, badge: openQueryCount },
+    { id: 'query', label: 'Query', icon: MessageSquare, badge: queryActionCount },
     { id: 'attendance', label: 'Attendance', icon: CalendarCheck2 },
     { id: 'profile', label: 'Profile', icon: User },
   ];
@@ -1165,7 +1200,12 @@ export default function WorkerView() {
                 <WorkerQueryTab
                   queries={queries}
                   profile={profile}
+                  sops={sops}
+                  completions={completions}
+                  ackMap={queryAckMap}
                   onCreated={loadQueries}
+                  onOpenTask={(sop, e) => openTask(sop, e)}
+                  onAckChange={() => setQueryAckMap(readQueryAckMap(profile.id))}
                 />
               )}
 

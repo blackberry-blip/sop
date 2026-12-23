@@ -2717,6 +2717,184 @@ body {
   }
 }
 
+/* Ensure portaled modals (outside .w-app) inherit all theme tokens and high-contrast controls */
+.w-query-portal,
+.w-modal-backdrop {
+  --w-bg: #f4f4f2;
+  --w-bg-soft: #e7e7e4;
+  --w-card: rgba(255, 255, 255, 0.88);
+  --w-card-border: rgba(20, 20, 20, 0.12);
+  --w-surface: rgba(20, 20, 20, 0.06);
+  --w-ink: #141414;
+  --w-muted: #52524e;
+  --w-line: rgba(20, 20, 20, 0.12);
+  --w-tab-accent: #141414;
+  --w-tab-soft: rgba(20, 20, 20, 0.08);
+  --w-tab-border: rgba(20, 20, 20, 0.16);
+  --w-green: #16a34a;
+  --w-green-ink: #065f46;
+  --w-amber: #b45309;
+  --w-red: #dc2626;
+  --w-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  font-family: 'Nunito', system-ui, -apple-system, sans-serif;
+  color: var(--w-ink);
+}
+
+.w-modal-sheet .w-cat-btn {
+  border: 1.5px solid rgba(20, 20, 20, 0.16);
+  background: #f4f4f2;
+  color: #3f3f3c;
+}
+.w-modal-sheet .w-cat-btn.active {
+  background: #141414;
+  border-color: #141414;
+  color: #ffffff;
+}
+.w-modal-sheet .w-textarea,
+.w-modal-sheet .w-input {
+  border: 1.5px solid rgba(20, 20, 20, 0.18);
+  background: #fafaf9;
+  color: #141414;
+}
+.w-modal-sheet .w-textarea:focus,
+.w-modal-sheet .w-input:focus {
+  background: #ffffff;
+  border-color: #141414;
+}
+.w-modal-sheet .w-btn-subtle {
+  background: #f0f0ed;
+  border-color: rgba(20, 20, 20, 0.1);
+  color: #141414;
+}
+.w-modal-sheet .w-btn-primary {
+  background: #141414;
+  color: #ffffff;
+}
+
+/* Worker Query Cards */
+.w-query-card {
+  background: rgba(255, 255, 255, 0.88);
+  border: 1.5px solid rgba(20, 20, 20, 0.1);
+  border-radius: var(--w-radius, 22px);
+  padding: 16px 18px;
+  box-shadow: 0 8px 22px rgba(15, 28, 24, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.w-query-card.is-unread {
+  border-color: rgba(22, 163, 74, 0.45);
+  background: rgba(246, 254, 249, 0.96);
+}
+.w-query-card.is-overdue {
+  border-color: rgba(220, 38, 38, 0.42);
+  background: rgba(255, 246, 246, 0.96);
+}
+.w-query-card.is-acked {
+  opacity: 0.86;
+}
+.w-query-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.w-query-meta {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--w-muted, #52524e);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.w-query-pill {
+  font-size: 11.5px;
+  font-weight: 900;
+  padding: 3px 9px;
+  border-radius: 999px;
+  letter-spacing: 0.01em;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.w-query-pill.is-new {
+  background: #dcfce7;
+  color: #065f46;
+}
+.w-query-pill.is-overdue {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+.w-query-pill.is-wait {
+  background: rgba(20, 20, 20, 0.08);
+  color: #52524e;
+}
+.w-query-pill.is-done {
+  background: #ecfdf5;
+  color: #047857;
+}
+.w-query-message {
+  font-size: 15.5px;
+  font-weight: 700;
+  line-height: 1.45;
+  color: #141414;
+}
+.w-query-reply {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #f4f4f2;
+  border: 1.5px solid rgba(20, 20, 20, 0.09);
+}
+.w-query-reply.is-new {
+  background: #ecfdf5;
+  border-color: rgba(22, 163, 74, 0.3);
+}
+.w-query-reply-head {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #065f46;
+  margin-bottom: 4px;
+}
+.w-query-reply-body {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.42;
+  color: #141414;
+}
+.w-query-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.w-query-actions .w-btn-subtle {
+  background: #f0f0ed;
+  border-color: rgba(20, 20, 20, 0.12);
+  color: #141414;
+}
+.w-query-inline-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 14px;
+  background: #f4f4f2;
+  border: 1.5px solid rgba(20, 20, 20, 0.1);
+}
+.w-query-inline-form .w-textarea {
+  background: #ffffff;
+  border: 1.5px solid rgba(20, 20, 20, 0.18);
+  color: #141414;
+  font-size: 14.5px;
+  min-height: 68px;
+  padding: 10px 12px;
+}
+.w-query-inline-form .w-textarea:focus {
+  border-color: #141414;
+}
+
 .m-activity-row {
   display: flex;
   gap: 12px;
