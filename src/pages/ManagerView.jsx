@@ -26,6 +26,7 @@ import OutletsModal from '../components/OutletsModal.jsx';
 import AttendanceQrModal from '../components/AttendanceQrModal.jsx';
 import OpeningSplash from '../components/OpeningSplash.jsx';
 import ReportsPage from '../components/ReportsPage.jsx';
+import StaffLogsPage from '../components/StaffLogsPage.jsx';
 
 const TAB_ORDER = ['today', 'sops', 'inbox', 'team'];
 
@@ -49,6 +50,7 @@ export default function ManagerView() {
   const [showQr, setShowQr] = useState(false);
   const [qrOrigin, setQrOrigin] = useState(null);
   const [showReports, setShowReports] = useState(false);
+  const [showTeamLogs, setShowTeamLogs] = useState(false);
   const [pendingReviewTarget, setPendingReviewTarget] = useState(null);
   const completionsSeededRef = useRef(false);
   const seenCompletedKeysRef = useRef(new Set());
@@ -69,10 +71,12 @@ export default function ManagerView() {
       const workerId = parsed.searchParams.get('worker');
       if (nextTab && TAB_ORDER.includes(nextTab)) {
         setShowReports(false);
+        setShowTeamLogs(false);
         setTab(nextTab);
       }
       if (reviewCompletion || (sopId && workerId)) {
         setShowReports(false);
+        setShowTeamLogs(false);
         setTab('today');
         setPendingReviewTarget({
           completionId: reviewCompletion || null,
@@ -116,9 +120,11 @@ export default function ManagerView() {
     (nextTab) => {
       if (nextTab === tab) {
         if (nextTab === 'today' && showReports) setShowReports(false);
+        if (nextTab === 'team' && showTeamLogs) setShowTeamLogs(false);
         return;
       }
       setShowReports(false);
+      setShowTeamLogs(false);
       const prevIdx = TAB_ORDER.indexOf(tab);
       const nextIdx = TAB_ORDER.indexOf(nextTab);
       if (prevIdx !== -1 && nextIdx !== -1) {
@@ -128,11 +134,11 @@ export default function ManagerView() {
       }
       setTab(nextTab);
     },
-    [tab, showReports]
+    [tab, showReports, showTeamLogs]
   );
 
   const handleTouchStart = (e) => {
-    if (showReports && tab === 'today') {
+    if ((showReports && tab === 'today') || (showTeamLogs && tab === 'team')) {
       touchStartRef.current = null;
       return;
     }
@@ -141,7 +147,7 @@ export default function ManagerView() {
       tag === 'textarea' ||
       tag === 'input' ||
       tag === 'select' ||
-      e.target?.closest?.('.m-filter-scroll, .rpt-shell, .rpt-table-wrap')
+      e.target?.closest?.('.m-filter-scroll, .rpt-shell, .rpt-table-wrap, .logs-shell')
     ) {
       touchStartRef.current = null;
       return;
@@ -152,7 +158,7 @@ export default function ManagerView() {
   };
 
   const handleTouchEnd = (e) => {
-    if (showReports && tab === 'today') {
+    if ((showReports && tab === 'today') || (showTeamLogs && tab === 'team')) {
       touchStartRef.current = null;
       return;
     }
@@ -722,7 +728,19 @@ export default function ManagerView() {
                   onHolidaysChange={loadHolidays}
                 />
               )}
-              {tab === 'team' && (
+              {tab === 'team' && showTeamLogs && (
+                <StaffLogsPage
+                  onBack={() => setShowTeamLogs(false)}
+                  workers={visibleWorkers}
+                  sops={visibleSops}
+                  completions={completions}
+                  attendanceLogs={attendanceLogs}
+                  queries={queries}
+                  notices={notices}
+                  noticeAcks={noticeAcks}
+                />
+              )}
+              {tab === 'team' && !showTeamLogs && (
                 <WorkersManager
                   workers={visibleWorkers}
                   sops={visibleSops}
@@ -734,6 +752,7 @@ export default function ManagerView() {
                     setQrOrigin(getOrigin(e));
                     setShowQr(true);
                   }}
+                  onOpenLogs={() => setShowTeamLogs(true)}
                   onChange={loadWorkers}
                 />
               )}

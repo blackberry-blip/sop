@@ -1,4 +1,4 @@
-import { QrCode, Check, UtensilsCrossed, AlertTriangle, Bell } from 'lucide-react';
+import { QrCode, UtensilsCrossed, AlertTriangle, Bell } from 'lucide-react';
 import { formatCountdownClock } from '../lib/lunchBreak.js';
 
 const RING_SIZE = 196;
@@ -12,26 +12,13 @@ export default function LunchCountdownCard({
   notificationPermission = 'unsupported',
   onEnableNotifications,
 }) {
-  if (!status || status.phase === 'none' || status.phase === 'upcoming') return null;
-
-  if (status.phase === 'completed') {
-    const retTime = status.returnedAt
-      ? new Date(status.returnedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-      : '';
-    return (
-      <section className="w-lunch-done-strip" role="status" aria-live="polite">
-        <span className="w-lunch-done-icon" aria-hidden="true">
-          <Check size={16} strokeWidth={3} />
-        </span>
-        <div style={{ minWidth: 0, flex: 1 }}>
-          <div className="w-lunch-done-title">Lunch break completed</div>
-          <div className="w-lunch-done-sub w-num">
-            {status.startLabel} – {status.endLabel}
-            {retTime ? ` · Returned at ${retTime}` : ''}
-          </div>
-        </div>
-      </section>
-    );
+  if (
+    !status ||
+    status.phase === 'none' ||
+    status.phase === 'upcoming' ||
+    status.phase === 'completed'
+  ) {
+    return null;
   }
 
   const isOverdue = status.phase === 'overdue';

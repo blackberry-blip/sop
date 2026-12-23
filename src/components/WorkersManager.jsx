@@ -15,6 +15,7 @@ import {
   UserX,
   CalendarClock,
   Timer,
+  History,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase.js';
 import { createWorker, todayKey } from '../lib/api.js';
@@ -117,6 +118,7 @@ export default function WorkersManager({
   outlets = [],
   activeOutletId = 'all',
   onOpenAttendanceQr,
+  onOpenLogs,
   onChange,
 }) {
   const [selectedDept, setSelectedDept] = useState('All');
@@ -637,8 +639,20 @@ export default function WorkersManager({
 
   return (
     <div>
-      {/* Right-aligned QR icon button + Add staff button */}
+      {/* Right-aligned Logs button + QR icon button + Add staff button */}
       <div className="m-team-top-actions">
+        {onOpenLogs && (
+          <button
+            type="button"
+            className="w-btn w-btn-subtle w-btn-sm"
+            onClick={onOpenLogs}
+            aria-label="Activity logs"
+            title="Activity logs"
+          >
+            <History size={16} />
+            <span>Logs</span>
+          </button>
+        )}
         {onOpenAttendanceQr && (
           <button
             type="button"
