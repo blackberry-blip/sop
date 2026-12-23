@@ -396,12 +396,9 @@ export default function ManagerView() {
 
   return (
     <div className={`w-app w-theme-${tab}`}>
-      <div className="w-shell">
-        {/* Desktop Sidebar matching Worker app */}
-        <aside className="w-sidebar" aria-label="Manager navigation">
-          <div className="w-brand" style={{ padding: '4px 15px 18px' }}>
-            {restaurant?.name || 'Churmuri Task'}
-          </div>
+      <div className="w-shell is-manager">
+        {/* Desktop Floating Glass Left Rail */}
+        <aside className="w-sidebar is-manager" aria-label="Manager navigation">
           {navItems.map((item) => {
             const Icon = item.icon;
             return (
@@ -409,37 +406,19 @@ export default function ManagerView() {
                 key={item.id}
                 type="button"
                 className={`w-side-btn ${tab === item.id ? 'active' : ''}`}
-                style={{ justifyContent: 'space-between' }}
                 onClick={() => switchTab(item.id)}
+                title={item.label}
               >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 12 }}>
-                  <Icon size={21} />
+                <span className="w-side-btn-inner">
+                  <Icon size={20} strokeWidth={tab === item.id ? 2.4 : 2} />
                   <span>{item.label}</span>
                 </span>
                 {item.badge > 0 && (
-                  <span
-                    className="w-num"
-                    style={{
-                      minWidth: 22,
-                      height: 22,
-                      padding: '0 6px',
-                      borderRadius: 999,
-                      background: '#dc2626',
-                      color: '#ffffff',
-                      fontSize: 12,
-                      fontWeight: 900,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    {item.badge}
-                  </span>
+                  <span className="w-side-badge w-num">{item.badge}</span>
                 )}
               </button>
             );
           })}
-          <div style={{ flex: 1 }} />
         </aside>
 
         <div style={{ flex: 1, minWidth: 0 }}>

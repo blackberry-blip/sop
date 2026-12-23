@@ -1608,6 +1608,69 @@ body {
     background: var(--w-tab-soft);
     color: var(--w-tab-accent);
   }
+  /* Manager / Owner: Floating vertically centered transparent glass rail on the left */
+  .w-sidebar.is-manager {
+    position: fixed;
+    left: 20px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: auto;
+    min-width: 148px;
+    height: auto;
+    padding: 10px;
+    gap: 6px;
+    z-index: 40;
+    border-radius: 22px;
+    border: 1px solid rgba(255, 255, 255, 0.68);
+    background: rgba(255, 255, 255, 0.24);
+    backdrop-filter: blur(22px) saturate(165%);
+    -webkit-backdrop-filter: blur(22px) saturate(165%);
+    box-shadow:
+      0 14px 36px rgba(15, 28, 24, 0.08),
+      inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  }
+  .w-sidebar.is-manager .w-side-btn {
+    justify-content: space-between;
+    gap: 10px;
+    min-height: 44px;
+    padding: 10px 14px;
+    border-radius: 14px;
+    font-size: 14.5px;
+    font-weight: 700;
+    color: rgba(20, 20, 20, 0.72);
+    background: transparent;
+    transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+  }
+  .w-sidebar.is-manager .w-side-btn-inner {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .w-sidebar.is-manager .w-side-btn:hover {
+    background: rgba(255, 255, 255, 0.45);
+    color: var(--w-ink);
+  }
+  .w-sidebar.is-manager .w-side-btn.active {
+    background: rgba(255, 255, 255, 0.64);
+    color: var(--w-tab-accent);
+    box-shadow: 0 4px 14px rgba(15, 28, 24, 0.07);
+  }
+  .w-sidebar.is-manager .w-side-badge {
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: #dc2626;
+    color: #ffffff;
+    font-size: 11px;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .w-shell.is-manager {
+    display: block;
+  }
   .w-bottom-nav {
     display: none;
   }
@@ -1619,6 +1682,12 @@ body {
   }
   .w-main {
     padding: 10px 24px 56px;
+  }
+}
+
+@media (min-width: 860px) and (max-width: 1120px) {
+  .w-shell.is-manager > div {
+    padding-left: 176px;
   }
 }
 

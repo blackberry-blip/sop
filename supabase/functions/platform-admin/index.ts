@@ -236,7 +236,7 @@ Deno.serve(async (req) => {
         patch.account_status = status;
         if (status === "active" || status === "trial") {
           patch.approved_at = new Date().toISOString();
-          patch.approved_by = callerId;
+          patch.approved_by = callerProfile?.id ?? null;
         }
       }
       if (body?.plan_tier !== undefined) {
