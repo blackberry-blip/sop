@@ -14,6 +14,7 @@ import OnboardingPage from './pages/OnboardingPage.jsx';
 import AdminDashboard from './pages/AdminDashboard.jsx';
 import ManagerView from './pages/ManagerView.jsx';
 import WorkerView from './pages/WorkerView.jsx';
+import PublicQrPage from './pages/PublicQrPage.jsx';
 import PrivacyPolicyPage from './components/PrivacyPolicyPage.jsx';
 
 export default function App() {
@@ -177,6 +178,19 @@ export default function App() {
         />
       </>
     );
+  }
+
+  if (location.pathname === '/qr' || location.pathname.startsWith('/qr/')) {
+    const match = location.pathname.match(/^\/qr\/([^/]+)/);
+    let routeOutletId = '';
+    if (match?.[1]) {
+      try {
+        routeOutletId = decodeURIComponent(match[1]);
+      } catch {
+        routeOutletId = match[1];
+      }
+    }
+    return <PublicQrPage routeOutletId={routeOutletId} />;
   }
 
   if (location.pathname === '/hihi' || location.pathname.startsWith('/hihi/')) {

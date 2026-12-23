@@ -1,7 +1,22 @@
 import { useState, useMemo, useRef, useEffect } from 'react';
-import { Plus, Trash2, X, Check, Edit3, QrCode } from 'lucide-react';
+import {
+  Plus,
+  Trash2,
+  X,
+  Check,
+  Edit3,
+  QrCode,
+  Search,
+  SlidersHorizontal,
+  UtensilsCrossed,
+  AlertTriangle,
+  Clock,
+  LogOut,
+  UserCheck,
+  UserX,
+} from 'lucide-react';
 import { supabase } from '../lib/supabase.js';
-import { createWorker } from '../lib/api.js';
+import { createWorker, todayKey } from '../lib/api.js';
 import {
   DEFAULT_DEPARTMENTS,
   getWorkerDepartment,
@@ -18,15 +33,18 @@ import {
   isMissingWorkHoursColumnError,
   evaluateEarlyCheckOut,
 } from '../lib/attendance.js';
-import { todayKey } from '../lib/api.js';
 import {
   getWorkerLunchSchedule,
+  getTodayLunchReturn,
+  evaluateLunchStatus,
   saveWorkerLunchSchedule,
   deleteWorkerLunchScheduleFallback,
   normalizeLunchSchedule,
   addMinutesToHHMM,
   computeLunchDurationMinutes,
   formatLunchWindowLabel,
+  formatCountdownClock,
+  LUNCH_CHANGED_EVENT,
 } from '../lib/lunchBreak.js';
 import InAppSelect from './InAppSelect.jsx';
 import StaffDetailsModal from './StaffDetailsModal.jsx';
@@ -39,10 +57,37 @@ const EMPTY_LUNCH_FIELDS = {
   durationMinutes: '45',
 };
 
+const STATUS_FILTER_OPTIONS = [
+  { id: 'all', label: 'All staff' },
+  { id: 'present', label: 'Present today' },
+  { id: 'on_duty', label: 'On duty' },
+  { id: 'lunch', label: 'On lunch / break' },
+  { id: 'lunch_overdue', label: 'Lunch late' },
+  { id: 'checked_out', label: 'Checked out' },
+  { id: 'absent', label: 'Absent' },
+];
+
+const STATUS_PRIORITY = {
+  lunch_overdue: 0,
+  lunch: 1,
+  on_duty: 2,
+  checked_out: 3,
+  absent: 4,
+};
+
 function getOriginFromEvent(e) {
   const rect = e?.currentTarget?.getBoundingClientRect?.();
   if (!rect) return null;
   return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+}
+
+function formatShortTime(iso) {
+  if (!iso) return '';
+  try {
+    return new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  } catch {
+    return '';
+  }
 }
 
 export default function WorkersManager({
@@ -56,7 +101,13 @@ export default function WorkersManager({
   onChange,
 }) {
   const [selectedDept, setSelectedDept] = useState('All');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [showFilters, setShowFilters] = useState(false);
+  const [groupByMode, setGroupByMode] = useState('department'); // 'department' | 'status'
   const [deptTick, setDeptTick] = useState(0);
+  const [lunchTick, setLunchTick] = useState(0);
+  const [nowTick, setNowTick] = useState(() => Date.now());
   const [showAdd, setShowAdd] = useState(false);
   const [addOrigin, setAddOrigin] = useState(null);
   const [addClosing, setAddClosing] = useState(false);
@@ -85,6 +136,7 @@ export default function WorkersManager({
   const addTimerRef = useRef(null);
   const viewTimerRef = useRef(null);
   const editTimerRef = useRef(null);
+  const filterWrapRef = useRef(null);
 
   useEffect(() => {
     return () => {
@@ -93,6 +145,39 @@ export default function WorkersManager({
       if (editTimerRef.current) window.clearTimeout(editTimerRef.current);
     };
   }, []);
+
+  // Listen for lunch updates across tabs
+  useEffect(() => {
+    const onLunch = () => {
+      setLunchTick((t) => t + 1);
+      setNowTick(Date.now());
+    };
+    window.addEventListener(LUNCH_CHANGED_EVENT, onLunch);
+    window.addEventListener('storage', onLunch);
+    return () => {
+      window.removeEventListener(LUNCH_CHANGED_EVENT, onLunch);
+      window.removeEventListener('storage', onLunch);
+    };
+  }, []);
+
+  // Close filter popover when clicking outside or pressing Escape
+  useEffect(() => {
+    if (!showFilters) return;
+    const onDocClick = (e) => {
+      if (filterWrapRef.current && !filterWrapRef.current.contains(e.target)) {
+        setShowFilters(false);
+      }
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') setShowFilters(false);
+    };
+    document.addEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [showFilters]);
 
   const todayStr = todayKey();
   const checkedInTodayMap = useMemo(() => {
@@ -105,23 +190,83 @@ export default function WorkersManager({
     return map;
   }, [attendanceLogs, todayStr]);
 
-  const activeCheckedInCount = useMemo(
-    () => workers.filter((w) => {
-      const log = checkedInTodayMap.get(w.id);
-      return Boolean(log && !log.checked_out_at);
-    }).length,
-    [workers, checkedInTodayMap]
+  // Compute live operational status for every team member
+  const workerRecords = useMemo(() => {
+    return workers.map((w) => {
+      const dept = getWorkerDepartment(w);
+      const todayLog = checkedInTodayMap.get(w.id) || null;
+      const lunchSchedule = getWorkerLunchSchedule(w);
+      const lunchReturnedAt = getTodayLunchReturn(w.id, todayStr, todayLog);
+      const lunchStatus = evaluateLunchStatus(lunchSchedule, nowTick, lunchReturnedAt);
+      const isCheckedIn = Boolean(todayLog && !todayLog.checked_out_at);
+      const isCheckedOut = Boolean(todayLog && todayLog.checked_out_at);
+      const isOnLunch =
+        isCheckedIn &&
+        !lunchReturnedAt &&
+        (lunchStatus.phase === 'active' || lunchStatus.phase === 'warning');
+      const isLunchOverdue =
+        isCheckedIn &&
+        !lunchReturnedAt &&
+        lunchStatus.phase === 'overdue';
+
+      let liveStatus = 'absent';
+      if (isCheckedOut) liveStatus = 'checked_out';
+      else if (isLunchOverdue) liveStatus = 'lunch_overdue';
+      else if (isOnLunch) liveStatus = 'lunch';
+      else if (isCheckedIn) liveStatus = 'on_duty';
+
+      const earlyOut = isCheckedOut ? evaluateEarlyCheckOut(todayLog, getWorkerWorkHours(w)) : null;
+
+      return {
+        worker: w,
+        dept,
+        todayLog,
+        lunchSchedule,
+        lunchReturnedAt,
+        lunchStatus,
+        liveStatus,
+        isPresentToday: Boolean(todayLog) || isOnLunch || isLunchOverdue,
+        earlyOut,
+      };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workers, checkedInTodayMap, todayStr, nowTick, lunchTick]);
+
+  const anyOnLunch = useMemo(
+    () => workerRecords.some((r) => r.liveStatus === 'lunch' || r.liveStatus === 'lunch_overdue'),
+    [workerRecords]
   );
 
-  const checkedOutCount = useMemo(
-    () => workers.filter((w) => Boolean(checkedInTodayMap.get(w.id)?.checked_out_at)).length,
-    [workers, checkedInTodayMap]
-  );
+  // Tick every 1s when someone is on lunch so timers stay live, otherwise every 20s
+  useEffect(() => {
+    const id = window.setInterval(() => setNowTick(Date.now()), anyOnLunch ? 1000 : 20000);
+    return () => window.clearInterval(id);
+  }, [anyOnLunch]);
+
+  const statusCounts = useMemo(() => {
+    const counts = {
+      all: workerRecords.length,
+      present: 0,
+      on_duty: 0,
+      lunch: 0,
+      lunch_overdue: 0,
+      checked_out: 0,
+      absent: 0,
+    };
+    workerRecords.forEach((r) => {
+      counts[r.liveStatus] += 1;
+      if (r.liveStatus === 'on_duty' || r.liveStatus === 'lunch' || r.liveStatus === 'lunch_overdue') {
+        counts.present += 1;
+      }
+    });
+    return counts;
+  }, [workerRecords]);
 
   const knownDepartments = useMemo(() => {
     const set = new Set([...DEFAULT_DEPARTMENTS, ...getKnownDepartments(sops)]);
     workers.forEach((w) => set.add(getWorkerDepartment(w)));
     return Array.from(set);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workers, sops, deptTick]);
 
   const handleAddCustomDept = (deptName) => {
@@ -132,25 +277,90 @@ export default function WorkersManager({
   };
 
   const activeDepartments = useMemo(() => {
-    const set = new Set();
-    workers.forEach((w) => set.add(getWorkerDepartment(w)));
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [workers]);
+    const counts = new Map();
+    workerRecords.forEach((r) => {
+      counts.set(r.dept, (counts.get(r.dept) || 0) + 1);
+    });
+    return Array.from(counts.entries())
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([name, count]) => ({ name, count }));
+  }, [workerRecords]);
 
-  const filteredWorkers = useMemo(() => {
-    if (selectedDept === 'All') return workers;
-    return workers.filter((w) => getWorkerDepartment(w) === selectedDept);
-  }, [workers, selectedDept]);
+  const matchesStatus = (rec, filter) => {
+    if (filter === 'all') return true;
+    if (filter === 'present') {
+      return rec.liveStatus === 'on_duty' || rec.liveStatus === 'lunch' || rec.liveStatus === 'lunch_overdue';
+    }
+    if (filter === 'lunch') {
+      return rec.liveStatus === 'lunch' || rec.liveStatus === 'lunch_overdue';
+    }
+    return rec.liveStatus === filter;
+  };
 
-  const groupedByDept = useMemo(() => {
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  const filteredRecords = useMemo(() => {
+    return workerRecords
+      .filter((r) => {
+        if (selectedDept !== 'All' && r.dept !== selectedDept) return false;
+        if (!matchesStatus(r, statusFilter)) return false;
+        if (normalizedQuery) {
+          const hay = [
+            r.worker.full_name,
+            r.worker.phone,
+            r.worker.worker_role,
+            r.dept,
+          ]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase();
+          if (!hay.includes(normalizedQuery)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const pa = STATUS_PRIORITY[a.liveStatus] ?? 9;
+        const pb = STATUS_PRIORITY[b.liveStatus] ?? 9;
+        if (pa !== pb) return pa - pb;
+        return String(a.worker.full_name || '').localeCompare(String(b.worker.full_name || ''));
+      });
+  }, [workerRecords, selectedDept, statusFilter, normalizedQuery]);
+
+  const groupedSections = useMemo(() => {
+    if (groupByMode === 'status') {
+      const buckets = [
+        { key: 'lunch_overdue', label: 'Lunch overdue' },
+        { key: 'lunch', label: 'On lunch / Break' },
+        { key: 'on_duty', label: 'On duty' },
+        { key: 'checked_out', label: 'Checked out' },
+        { key: 'absent', label: 'Absent today' },
+      ];
+      return buckets
+        .map((b) => [b.label, filteredRecords.filter((r) => r.liveStatus === b.key)])
+        .filter(([, list]) => list.length > 0);
+    }
     const map = new Map();
-    filteredWorkers.forEach((w) => {
-      const dept = getWorkerDepartment(w);
-      if (!map.has(dept)) map.set(dept, []);
-      map.get(dept).push(w);
+    filteredRecords.forEach((r) => {
+      if (!map.has(r.dept)) map.set(r.dept, []);
+      map.get(r.dept).push(r);
     });
     return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]));
-  }, [filteredWorkers]);
+  }, [filteredRecords, groupByMode]);
+
+  const activeFilterCount =
+    (selectedDept !== 'All' ? 1 : 0) +
+    (statusFilter !== 'all' ? 1 : 0) +
+    (groupByMode !== 'department' ? 1 : 0);
+
+  const hasAnyActiveFilter =
+    selectedDept !== 'All' || statusFilter !== 'all' || Boolean(normalizedQuery);
+
+  const clearAllFilters = () => {
+    setSelectedDept('All');
+    setStatusFilter('all');
+    setSearchQuery('');
+    setGroupByMode('department');
+  };
 
   const openAdd = (e) => {
     if (addTimerRef.current) window.clearTimeout(addTimerRef.current);
@@ -350,21 +560,23 @@ export default function WorkersManager({
     onChange();
   };
 
+  const toggleQuickStatus = (nextStatus) => {
+    setStatusFilter((curr) => (curr === nextStatus ? 'all' : nextStatus));
+  };
+
+  const totalOnBreak = statusCounts.lunch + statusCounts.lunch_overdue;
+
   return (
     <div>
-      {/* Clean Header without colored box */}
-      <div className="m-toolbar" style={{ marginBottom: 16 }}>
+      {/* Clean Header */}
+      <div className="m-toolbar" style={{ marginBottom: 14 }}>
         <div>
           <h1 style={{ fontSize: 26, fontWeight: 900, letterSpacing: '-0.02em', margin: 0, color: 'var(--w-ink)' }}>
             Team
           </h1>
           <div className="m-meta-line w-num">
             {workers.length} {workers.length === 1 ? 'staff member' : 'staff members'}
-            {workers.length > 0
-              ? checkedOutCount > 0
-                ? ` · ${activeCheckedInCount} in · ${checkedOutCount} out`
-                : ` · ${activeCheckedInCount}/${workers.length} checked in today`
-              : ''}
+            {workers.length > 0 ? ` · ${statusCounts.present} present today` : ''}
           </div>
         </div>
         <div className="m-toolbar-actions">
@@ -381,29 +593,229 @@ export default function WorkersManager({
         </div>
       </div>
 
-      {/* Department Filter Pills */}
-      {activeDepartments.length > 0 && (
-        <div className="m-filter-scroll" role="tablist" aria-label="Filter team by department">
+      {/* Live Attendance & Break Summary Strip (tap any card to filter) */}
+      {workers.length > 0 && (
+        <div className="m-team-stats" role="group" aria-label="Live team status summary">
           <button
             type="button"
-            className={`m-chip-btn w-num ${selectedDept === 'All' ? 'active' : ''}`}
-            onClick={() => setSelectedDept('All')}
+            className={`m-team-stat is-present ${statusFilter === 'on_duty' ? 'active' : ''}`}
+            onClick={() => toggleQuickStatus('on_duty')}
           >
-            All ({workers.length})
+            <div className="m-team-stat-top">
+              <UserCheck size={14} />
+              <span>On duty</span>
+            </div>
+            <div className="m-team-stat-val w-num">{statusCounts.on_duty}</div>
           </button>
-          {activeDepartments.map((dept) => {
-            const count = workers.filter((w) => getWorkerDepartment(w) === dept).length;
-            return (
+
+          <button
+            type="button"
+            className={`m-team-stat is-lunch ${statusFilter === 'lunch' || statusFilter === 'lunch_overdue' ? 'active' : ''} ${statusCounts.lunch_overdue > 0 ? 'has-alert' : ''}`}
+            onClick={() => toggleQuickStatus('lunch')}
+          >
+            <div className="m-team-stat-top">
+              {statusCounts.lunch_overdue > 0 ? <AlertTriangle size={14} /> : <UtensilsCrossed size={14} />}
+              <span>On break</span>
+            </div>
+            <div className="m-team-stat-val w-num">
+              {totalOnBreak}
+              {statusCounts.lunch_overdue > 0 && (
+                <span className="m-team-stat-sub"> ({statusCounts.lunch_overdue} late)</span>
+              )}
+            </div>
+          </button>
+
+          <button
+            type="button"
+            className={`m-team-stat is-out ${statusFilter === 'checked_out' ? 'active' : ''}`}
+            onClick={() => toggleQuickStatus('checked_out')}
+          >
+            <div className="m-team-stat-top">
+              <LogOut size={14} />
+              <span>Checked out</span>
+            </div>
+            <div className="m-team-stat-val w-num">{statusCounts.checked_out}</div>
+          </button>
+
+          <button
+            type="button"
+            className={`m-team-stat is-absent ${statusFilter === 'absent' ? 'active' : ''}`}
+            onClick={() => toggleQuickStatus('absent')}
+          >
+            <div className="m-team-stat-top">
+              <UserX size={14} />
+              <span>Absent</span>
+            </div>
+            <div className="m-team-stat-val w-num">{statusCounts.absent}</div>
+          </button>
+        </div>
+      )}
+
+      {/* Search Bar + Filter Icon Popover */}
+      {workers.length > 0 && (
+        <div className="m-team-controls" ref={filterWrapRef}>
+          <div className="m-team-search-wrap">
+            <Search size={17} className="m-team-search-icon" aria-hidden="true" />
+            <input
+              type="search"
+              className="m-team-search-input"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search staff by name, phone, or role..."
+              aria-label="Search staff"
+            />
+            {searchQuery && (
               <button
-                key={dept}
                 type="button"
-                className={`m-chip-btn w-num ${selectedDept === dept ? 'active' : ''}`}
-                onClick={() => setSelectedDept(dept)}
+                className="m-team-search-clear"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear search"
               >
-                {dept} ({count})
+                <X size={15} />
               </button>
-            );
-          })}
+            )}
+          </div>
+
+          <button
+            type="button"
+            className={`m-team-filter-btn ${activeFilterCount > 0 || showFilters ? 'active' : ''}`}
+            onClick={() => setShowFilters((v) => !v)}
+            aria-expanded={showFilters}
+            aria-haspopup="true"
+            aria-label="Filter team by status and department"
+          >
+            <SlidersHorizontal size={17} />
+            <span>Filter</span>
+            {activeFilterCount > 0 && (
+              <span className="m-team-filter-badge w-num">{activeFilterCount}</span>
+            )}
+          </button>
+
+          {showFilters && (
+            <div className="m-team-filter-popover" role="dialog" aria-label="Team filters">
+              <div className="m-filter-pop-head">
+                <span>Filter &amp; organize</span>
+                {activeFilterCount > 0 && (
+                  <button
+                    type="button"
+                    className="m-filter-reset-btn"
+                    onClick={() => {
+                      setSelectedDept('All');
+                      setStatusFilter('all');
+                      setGroupByMode('department');
+                    }}
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
+
+              <div className="m-filter-section">
+                <div className="m-filter-section-label">Attendance &amp; break status</div>
+                <div className="m-filter-chip-grid">
+                  {STATUS_FILTER_OPTIONS.map((opt) => {
+                    const count =
+                      opt.id === 'lunch'
+                        ? statusCounts.lunch + statusCounts.lunch_overdue
+                        : statusCounts[opt.id] ?? 0;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        className={`m-chip-btn w-num ${statusFilter === opt.id ? 'active' : ''}`}
+                        onClick={() => setStatusFilter(opt.id)}
+                      >
+                        {opt.label} ({count})
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="m-filter-section">
+                <div className="m-filter-section-label">Department</div>
+                <div className="m-filter-chip-grid">
+                  <button
+                    type="button"
+                    className={`m-chip-btn w-num ${selectedDept === 'All' ? 'active' : ''}`}
+                    onClick={() => setSelectedDept('All')}
+                  >
+                    All ({workers.length})
+                  </button>
+                  {activeDepartments.map((d) => (
+                    <button
+                      key={d.name}
+                      type="button"
+                      className={`m-chip-btn w-num ${selectedDept === d.name ? 'active' : ''}`}
+                      onClick={() => setSelectedDept(d.name)}
+                    >
+                      {d.name} ({d.count})
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="m-filter-section">
+                <div className="m-filter-section-label">Group list by</div>
+                <div className="w-lunch-mode-toggle">
+                  <button
+                    type="button"
+                    className={`w-lunch-mode-btn ${groupByMode === 'department' ? 'active' : ''}`}
+                    onClick={() => setGroupByMode('department')}
+                  >
+                    Department
+                  </button>
+                  <button
+                    type="button"
+                    className={`w-lunch-mode-btn ${groupByMode === 'status' ? 'active' : ''}`}
+                    onClick={() => setGroupByMode('status')}
+                  >
+                    Live status
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                className="w-btn w-btn-primary w-btn-sm w-btn-full"
+                style={{ marginTop: 12 }}
+                onClick={() => setShowFilters(false)}
+              >
+                Show {filteredRecords.length} {filteredRecords.length === 1 ? 'member' : 'members'}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Active Filter Tags */}
+      {(selectedDept !== 'All' || statusFilter !== 'all') && (
+        <div className="m-active-filters" aria-label="Active filters">
+          {statusFilter !== 'all' && (
+            <button
+              type="button"
+              className="m-active-filter-tag"
+              onClick={() => setStatusFilter('all')}
+            >
+              <span>
+                {STATUS_FILTER_OPTIONS.find((o) => o.id === statusFilter)?.label || statusFilter}
+              </span>
+              <X size={13} />
+            </button>
+          )}
+          {selectedDept !== 'All' && (
+            <button
+              type="button"
+              className="m-active-filter-tag"
+              onClick={() => setSelectedDept('All')}
+            >
+              <span>Dept: {selectedDept}</span>
+              <X size={13} />
+            </button>
+          )}
+          <button type="button" className="m-active-filter-clear" onClick={clearAllFilters}>
+            Clear all
+          </button>
         </div>
       )}
 
@@ -414,28 +826,67 @@ export default function WorkersManager({
             Tap Add staff to create their login credentials.
           </div>
         </div>
+      ) : filteredRecords.length === 0 ? (
+        <div className="w-card" style={{ textAlign: 'center', padding: '38px 20px' }}>
+          <div style={{ fontSize: 17, fontWeight: 800, marginBottom: 4 }}>No matching staff</div>
+          <div style={{ fontSize: 14, color: 'var(--w-muted)', fontWeight: 600, marginBottom: 14 }}>
+            Try adjusting your search or filter selections.
+          </div>
+          {hasAnyActiveFilter && (
+            <button type="button" className="w-btn w-btn-subtle w-btn-sm" onClick={clearAllFilters}>
+              Clear filters
+            </button>
+          )}
+        </div>
       ) : (
-        groupedByDept.map(([deptName, members]) => (
-          <div key={deptName}>
+        groupedSections.map(([sectionTitle, records]) => (
+          <div key={sectionTitle}>
             <div className="m-dept-heading w-num">
-              <span>{deptName}</span>
+              <span>{sectionTitle}</span>
               <span>
-                {members.length} {members.length === 1 ? 'member' : 'members'}
+                {records.length} {records.length === 1 ? 'member' : 'members'}
               </span>
             </div>
             <div className="w-task-list">
-              {members.map((w) => {
-                const todayLog = checkedInTodayMap.get(w.id);
-                const earlyOut = todayLog?.checked_out_at
-                  ? evaluateEarlyCheckOut(todayLog, getWorkerWorkHours(w))
-                  : null;
+              {records.map(({ worker: w, dept, todayLog, lunchSchedule, lunchStatus, liveStatus, earlyOut }) => {
+                const statusBadge =
+                  liveStatus === 'lunch_overdue'
+                    ? {
+                        cls: 'is-lunch-late',
+                        icon: AlertTriangle,
+                        label: `Lunch late +${formatCountdownClock(lunchStatus.overdueMs)}`,
+                      }
+                    : liveStatus === 'lunch'
+                    ? {
+                        cls: 'is-lunch',
+                        icon: UtensilsCrossed,
+                        label: `On lunch · ${formatCountdownClock(lunchStatus.remainingMs)}`,
+                      }
+                    : liveStatus === 'on_duty'
+                    ? {
+                        cls: 'is-duty',
+                        icon: Clock,
+                        label: `On duty · In ${formatShortTime(todayLog?.checked_in_at)}`,
+                      }
+                    : liveStatus === 'checked_out'
+                    ? {
+                        cls: 'is-out',
+                        icon: LogOut,
+                        label: `Out ${formatShortTime(todayLog?.checked_out_at)}`,
+                      }
+                    : {
+                        cls: 'is-absent',
+                        icon: UserX,
+                        label: 'Absent',
+                      };
+                const BadgeIcon = statusBadge.icon;
+
                 return (
                   <div
                     key={w.id}
-                    className="w-card"
+                    className={`w-card m-team-card ${liveStatus === 'lunch_overdue' ? 'is-alert' : ''}`}
                     role="button"
                     tabIndex={0}
-                    style={{ display: 'flex', alignItems: 'center', gap: 14, cursor: 'pointer' }}
                     onClick={(e) => openView(w, e)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
@@ -448,38 +899,47 @@ export default function WorkersManager({
                       <div className="m-avatar-circle">
                         {w.full_name?.[0] || 'E'}
                       </div>
-                      {todayLog && (
+                      {liveStatus !== 'absent' && (
                         <span
-                          className={`m-avatar-tick ${todayLog.checked_out_at ? 'is-out' : ''}`}
-                          title={
-                            todayLog.checked_out_at
-                              ? `In ${new Date(todayLog.checked_in_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} · Out ${new Date(todayLog.checked_out_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}${earlyOut?.isEarly ? ` · Early ${earlyOut.earlyLabel}` : ''}`
-                              : `Checked in today at ${new Date(todayLog.checked_in_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
-                          }
-                          aria-label={todayLog.checked_out_at ? 'Checked out today' : 'Checked in today'}
+                          className={`m-avatar-tick ${
+                            liveStatus === 'checked_out'
+                              ? 'is-out'
+                              : liveStatus === 'lunch_overdue'
+                              ? 'is-late'
+                              : liveStatus === 'lunch'
+                              ? 'is-lunch'
+                              : ''
+                          }`}
+                          title={statusBadge.label}
+                          aria-label={statusBadge.label}
                         >
-                          <Check size={11} strokeWidth={3.5} />
+                          {liveStatus === 'lunch' ? (
+                            <UtensilsCrossed size={10} strokeWidth={3} />
+                          ) : liveStatus === 'lunch_overdue' ? (
+                            <AlertTriangle size={10} strokeWidth={3} />
+                          ) : (
+                            <Check size={11} strokeWidth={3.5} />
+                          )}
                         </span>
                       )}
                     </div>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 16.5, fontWeight: 900, color: 'var(--w-ink)' }}>
-                        {w.full_name}
+                      <div className="m-team-card-head">
+                        <span className="m-team-card-name">{w.full_name}</span>
+                        <span className={`m-status-tag w-num ${statusBadge.cls}`}>
+                          <BadgeIcon size={11} strokeWidth={2.6} />
+                          <span>{statusBadge.label}</span>
+                        </span>
                       </div>
                       <div className="m-meta-line w-num">
+                        {groupByMode === 'status' ? `${dept} · ` : ''}
                         {w.worker_role || 'Staff'} · {w.phone}
-                        {todayLog?.checked_out_at
-                          ? ` · Out ${new Date(todayLog.checked_out_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
-                          : ''}
                         {earlyOut?.isEarly ? (
                           <span style={{ color: '#dc2626', fontWeight: 800 }}>
                             {` · Early ${earlyOut.earlyLabel}`}
                           </span>
                         ) : null}
-                        {(() => {
-                          const ls = getWorkerLunchSchedule(w);
-                          return ls ? ` · Lunch ${formatLunchWindowLabel(ls)}` : '';
-                        })()}
+                        {lunchSchedule ? ` · Lunch ${formatLunchWindowLabel(lunchSchedule)}` : ''}
                       </div>
                     </div>
                     <button

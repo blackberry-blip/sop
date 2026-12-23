@@ -36,8 +36,15 @@ import {
   evaluateLunchStatus,
   reportLunchOverdueIfNeeded,
   isLunchOverdueQuery,
+  formatCountdownClock,
   LUNCH_CHANGED_EVENT,
 } from '../lib/lunchBreak.js';
+import {
+  getLunchNotificationPermission,
+  requestLunchNotificationPermission,
+  syncLunchBreakNotification,
+  closeLunchBreakNotification,
+} from '../lib/lunchNotification.js';
 import {
   listWorkerUnreadNotices,
   acknowledgeNotice,
@@ -90,7 +97,9 @@ export default function WorkerView() {
   const [liveProfile, setLiveProfile] = useState(profile);
   const [lunchVersion, setLunchVersion] = useState(0);
   const [nowTick, setNowTick] = useState(() => Date.now());
+  const [notifPermission, setNotifPermission] = useState(() => getLunchNotificationPermission());
   const lunchAlertSentRef = useRef(new Set());
+  const defaultTitleRef = useRef(typeof document !== 'undefined' ? document.title : 'Churmuri Task');
   const [checkInOrigin, setCheckInOrigin] = useState(null);
   const pendingSopRef = useRef(null);
   const [taskFilter, setTaskFilter] = useState('active');
@@ -447,6 +456,47 @@ export default function WorkerView() {
     return () => window.clearInterval(id);
   }, [lunchStatus.phase]);
 
+  // Sync persistent notification bar & tab title until staff scans the restaurant QR
+  useEffect(() => {
+    const phase = lunchStatus.phase;
+    const isRunning =
+      !lunchReturnedAt && (phase === 'active' || phase === 'warning' || phase === 'overdue');
+
+    if (isRunning) {
+      const clock =
+        phase === 'overdue'
+          ? `+${formatCountdownClock(lunchStatus.overdueMs)}`
+          : formatCountdownClock(lunchStatus.remainingMs);
+      document.title =
+        phase === 'overdue'
+          ? `Lunch overdue (${clock}) — Churmuri Task`
+          : `Lunch ${clock} left — Churmuri Task`;
+      syncLunchBreakNotification({ status: lunchStatus, nowMs: nowTick });
+    } else {
+      if (document.title !== defaultTitleRef.current) {
+        document.title = defaultTitleRef.current;
+      }
+      closeLunchBreakNotification();
+    }
+  }, [lunchStatus, lunchReturnedAt, nowTick]);
+
+  useEffect(() => {
+    return () => {
+      if (typeof document !== 'undefined' && document.title !== defaultTitleRef.current) {
+        document.title = defaultTitleRef.current;
+      }
+      closeLunchBreakNotification();
+    };
+  }, []);
+
+  const handleEnableLunchNotifications = useCallback(async () => {
+    const perm = await requestLunchNotificationPermission();
+    setNotifPermission(perm);
+    if (perm === 'granted') {
+      await syncLunchBreakNotification({ status: lunchStatus, force: true, nowMs: Date.now() });
+    }
+  }, [lunchStatus]);
+
   // Notify staff and auto-raise manager/owner query if lunch timer finishes without QR scan
   useEffect(() => {
     if (!lunchSchedule || lunchStatus.phase !== 'overdue' || lunchReturnedAt) return;
@@ -459,7 +509,7 @@ export default function WorkerView() {
         dedupeKey: `lunch-overdue-${alertKey}`,
         title: 'Lunch time finished',
         body: 'Please scan the outlet QR right away to check back in from lunch.',
-        url: '/?tab=tasks',
+        url: '/?tab=tasks&action=lunch_return',
       });
     }
     reportLunchOverdueIfNeeded({
@@ -699,8 +749,22 @@ export default function WorkerView() {
         const parsed = new URL(rawUrl, window.location.origin);
         const nextTab = parsed.searchParams.get('tab');
         const sopId = parsed.searchParams.get('sop');
+        const action = parsed.searchParams.get('action');
         if (nextTab && TAB_ORDER.includes(nextTab)) {
           setTab(nextTab);
+        }
+        if (action === 'lunch_return') {
+          setTab('tasks');
+          setShowCheckIn(false);
+          setShowCheckOutQr(false);
+          setShowLunchReturnQr(true);
+          try {
+            const clean = new URL(window.location.href);
+            clean.searchParams.delete('action');
+            window.history.replaceState({}, '', clean.pathname + clean.search + clean.hash);
+          } catch {
+            // ignore history errors
+          }
         }
         if (sopId) {
           setTab('tasks');
@@ -710,6 +774,7 @@ export default function WorkerView() {
         // ignore malformed URL
       }
     };
+    applyNav(window.location.href);
     const onCustomNav = (event) => {
       if (event?.detail?.url) applyNav(event.detail.url);
     };
@@ -962,7 +1027,12 @@ export default function WorkerView() {
               {tab === 'tasks' && (
                 <div>
                   {/* Big Rounded Lunch Break Countdown Clock */}
-                  <LunchCountdownCard status={lunchStatus} onScanQr={openLunchReturnQr} />
+                  <LunchCountdownCard
+                    status={lunchStatus}
+                    onScanQr={openLunchReturnQr}
+                    notificationPermission={notifPermission}
+                    onEnableNotifications={handleEnableLunchNotifications}
+                  />
 
                   {/* Manager Notice replaces greeting box until acknowledged */}
                   {unreadNotices.length > 0 ? (

@@ -748,6 +748,7 @@ export default function ManagerView() {
         open={showQr}
         onClose={() => setShowQr(false)}
         outlet={activeOutlet}
+        restaurantName={restaurant?.name || 'Churmuri Task'}
         workers={visibleWorkers}
         restaurantId={profile.restaurant_id}
         onOutletUpdated={loadOutlets}

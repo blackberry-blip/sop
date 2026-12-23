@@ -1,6 +1,6 @@
 import { useEffect, useState, useMemo } from 'react';
 import QRCode from 'qrcode';
-import { X, MapPin, Check, RefreshCw, Crosshair } from 'lucide-react';
+import { X, MapPin, Check, RefreshCw, Crosshair, Copy, ExternalLink, Link2 } from 'lucide-react';
 import { todayKey } from '../lib/api.js';
 import {
   QR_ROTATION_SECONDS,
@@ -18,6 +18,7 @@ export default function AttendanceQrModal({
   open,
   onClose,
   outlet,
+  restaurantName = '',
   workers = [],
   restaurantId,
   onOutletUpdated,
@@ -35,6 +36,7 @@ export default function AttendanceQrModal({
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [tick, setTick] = useState(() => Date.now());
+  const [linkCopied, setLinkCopied] = useState(false);
 
   const today = useMemo(() => todayKey(), [tick]);
   const slot = getRotationSlot(tick);
@@ -42,6 +44,38 @@ export default function AttendanceQrModal({
   const outletId = outlet?.id || 'main';
   const code6 = useMemo(() => getDailyCode6(outletId, today, slot), [outletId, today, slot]);
   const qrPayload = useMemo(() => getDailyQrPayload(outletId, today, slot), [outletId, today, slot]);
+
+  const publicQrUrl = useMemo(() => {
+    if (typeof window === 'undefined') return '';
+    const params = new URLSearchParams();
+    if (outlet?.name) params.set('name', outlet.name);
+    if (restaurantName) params.set('org', restaurantName);
+    const qs = params.toString();
+    return `${window.location.origin}/qr/${encodeURIComponent(outletId)}${qs ? `?${qs}` : ''}`;
+  }, [outletId, outlet?.name, restaurantName]);
+
+  const copyPublicLink = async () => {
+    if (!publicQrUrl) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(publicQrUrl);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = publicQrUrl;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      setLinkCopied(true);
+      window.setTimeout(() => setLinkCopied(false), 2200);
+    } catch {
+      setErrorMsg('Could not copy link automatically. Select and copy the URL below.');
+    }
+  };
 
   useEffect(() => {
     if (open) {
@@ -257,6 +291,45 @@ export default function AttendanceQrModal({
           <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--w-muted)', marginTop: 4 }}>
             Show this at the counter. Screenshots expire automatically.
           </div>
+        </div>
+
+        {/* Public Kiosk Display Link */}
+        <div className="m-qr-link-card">
+          <div className="m-qr-link-head">
+            <Link2 size={15} color="var(--w-tab-accent)" />
+            <span>Public display link for shop devices</span>
+          </div>
+          <p className="m-qr-link-desc">
+            Open this link on any counter tablet, spare phone, or screen — no login required.
+          </p>
+          <div className="m-qr-link-row">
+            <input
+              type="text"
+              readOnly
+              value={publicQrUrl}
+              onFocus={(e) => e.target.select()}
+              className="m-qr-link-input"
+              aria-label="Public attendance QR display URL"
+            />
+            <button
+              type="button"
+              className="w-btn w-btn-subtle w-btn-sm"
+              onClick={copyPublicLink}
+            >
+              {linkCopied ? <Check size={14} color="#065f46" /> : <Copy size={14} />}
+              <span>{linkCopied ? 'Copied' : 'Copy'}</span>
+            </button>
+          </div>
+          <a
+            href={publicQrUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-btn w-btn-primary w-btn-sm w-btn-full"
+            style={{ marginTop: 10, textDecoration: 'none' }}
+          >
+            <ExternalLink size={14} />
+            <span>Open public QR display</span>
+          </a>
         </div>
 
         {/* GPS Geofence Settings */}

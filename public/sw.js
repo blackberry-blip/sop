@@ -174,8 +174,17 @@ self.addEventListener('push', (event) => {
 
 // Notification click event: focus existing app tab or open same-origin path
 self.addEventListener('notificationclick', (event) => {
-  event.notification.close();
-  const rawUrl = event.notification?.data?.url;
+  const isLunchTimer =
+    event.notification?.tag === 'churmuri-lunch-break' ||
+    event.notification?.data?.kind === 'lunch_timer' ||
+    event.notification?.data?.kind === 'lunch_overdue';
+  if (!isLunchTimer || event.action === 'scan_qr') {
+    event.notification.close();
+  }
+  const rawUrl =
+    event.action === 'scan_qr'
+      ? '/?tab=tasks&action=lunch_return'
+      : event.notification?.data?.url;
   const safePath =
     typeof rawUrl === 'string' && rawUrl.startsWith('/') && !rawUrl.startsWith('//') ? rawUrl : '/';
   const targetUrl = new URL(safePath, self.location.origin).href;

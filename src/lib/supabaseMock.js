@@ -467,16 +467,21 @@ export function createMockSupabase() {
     let op = 'select';
     let selectCols = '*';
     let payload = null;
+    let upsertConflictCols = [];
     const filters = [];
     let orderBy = null;
     let limitCount = null;
     let mode = 'many'; // 'many' | 'single' | 'maybeSingle'
 
     const execute = () => {
-      const rows = db[table];
-      if (!rows) {
-        return { data: mode === 'many' ? [] : null, error: null };
+      if (!db[table]) {
+        if (op === 'insert' || op === 'upsert') {
+          db[table] = [];
+        } else {
+          return { data: mode === 'many' ? [] : null, error: null };
+        }
       }
+      const rows = db[table];
 
       const matchesFilters = (row) => {
         for (const f of filters) {
@@ -569,6 +574,49 @@ export function createMockSupabase() {
         return { data: inserted, error: null };
       }
 
+      if (op === 'upsert') {
+        const list = Array.isArray(payload) ? payload : [payload];
+        const results = [];
+        const ts = nowIso();
+        const conflictCols = upsertConflictCols.length
+          ? upsertConflictCols
+          : table === 'completions'
+          ? ['sop_id', 'worker_id', 'day_key']
+          : ['id'];
+        for (const item of list) {
+          const idx = rows.findIndex((r) =>
+            conflictCols.every((c) => item[c] !== undefined && r[c] === item[c])
+          );
+          if (idx !== -1) {
+            rows[idx] = {
+              ...rows[idx],
+              ...clone(item),
+              ...(table === 'completions' ? { updated_at: ts } : {}),
+            };
+            results.push(clone(rows[idx]));
+            emitTableChange(table, 'UPDATE', rows[idx]);
+          } else {
+            const newRow = {
+              ...(table !== 'sop_assignments' ? { id: item.id || makeId() } : {}),
+              ...clone(item),
+              ...(table === 'sop_assignments'
+                ? { assigned_at: item.assigned_at || ts }
+                : { created_at: item.created_at || ts }),
+              ...(table === 'completions' ? { updated_at: ts } : {}),
+              ...(table === 'sops' ? { archived: item.archived ?? false } : {}),
+            };
+            rows.push(newRow);
+            results.push(clone(newRow));
+            emitTableChange(table, 'INSERT', newRow);
+          }
+        }
+        persistDb();
+        if (mode === 'single' || mode === 'maybeSingle') {
+          return { data: results[0] ?? null, error: null };
+        }
+        return { data: results, error: null };
+      }
+
       if (op === 'update') {
         const updated = [];
         const ts = nowIso();
@@ -643,6 +691,14 @@ export function createMockSupabase() {
       insert(data) {
         op = 'insert';
         payload = data;
+        return builder;
+      },
+      upsert(data, opts = {}) {
+        op = 'upsert';
+        payload = data;
+        upsertConflictCols = typeof opts?.onConflict === 'string'
+          ? opts.onConflict.split(',').map((s) => s.trim()).filter(Boolean)
+          : [];
         return builder;
       },
       update(data) {
