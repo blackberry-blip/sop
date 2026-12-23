@@ -1,21 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import {
   ArrowRight,
-  Check,
   ChevronDown,
   Clock,
   Mail,
   MapPin,
-  Menu,
   MessageCircle,
   Phone,
-  X,
 } from 'lucide-react';
+import MarketingHeader from '../components/MarketingHeader.jsx';
 import LiveDemoPhones from '../components/LiveDemoPhones.jsx';
 import OnboardingModal from '../components/OnboardingModal.jsx';
 import { INDUSTRY_BLUEPRINTS } from '../lib/onboarding.js';
-import { SAAS_PLANS, formatInr } from '../lib/admin.js';
 import {
   DEFAULT_SITE_SETTINGS,
   SITE_SETTINGS_UPDATED_EVENT,
@@ -23,14 +20,24 @@ import {
   loadSiteSettings,
 } from '../lib/siteSettings.js';
 import { applyThemeColor } from '../lib/themeColor.js';
+import heroDoodleTeam from '../assets/images/hero_doodle_team_1797996728486.jpg';
+import doodleRequestAccess from '../assets/images/doodle_request_access_1797996728342.jpg';
+import doodleLiveDemo from '../assets/images/doodle_live_demo_1797996730974.jpg';
+import doodleSignIn from '../assets/images/doodle_sign_in_1797996729469.jpg';
+import doodleDailyChecklists from '../assets/images/doodle_daily_checklists_1797997098191.jpg';
+import doodlePhotoProof from '../assets/images/doodle_photo_proof_1797997097967.jpg';
+import doodleCashCounter from '../assets/images/doodle_cash_counter_1797997099423.jpg';
+import doodleQrCheckin from '../assets/images/doodle_qr_checkin_1797997099600.jpg';
+import doodleOneTapRedo from '../assets/images/doodle_one_tap_redo_1797997099247.jpg';
+import doodleMultiOutlet from '../assets/images/doodle_multi_outlet_1797997101522.jpg';
 
 const SIX_POINTS = [
-  { title: 'Daily checklists', line: 'Opening, closing, weekly shifts.' },
-  { title: 'Photo proof', line: 'Real camera snaps per step.' },
-  { title: 'Cash counter', line: '₹ notes and coins, instant total.' },
-  { title: 'QR check-in', line: 'GPS radius and exact timestamps.' },
-  { title: 'One-tap redo', line: 'Send back with a quick note.' },
-  { title: 'Multi-outlet', line: 'One owner login, every branch.' },
+  { title: 'Daily checklists', line: 'Opening, closing, weekly shifts.', doodle: doodleDailyChecklists },
+  { title: 'Photo proof', line: 'Real camera snaps per step.', doodle: doodlePhotoProof },
+  { title: 'Cash counter', line: '₹ notes and coins, instant total.', doodle: doodleCashCounter },
+  { title: 'QR check-in', line: 'GPS radius and exact timestamps.', doodle: doodleQrCheckin },
+  { title: 'One-tap redo', line: 'Send back with a quick note.', doodle: doodleOneTapRedo },
+  { title: 'Multi-outlet', line: 'One owner login, every branch.', doodle: doodleMultiOutlet },
 ];
 
 const FAQ_ITEMS = [
@@ -61,7 +68,7 @@ const FAQ_ITEMS = [
 ];
 
 export default function LandingPage() {
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const { hash } = useLocation();
 
   // Onboarding popup state
   const [requestOpen, setRequestOpen] = useState(false);
@@ -74,14 +81,11 @@ export default function LandingPage() {
   // FAQ accordion state
   const [openFaq, setOpenFaq] = useState(0);
 
-  // Industries & pricing
+  // Industries selector
   const [selectedIndustry, setSelectedIndustry] = useState('restaurant');
-  const [billingYearly, setBillingYearly] = useState(false);
-  const [calcOutlets, setCalcOutlets] = useState(3);
-  const [calcPlanId, setCalcPlanId] = useState('growth');
 
   useEffect(() => {
-    applyThemeColor('#fbfbfa');
+    applyThemeColor('#f5f5f4');
     document.documentElement.classList.add('mkt-html-active');
 
     let active = true;
@@ -101,10 +105,18 @@ export default function LandingPage() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!hash) return;
+    const id = hash.slice(1);
+    const el = document.getElementById(id);
+    if (el) {
+      window.setTimeout(() => el.scrollIntoView({ behavior: 'smooth' }), 60);
+    }
+  }, [hash]);
+
   const openRequestModal = (industry = selectedIndustry, plan = 'growth') => {
     setRequestIndustry(industry);
     setRequestPlan(plan);
-    setMobileMenuOpen(false);
     setRequestOpen(true);
   };
 
@@ -112,16 +124,6 @@ export default function LandingPage() {
     () => INDUSTRY_BLUEPRINTS.find((b) => b.id === selectedIndustry) || INDUSTRY_BLUEPRINTS[0],
     [selectedIndustry]
   );
-
-  const calcPlan = useMemo(
-    () => SAAS_PLANS.find((p) => p.id === calcPlanId) || SAAS_PLANS[1],
-    [calcPlanId]
-  );
-  const calcUnit = billingYearly
-    ? Math.round(calcPlan.pricePerOutletInr * 0.8)
-    : calcPlan.pricePerOutletInr;
-  const calcSubtotal = calcUnit * calcOutlets;
-  const calcTotal = calcSubtotal + Math.round(calcSubtotal * 0.18);
 
   const brandName = site.brandName || 'Churmuri Task';
   const waHref = formatWhatsAppLink(
@@ -131,61 +133,21 @@ export default function LandingPage() {
 
   return (
     <div className="mkt-page">
-      {/* Minimal 3-zone header */}
-      <header className="mkt-header">
-        <div className="mkt-header-inner">
-          <Link to="/" className="mkt-brand">{brandName}</Link>
-
-          <nav className="mkt-nav" aria-label="Main navigation">
-            <a href="#demo" className="mkt-nav-link">Live demo</a>
-            <a href="#features" className="mkt-nav-link">Features</a>
-            <a href="#pricing" className="mkt-nav-link">Pricing</a>
-            <a href="#faq" className="mkt-nav-link">FAQ</a>
-          </nav>
-
-          <div className="mkt-header-actions">
-            <Link to="/login" className="mkt-nav-link mkt-desktop-only">Sign in</Link>
-            <button
-              type="button"
-              className="mkt-btn mkt-btn-primary mkt-btn-header"
-              onClick={() => openRequestModal(selectedIndustry, 'growth')}
-            >
-              Request access
-            </button>
-            <button
-              type="button"
-              className="mkt-menu-btn"
-              aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
-              aria-expanded={mobileMenuOpen}
-              onClick={() => setMobileMenuOpen((v) => !v)}
-            >
-              {mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
-            </button>
-          </div>
-        </div>
-
-        {mobileMenuOpen && (
-          <div className="mkt-mobile-menu">
-            <a href="#demo" onClick={() => setMobileMenuOpen(false)}>Live demo</a>
-            <a href="#features" onClick={() => setMobileMenuOpen(false)}>Features</a>
-            <a href="#pricing" onClick={() => setMobileMenuOpen(false)}>Pricing</a>
-            <a href="#faq" onClick={() => setMobileMenuOpen(false)}>FAQ</a>
-            <Link to="/login" onClick={() => setMobileMenuOpen(false)}>Sign in</Link>
-            <button
-              type="button"
-              className="mkt-btn mkt-btn-primary"
-              onClick={() => openRequestModal(selectedIndustry, 'growth')}
-            >
-              Request access
-            </button>
-          </div>
-        )}
-      </header>
+      <MarketingHeader
+        brandName={brandName}
+        onRequestAccess={() => openRequestModal(selectedIndustry, 'growth')}
+      />
 
       <main>
-        {/* 1st Page: Pure Centered 2x Hero Phrase */}
+        {/* 1st Page: Pure Centered 2x Hero Phrase with Editorial Doodles */}
         <section className="mkt-hero-2x">
           <div className="mkt-container mkt-hero-2x-inner">
+            <img
+              src={heroDoodleTeam}
+              alt="Team completing daily tasks with checklists and photo proof"
+              className="mkt-hero-doodle"
+              referrerPolicy="no-referrer"
+            />
             <h1 className="mkt-hero-title-2x">
               Daily tasks.
               <br />
@@ -197,16 +159,39 @@ export default function LandingPage() {
             <div className="mkt-hero-cta-min">
               <button
                 type="button"
-                className="mkt-btn mkt-btn-primary mkt-btn-lg"
+                className="mkt-btn mkt-btn-primary mkt-btn-lg mkt-cta-with-doodle"
                 onClick={() => openRequestModal(selectedIndustry, 'growth')}
               >
+                <img
+                  src={doodleRequestAccess}
+                  alt=""
+                  aria-hidden="true"
+                  className="mkt-btn-doodle is-inverted"
+                  referrerPolicy="no-referrer"
+                />
                 <span>Request access</span>
                 <ArrowRight size={16} />
               </button>
-              <a href="#demo" className="mkt-btn mkt-btn-secondary mkt-btn-lg">
-                Watch live demo
+              <a href="#demo" className="mkt-btn mkt-btn-secondary mkt-btn-lg mkt-cta-with-doodle">
+                <img
+                  src={doodleLiveDemo}
+                  alt=""
+                  aria-hidden="true"
+                  className="mkt-btn-doodle"
+                  referrerPolicy="no-referrer"
+                />
+                <span>Watch live demo</span>
               </a>
-              <Link to="/login" className="mkt-text-link">Sign in</Link>
+              <Link to="/login" className="mkt-text-link mkt-cta-link-doodle">
+                <img
+                  src={doodleSignIn}
+                  alt=""
+                  aria-hidden="true"
+                  className="mkt-btn-doodle"
+                  referrerPolicy="no-referrer"
+                />
+                <span>Sign in</span>
+              </Link>
             </div>
           </div>
         </section>
@@ -230,7 +215,16 @@ export default function LandingPage() {
             <div className="mkt-min-grid">
               {SIX_POINTS.map((p) => (
                 <div key={p.title} className="mkt-min-cell">
-                  <div className="mkt-min-title">{p.title}</div>
+                  <div className="mkt-min-title">
+                    <img
+                      src={p.doodle}
+                      alt=""
+                      aria-hidden="true"
+                      className="mkt-feature-doodle"
+                      referrerPolicy="no-referrer"
+                    />
+                    <span>{p.title}</span>
+                  </div>
                   <div className="mkt-min-line">{p.line}</div>
                 </div>
               ))}
@@ -275,107 +269,6 @@ export default function LandingPage() {
                 <span>Request {currentBlueprint.label.toLowerCase()} setup</span>
                 <ArrowRight size={14} />
               </button>
-            </div>
-          </div>
-        </section>
-
-        {/* Minimal Pricing */}
-        <section id="pricing" className="mkt-section">
-          <div className="mkt-container">
-            <div className="mkt-pricing-head">
-              <div>
-                <h2 className="mkt-section-title">Pricing</h2>
-                <p className="mkt-section-sub">Per outlet. + 18% GST. 14-day free trial.</p>
-              </div>
-              <div className="mkt-billing-toggle" role="group" aria-label="Billing period">
-                <button
-                  type="button"
-                  className={`mkt-billing-btn ${!billingYearly ? 'is-active' : ''}`}
-                  onClick={() => setBillingYearly(false)}
-                >
-                  Monthly
-                </button>
-                <button
-                  type="button"
-                  className={`mkt-billing-btn ${billingYearly ? 'is-active' : ''}`}
-                  onClick={() => setBillingYearly(true)}
-                >
-                  Yearly -20%
-                </button>
-              </div>
-            </div>
-
-            <div className="mkt-pricing-grid">
-              {SAAS_PLANS.map((plan) => {
-                const isCustom = plan.priceLabel === 'Custom';
-                const price = billingYearly
-                  ? Math.round(plan.pricePerOutletInr * 0.8)
-                  : plan.pricePerOutletInr;
-                return (
-                  <article
-                    key={plan.id}
-                    className={`mkt-price-card ${plan.recommended ? 'is-recommended' : ''}`}
-                  >
-                    <div className="mkt-price-top">
-                      <div className="mkt-price-name">{plan.name}</div>
-                      {plan.recommended && <span className="mkt-price-note-inline">Popular</span>}
-                    </div>
-                    <div className="mkt-price-amount mkt-num">
-                      {isCustom ? 'Custom' : formatInr(price)}
-                    </div>
-                    <div className="mkt-price-unit">
-                      {isCustom ? `From ${formatInr(price)} / outlet` : 'per outlet / month'}
-                    </div>
-                    <ul className="mkt-price-features">
-                      {plan.features.slice(0, 4).map((f) => (
-                        <li key={f}>
-                          <Check size={13} strokeWidth={2.4} />
-                          <span>{f}</span>
-                        </li>
-                      ))}
-                    </ul>
-                    <button
-                      type="button"
-                      className={`mkt-btn mkt-btn-full ${
-                        plan.recommended ? 'mkt-btn-primary' : 'mkt-btn-secondary'
-                      }`}
-                      onClick={() => openRequestModal(selectedIndustry, plan.id)}
-                    >
-                      {isCustom ? 'Request setup' : 'Request access'}
-                    </button>
-                  </article>
-                );
-              })}
-            </div>
-
-            {/* Compact 1-line estimator */}
-            <div className="mkt-calc-min">
-              <div className="mkt-calc-plan-row">
-                {SAAS_PLANS.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    className={`mkt-calc-plan-btn ${calcPlanId === p.id ? 'is-active' : ''}`}
-                    onClick={() => setCalcPlanId(p.id)}
-                  >
-                    {p.name}
-                  </button>
-                ))}
-              </div>
-              <label className="mkt-calc-range-inline">
-                <span className="mkt-num">{calcOutlets} {calcOutlets === 1 ? 'outlet' : 'outlets'}</span>
-                <input
-                  type="range"
-                  min="1"
-                  max="25"
-                  value={calcOutlets}
-                  onChange={(e) => setCalcOutlets(Number(e.target.value))}
-                />
-              </label>
-              <div className="mkt-calc-result-inline mkt-num">
-                <strong>{formatInr(calcTotal)}</strong>
-                <span>/mo incl. GST</span>
-              </div>
             </div>
           </div>
         </section>
@@ -456,7 +349,7 @@ export default function LandingPage() {
               <div className="mkt-footer-col-links">
                 <a href="#demo">Live demo</a>
                 <a href="#features">Features</a>
-                <a href="#pricing">Pricing</a>
+                <Link to="/pricing">Pricing</Link>
                 <a href="#faq">FAQ</a>
               </div>
             </div>

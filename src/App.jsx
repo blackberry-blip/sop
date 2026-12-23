@@ -5,6 +5,7 @@ import { supabase } from './lib/supabase.js';
 import { playNotificationChime } from './lib/pushNotifications.js';
 import Login from './pages/Login.jsx';
 import LandingPage from './pages/LandingPage.jsx';
+import PricingPage from './pages/PricingPage.jsx';
 import OnboardingPage from './pages/OnboardingPage.jsx';
 import AdminDashboard from './pages/AdminDashboard.jsx';
 import ManagerView from './pages/ManagerView.jsx';
@@ -148,6 +149,15 @@ export default function App() {
       <>
         {bannerNode}
         <AdminDashboard />
+      </>
+    );
+  }
+
+  if (location.pathname === '/pricing') {
+    return (
+      <>
+        {bannerNode}
+        <PricingPage />
       </>
     );
   }
