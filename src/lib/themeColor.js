@@ -2,6 +2,7 @@ export const TAB_THEME_COLORS = {
   welcome: '#141414',
   tasks: '#f4f4f2',
   query: '#f4f4f2',
+  attendance: '#f4f4f2',
   profile: '#f4f4f2',
   today: '#f4f4f2',
   sops: '#f4f4f2',

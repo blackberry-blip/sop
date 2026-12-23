@@ -44,11 +44,11 @@ import { getDueRecurringSteps } from '../lib/sopEngine.js';
 import { applyThemeColor, TAB_THEME_COLORS } from '../lib/themeColor.js';
 import WorkerSopRunner from '../components/WorkerSopRunner.jsx';
 import WorkerQueryTab from '../components/WorkerQueryTab.jsx';
-import AttendanceReportModal from '../components/AttendanceReportModal.jsx';
+import WorkerAttendanceTab from '../components/WorkerAttendanceTab.jsx';
 import WorkerCheckInModal from '../components/WorkerCheckInModal.jsx';
 import PushNotificationsModal from '../components/PushNotificationsModal.jsx';
 
-const TAB_ORDER = ['tasks', 'query', 'profile'];
+const TAB_ORDER = ['tasks', 'query', 'attendance', 'profile'];
 
 export default function WorkerView() {
   const { profile, signOut } = useAuth();
@@ -62,6 +62,7 @@ export default function WorkerView() {
   const [holidays, setHolidays] = useState([]);
   const [outlets, setOutlets] = useState([]);
   const [todayCheckIn, setTodayCheckIn] = useState(null);
+  const [attendanceLogs, setAttendanceLogs] = useState([]);
   const [attendanceLoaded, setAttendanceLoaded] = useState(false);
   const [showCheckIn, setShowCheckIn] = useState(false);
   const [showCheckOutQr, setShowCheckOutQr] = useState(false);
@@ -73,8 +74,6 @@ export default function WorkerView() {
   const [activeSop, setActiveSop] = useState(null);
   const [sopOrigin, setSopOrigin] = useState(null);
   const [sopClosing, setSopClosing] = useState(false);
-  const [showAttendance, setShowAttendance] = useState(false);
-  const [attendanceOrigin, setAttendanceOrigin] = useState(null);
   const [showAlerts, setShowAlerts] = useState(false);
   const [loadingData, setLoadingData] = useState(true);
 
@@ -222,9 +221,11 @@ export default function WorkerView() {
     const { data } = await listAttendanceLogs({
       restaurantId: profile.restaurant_id,
       workerId: profile.id,
-      dayKey: todayKey(),
     });
-    setTodayCheckIn((data || [])[0] || null);
+    const logs = data || [];
+    const today = todayKey();
+    setAttendanceLogs(logs);
+    setTodayCheckIn(logs.find((l) => l.day_key === today) || null);
     setAttendanceLoaded(true);
   }, [profile.restaurant_id, profile.id]);
 
@@ -473,13 +474,9 @@ export default function WorkerView() {
     }
   }, [deepLinkSopId, sops, openTask]);
 
-  const openAttendance = useCallback(
-    (e) => {
-      setAttendanceOrigin(getOriginFromEvent(e));
-      setShowAttendance(true);
-    },
-    [getOriginFromEvent]
-  );
+  const openAttendance = useCallback(() => {
+    switchTab('attendance');
+  }, [switchTab]);
 
   const handleOptimisticCompletion = useCallback((updatedRow) => {
     if (!updatedRow) return;
@@ -560,6 +557,7 @@ export default function WorkerView() {
   const navItems = [
     { id: 'tasks', label: 'Tasks', icon: ClipboardList },
     { id: 'query', label: 'Query', icon: MessageSquare },
+    { id: 'attendance', label: 'Attendance', icon: CalendarCheck2 },
     { id: 'profile', label: 'Profile', icon: User },
   ];
 
@@ -624,15 +622,15 @@ export default function WorkerView() {
               >
                 <LogOut size={19} color="var(--w-red)" />
               </button>
-            ) : (
+            ) : tab === 'attendance' ? null : (
               <button
                 type="button"
                 className="w-attendance-strip"
                 onClick={openAttendance}
-                aria-label={`View attendance report (${metrics.presentDays} days present${
+                aria-label={`Open attendance tab (${metrics.presentDays} days present${
                   metrics.leaveDays > 0 ? `, ${metrics.leaveDays} leave days` : ''
                 })`}
-                title="Open attendance report"
+                title="Open attendance"
               >
                 <span className="w-att-item w-num" style={{ color: 'var(--w-green-ink)' }}>
                   <CalendarCheck2 size={20} color="var(--w-green)" />
@@ -890,8 +888,13 @@ export default function WorkerView() {
                             {doneTasks.length > 0 && (
                               <button
                                 type="button"
-                                className="w-btn w-btn-blue w-btn-sm"
-                                style={{ marginTop: 14 }}
+                                className="w-btn w-btn-sm"
+                                style={{
+                                  marginTop: 14,
+                                  background: '#ffffff',
+                                  color: '#141414',
+                                  border: '1px solid #d1d5db',
+                                }}
                                 onClick={() => setTaskFilter('completed')}
                               >
                                 View completed ({doneTasks.length})
@@ -1008,6 +1011,23 @@ export default function WorkerView() {
                 />
               )}
 
+              {tab === 'attendance' && (
+                <WorkerAttendanceTab
+                  metrics={metrics}
+                  profile={profile}
+                  attendanceLogs={attendanceLogs}
+                  todayCheckIn={todayCheckIn}
+                  attendanceLoaded={attendanceLoaded}
+                  holidays={holidays}
+                  onCheckIn={(e) => {
+                    pendingSopRef.current = null;
+                    setCheckInOrigin(getOriginFromEvent(e));
+                    setShowCheckIn(true);
+                  }}
+                  onCheckOut={openCheckOutQr}
+                />
+              )}
+
               {tab === 'profile' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                   {/* Employee Info */}
@@ -1044,59 +1064,6 @@ export default function WorkerView() {
                       </div>
                     </div>
                   </div>
-
-                  {/* Week Attendance (clickable for full visual calendar report) */}
-                  <button
-                    type="button"
-                    className="w-card w-week-card"
-                    style={{ padding: 20 }}
-                    onClick={openAttendance}
-                    aria-label="Open full attendance report"
-                  >
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 8,
-                      }}
-                    >
-                      <span style={{ fontSize: 17, fontWeight: 800 }}>This week</span>
-                      <span
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 2,
-                          fontSize: 13.5,
-                          fontWeight: 800,
-                          color: 'var(--w-tab-accent)',
-                        }}
-                      >
-                        <span>Calendar</span>
-                        <ChevronRight size={16} />
-                      </span>
-                    </div>
-                    <div className="w-week-grid">
-                      {metrics.weekAttendance.map((d) => (
-                        <div key={d.key} className="w-day-cell">
-                          <span>{d.label}</span>
-                          <div
-                            className={`w-day-dot w-num ${
-                              d.status === 'present' ? 'present' : d.status === 'leave' ? 'leave' : ''
-                            } ${d.isToday ? 'today' : ''}`}
-                          >
-                            {d.status === 'present' ? (
-                              <Check size={16} strokeWidth={3} />
-                            ) : d.status === 'leave' ? (
-                              'L'
-                            ) : (
-                              d.dayNum
-                            )}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </button>
 
                   {/* Strictly Two Boxes: Work rating & Attendance */}
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 14 }}>
@@ -1196,7 +1163,7 @@ export default function WorkerView() {
         </div>
 
         {/* Floating Transparent Bottom Navigation with Generous Spacing */}
-        <nav className="w-bottom-nav" aria-label="Bottom navigation">
+        <nav className="w-bottom-nav is-manager" aria-label="Bottom navigation">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
@@ -1229,14 +1196,6 @@ export default function WorkerView() {
           closing={sopClosing}
         />
       )}
-
-      <AttendanceReportModal
-        open={showAttendance}
-        onClose={() => setShowAttendance(false)}
-        metrics={metrics}
-        workerName={profile.full_name}
-        origin={attendanceOrigin}
-      />
 
       <WorkerCheckInModal
         open={showCheckIn || showCheckOutQr}

@@ -288,6 +288,7 @@ body {
 /* Unified Monochromatic Frosted Glass Palettes Per Tab */
 .w-app.w-theme-tasks,
 .w-app.w-theme-query,
+.w-app.w-theme-attendance,
 .w-app.w-theme-profile {
   --w-bg: #f4f4f2;
   --w-bg-grad:

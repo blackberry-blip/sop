@@ -1,0 +1,502 @@
+import { useMemo, useState } from 'react';
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  CalendarCheck2,
+  CalendarX2,
+  CalendarOff,
+  Calendar,
+  QrCode,
+  LogOut,
+  Clock,
+} from 'lucide-react';
+import { formatHolidayDate } from '../lib/holidays.js';
+import { getWorkerWorkHours, evaluateEarlyCheckOut } from '../lib/attendance.js';
+
+const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+const toDateKey = (y, m, d) =>
+  `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+
+const formatSelectedLabel = (key) => {
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  });
+};
+
+const formatTime = (iso) => {
+  if (!iso) return '';
+  try {
+    return new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  } catch {
+    return '';
+  }
+};
+
+export default function WorkerAttendanceTab({
+  metrics,
+  profile,
+  attendanceLogs = [],
+  todayCheckIn = null,
+  attendanceLoaded = false,
+  holidays = [],
+  onCheckIn,
+  onCheckOut,
+}) {
+  const now = useMemo(() => new Date(), []);
+  const todayStr = toDateKey(now.getFullYear(), now.getMonth(), now.getDate());
+
+  const [viewYear, setViewYear] = useState(now.getFullYear());
+  const [viewMonth, setViewMonth] = useState(now.getMonth());
+  const [selectedKey, setSelectedKey] = useState(todayStr);
+
+  const logsByDay = useMemo(() => {
+    const map = new Map();
+    attendanceLogs.forEach((l) => {
+      if (l?.day_key && !map.has(l.day_key)) {
+        map.set(l.day_key, l);
+      }
+    });
+    return map;
+  }, [attendanceLogs]);
+
+  const workHours = useMemo(() => getWorkerWorkHours(profile), [profile]);
+
+  const presentSet = useMemo(() => {
+    const set = new Set(metrics?.presentDates || []);
+    attendanceLogs.forEach((l) => {
+      if (l?.day_key) set.add(l.day_key);
+    });
+    return set;
+  }, [metrics?.presentDates, attendanceLogs]);
+
+  const leaveSet = useMemo(() => new Set(metrics?.leaveDates || []), [metrics?.leaveDates]);
+  const dateDetails = metrics?.dateDetails || {};
+
+  const joinKey = useMemo(() => {
+    if (!profile?.created_at) return null;
+    const dt = new Date(profile.created_at);
+    if (Number.isNaN(dt.getTime())) return null;
+    return toDateKey(dt.getFullYear(), dt.getMonth(), dt.getDate());
+  }, [profile?.created_at]);
+
+  // Keep top "This week" strip synced with both task activity and QR attendance logs
+  const weekAttendance = useMemo(() => {
+    return (metrics?.weekAttendance || []).map((d) => {
+      if (leaveSet.has(d.key)) return { ...d, status: 'leave' };
+      if (presentSet.has(d.key)) return { ...d, status: 'present' };
+      return d;
+    });
+  }, [metrics?.weekAttendance, presentSet, leaveSet]);
+
+  const calendarData = useMemo(() => {
+    const firstOfMonth = new Date(viewYear, viewMonth, 1);
+    const startOffset = (firstOfMonth.getDay() + 6) % 7;
+    const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+
+    const isCurrentMonth = viewYear === now.getFullYear() && viewMonth === now.getMonth();
+    const isPastMonth =
+      viewYear < now.getFullYear() ||
+      (viewYear === now.getFullYear() && viewMonth < now.getMonth());
+    const daysElapsed = isCurrentMonth ? now.getDate() : isPastMonth ? daysInMonth : 0;
+
+    const monthPrefix = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-`;
+    let trackingStartKey = `${monthPrefix}01`;
+    if (joinKey && joinKey > trackingStartKey) {
+      trackingStartKey = joinKey;
+    }
+    for (const dk of presentSet) {
+      if (dk.startsWith(monthPrefix) && dk < trackingStartKey) trackingStartKey = dk;
+    }
+    for (const dk of leaveSet) {
+      if (dk.startsWith(monthPrefix) && dk < trackingStartKey) trackingStartKey = dk;
+    }
+
+    const cells = [];
+    for (let i = 0; i < startOffset; i += 1) {
+      cells.push({ empty: true, key: `empty-${i}` });
+    }
+
+    let monthPresent = 0;
+    let monthAbsent = 0;
+    let monthLeave = 0;
+    const weeks = [];
+    let currentWeekPresent = 0;
+    let currentWeekDays = 0;
+
+    for (let day = 1; day <= daysInMonth; day += 1) {
+      const key = toDateKey(viewYear, viewMonth, day);
+      const isLeave = leaveSet.has(key);
+      const isPresent = !isLeave && presentSet.has(key);
+      const isToday = key === todayStr;
+      const isFuture = key > todayStr;
+      const isElapsed = day <= daysElapsed && key >= trackingStartKey;
+      const isAbsent = !isPresent && !isLeave && isElapsed;
+
+      if (isPresent) {
+        monthPresent += 1;
+        currentWeekPresent += 1;
+      } else if (isLeave) {
+        monthLeave += 1;
+      } else if (isAbsent) {
+        monthAbsent += 1;
+      }
+
+      currentWeekDays += 1;
+      const dayOfWeekMon = (startOffset + day - 1) % 7;
+      cells.push({
+        empty: false,
+        key,
+        day,
+        status: isLeave ? 'leave' : isPresent ? 'present' : isAbsent ? 'absent' : 'none',
+        isToday,
+        isFuture,
+      });
+
+      if (dayOfWeekMon === 6 || day === daysInMonth) {
+        weeks.push({
+          label: `W${weeks.length + 1}`,
+          present: currentWeekPresent,
+          total: currentWeekDays,
+        });
+        currentWeekPresent = 0;
+        currentWeekDays = 0;
+      }
+    }
+
+    const totalTracked = monthPresent + monthAbsent + monthLeave;
+    const presencePct = totalTracked > 0 ? Math.round((monthPresent / totalTracked) * 100) : 0;
+
+    return { cells, monthPresent, monthAbsent, monthLeave, weeks, presencePct };
+  }, [viewYear, viewMonth, presentSet, leaveSet, todayStr, now, joinKey]);
+
+  const monthTitle = new Date(viewYear, viewMonth, 1).toLocaleDateString(undefined, {
+    month: 'long',
+    year: 'numeric',
+  });
+
+  const prevMonth = () => {
+    if (viewMonth === 0) {
+      setViewMonth(11);
+      setViewYear((y) => y - 1);
+    } else {
+      setViewMonth((m) => m - 1);
+    }
+  };
+
+  const nextMonth = () => {
+    if (viewMonth === 11) {
+      setViewMonth(0);
+      setViewYear((y) => y + 1);
+    } else {
+      setViewMonth((m) => m + 1);
+    }
+  };
+
+  const selectedCell = calendarData.cells.find((c) => !c.empty && c.key === selectedKey);
+  const selectedStatus =
+    selectedCell?.status ||
+    (leaveSet.has(selectedKey) ? 'leave' : presentSet.has(selectedKey) ? 'present' : 'none');
+  const selectedDetail = dateDetails[selectedKey];
+  const selectedLog = logsByDay.get(selectedKey);
+  const selectedEarly = evaluateEarlyCheckOut(selectedLog, workHours);
+  const hasAnyLeave = (metrics?.leaveDays || 0) > 0 || calendarData.monthLeave > 0;
+
+  const isActiveCheckedIn = Boolean(todayCheckIn && !todayCheckIn.checked_out_at);
+  const isCheckedOutToday = Boolean(todayCheckIn && todayCheckIn.checked_out_at);
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {/* This Week Strip at the top */}
+      <section className="w-card" style={{ padding: 20 }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+          }}
+        >
+          <div>
+            <h2 style={{ margin: 0, fontSize: 18, fontWeight: 900, color: 'var(--w-ink)' }}>
+              This week
+            </h2>
+            <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--w-muted)', marginTop: 2 }}>
+              {isActiveCheckedIn
+                ? `Checked in at ${formatTime(todayCheckIn.checked_in_at)}`
+                : isCheckedOutToday
+                ? `In ${formatTime(todayCheckIn.checked_in_at)} · Out ${formatTime(todayCheckIn.checked_out_at)}`
+                : attendanceLoaded
+                ? 'Not checked in yet today'
+                : 'Last 7 days'}
+            </div>
+          </div>
+
+          {attendanceLoaded && !todayCheckIn && onCheckIn && (
+            <button
+              type="button"
+              className="w-btn w-btn-primary w-btn-sm"
+              style={{ minHeight: 36, padding: '0 13px', fontSize: 13 }}
+              onClick={onCheckIn}
+            >
+              <QrCode size={15} />
+              <span>Check in</span>
+            </button>
+          )}
+          {isActiveCheckedIn && onCheckOut && (
+            <button
+              type="button"
+              className="w-btn w-btn-danger w-btn-sm"
+              style={{ minHeight: 36, padding: '0 13px', fontSize: 13 }}
+              onClick={onCheckOut}
+            >
+              <LogOut size={15} />
+              <span>Check out</span>
+            </button>
+          )}
+        </div>
+
+        <div className="w-week-grid">
+          {weekAttendance.map((d) => (
+            <div key={d.key} className="w-day-cell">
+              <span>{d.label}</span>
+              <div
+                className={`w-day-dot w-num ${
+                  d.status === 'present' ? 'present' : d.status === 'leave' ? 'leave' : ''
+                } ${d.isToday ? 'today' : ''}`}
+              >
+                {d.status === 'present' ? (
+                  <Check size={16} strokeWidth={3} />
+                ) : d.status === 'leave' ? (
+                  'L'
+                ) : (
+                  d.dayNum
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Summary Boxes */}
+      <div
+        className={`w-att-summary-grid ${hasAnyLeave ? 'has-leave' : ''}`}
+        style={{ marginBottom: 0 }}
+      >
+        <div className="w-att-stat">
+          <div className="w-att-stat-label">
+            <CalendarCheck2 size={15} color="#16a34a" />
+            <span>Present</span>
+          </div>
+          <div className="w-att-stat-val w-num" style={{ color: '#065f46' }}>
+            {calendarData.monthPresent} {calendarData.monthPresent === 1 ? 'day' : 'days'}
+          </div>
+        </div>
+
+        <div className="w-att-stat">
+          <div className="w-att-stat-label">
+            <CalendarX2 size={15} color="#dc2626" />
+            <span>Absent</span>
+          </div>
+          <div className="w-att-stat-val w-num" style={{ color: '#dc2626' }}>
+            {calendarData.monthAbsent} {calendarData.monthAbsent === 1 ? 'day' : 'days'}
+          </div>
+        </div>
+
+        {hasAnyLeave && (
+          <div className="w-att-stat leave">
+            <div className="w-att-stat-label">
+              <CalendarOff size={15} color="var(--w-amber)" />
+              <span>Leave</span>
+            </div>
+            <div className="w-att-stat-val w-num" style={{ color: 'var(--w-amber)' }}>
+              {calendarData.monthLeave || metrics?.leaveDays || 0}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Full Monthly Attendance Calendar */}
+      <div className="w-cal-card">
+        <div className="w-cal-nav">
+          <button
+            type="button"
+            className="w-icon-btn"
+            onClick={prevMonth}
+            aria-label="Previous month"
+          >
+            <ChevronLeft size={20} />
+          </button>
+          <div className="w-cal-month">{monthTitle}</div>
+          <button
+            type="button"
+            className="w-icon-btn"
+            onClick={nextMonth}
+            aria-label="Next month"
+          >
+            <ChevronRight size={20} />
+          </button>
+        </div>
+
+        <div className="w-cal-weekdays">
+          {WEEKDAYS.map((wd) => (
+            <div key={wd} className="w-cal-wd">
+              {wd}
+            </div>
+          ))}
+        </div>
+
+        <div className="w-cal-grid">
+          {calendarData.cells.map((cell) => {
+            if (cell.empty) return <div key={cell.key} />;
+            const isSelected = selectedKey === cell.key;
+            return (
+              <button
+                key={cell.key}
+                type="button"
+                onClick={() => setSelectedKey(cell.key)}
+                className={[
+                  'w-cal-day',
+                  'w-num',
+                  cell.status === 'present' ? 'present' : '',
+                  cell.status === 'absent' ? 'absent' : '',
+                  cell.status === 'leave' ? 'leave' : '',
+                  cell.isToday ? 'today' : '',
+                  cell.isFuture ? 'future' : '',
+                  isSelected ? 'selected' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+                aria-label={`${formatSelectedLabel(cell.key)}, ${
+                  cell.status === 'present'
+                    ? 'present'
+                    : cell.status === 'absent'
+                    ? 'absent'
+                    : cell.status === 'leave'
+                    ? 'leave'
+                    : 'no record'
+                }`}
+              >
+                {cell.day}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="w-cal-legend">
+          <span className="w-legend-item">
+            <span className="w-legend-dot present" />
+            Present
+          </span>
+          <span className="w-legend-item">
+            <span className="w-legend-dot absent" />
+            Absent
+          </span>
+          {hasAnyLeave && (
+            <span className="w-legend-item">
+              <span className="w-legend-dot leave" />
+              Leave
+            </span>
+          )}
+          <span className="w-legend-item">
+            <span className="w-legend-dot today" />
+            Today
+          </span>
+        </div>
+
+        <div className="w-cal-detail w-num" style={{ flexWrap: 'wrap' }}>
+          <strong>{formatSelectedLabel(selectedKey)}</strong>
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+              color:
+                selectedStatus === 'present'
+                  ? '#065f46'
+                  : selectedStatus === 'absent'
+                  ? '#dc2626'
+                  : 'var(--w-muted)',
+            }}
+          >
+            {selectedLog ? (
+              <>
+                <Clock size={13} />
+                <span>
+                  In {formatTime(selectedLog.checked_in_at)}
+                  {selectedLog.checked_out_at ? ` · Out ${formatTime(selectedLog.checked_out_at)}` : ''}
+                  {selectedEarly?.isEarly ? ` · Early (${selectedEarly.earlyLabel})` : ''}
+                </span>
+              </>
+            ) : selectedStatus === 'present' ? (
+              selectedDetail?.completedCount > 0
+                ? `Present · ${selectedDetail.completedCount} ${
+                    selectedDetail.completedCount === 1 ? 'task' : 'tasks'
+                  } done`
+                : `Present · ${selectedDetail?.stepsDone || 0} steps done`
+            ) : selectedStatus === 'absent' ? (
+              'Absent'
+            ) : selectedStatus === 'leave' ? (
+              'On leave'
+            ) : (
+              'No record'
+            )}
+          </span>
+        </div>
+      </div>
+
+      {/* Weekly Presence Bar Chart */}
+      <div className="w-cal-card">
+        <div className="w-chart-head">
+          <span style={{ fontWeight: 800, fontSize: 15 }}>Weekly presence</span>
+          <span className="w-num" style={{ fontWeight: 800, fontSize: 14, color: 'var(--w-green-ink)' }}>
+            {calendarData.presencePct}% this month
+          </span>
+        </div>
+        <div className="w-bar-chart" aria-label="Weekly attendance chart">
+          {calendarData.weeks.map((w) => {
+            const pct = w.total > 0 ? Math.round((w.present / w.total) * 100) : 0;
+            return (
+              <div key={w.label} className="w-bar-col">
+                <div className="w-bar-val w-num">{w.present}</div>
+                <div className="w-bar-track">
+                  <div
+                    className="w-bar-fill"
+                    style={{ height: `${w.present > 0 ? Math.max(18, pct) : 4}%` }}
+                  />
+                </div>
+                <div className="w-bar-lbl">{w.label}</div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Upcoming Holidays */}
+      {holidays.length > 0 && (
+        <section className="w-holiday-list" style={{ marginTop: 0 }} aria-label="Upcoming holidays">
+          {holidays.map((holiday) => (
+            <div key={holiday.id} className="w-holiday-box">
+              <div className="w-holiday-icon" aria-hidden="true">
+                <Calendar size={22} />
+              </div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div className="w-holiday-kicker">
+                  Holiday · {formatHolidayDate(holiday.holiday_date)}
+                </div>
+                <div className="w-holiday-title">{holiday.title}</div>
+                {holiday.details && (
+                  <div className="w-holiday-details">{holiday.details}</div>
+                )}
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
+    </div>
+  );
+}
