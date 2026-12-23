@@ -67,11 +67,15 @@ function playLogoChord(ctx, startOffset = 0) {
   });
 }
 
-// Plays once per full page load (won't replay on internal SPA nav back to /)
-let playedThisPageLoad = false;
+// Plays once per scope per full page load (won't replay on internal tab/route switches)
+const playedScopes = new Set();
 
-export default function OpeningSplash({ brandName = 'Churmuri Task', onDone }) {
-  const [shouldRender, setShouldRender] = useState(() => !playedThisPageLoad);
+export default function OpeningSplash({
+  brandName = 'Churmuri Task',
+  scope = 'landing',
+  onDone,
+}) {
+  const [shouldRender, setShouldRender] = useState(() => !playedScopes.has(scope));
   const [visibleCount, setVisibleCount] = useState(0);
   const [checkedCount, setCheckedCount] = useState(0);
   const [phase, setPhase] = useState('list'); // 'list' | 'merge' | 'exit'
@@ -137,14 +141,14 @@ export default function OpeningSplash({ brandName = 'Churmuri Task', onDone }) {
     if (finishedRef.current) return;
     finishedRef.current = true;
     clearTimers();
-    playedThisPageLoad = true;
+    playedScopes.add(scope);
     setPhase('exit');
     const doneId = window.setTimeout(() => {
       setShouldRender(false);
       onDone?.();
     }, 520);
     timersRef.current.push(doneId);
-  }, [onDone]);
+  }, [onDone, scope]);
 
   const runSequence = useCallback(() => {
     clearTimers();

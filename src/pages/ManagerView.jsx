@@ -23,6 +23,7 @@ import WorkersManager from '../components/WorkersManager.jsx';
 import ManagerUpdatesTab from '../components/ManagerUpdatesTab.jsx';
 import OutletsModal from '../components/OutletsModal.jsx';
 import AttendanceQrModal from '../components/AttendanceQrModal.jsx';
+import OpeningSplash from '../components/OpeningSplash.jsx';
 
 const TAB_ORDER = ['today', 'sops', 'inbox', 'team'];
 
@@ -396,6 +397,7 @@ export default function ManagerView() {
 
   return (
     <div className={`w-app w-theme-${tab}`}>
+      <OpeningSplash brandName={restaurant?.name || 'Churmuri Task'} scope="manager" />
       <div className="w-shell is-manager">
         {/* Desktop Floating Glass Left Rail */}
         <aside className="w-sidebar is-manager" aria-label="Manager navigation">
