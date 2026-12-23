@@ -13,6 +13,8 @@ import {
   Clock,
   LogOut,
   UserX,
+  CalendarClock,
+  Timer,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase.js';
 import { createWorker, todayKey } from '../lib/api.js';
@@ -45,8 +47,23 @@ import {
   formatCountdownClock,
   LUNCH_CHANGED_EVENT,
 } from '../lib/lunchBreak.js';
+import {
+  getWorkerShift,
+  saveWorkerShift,
+  deleteWorkerShiftFallback,
+  normalizeShiftSchedule,
+  formatShiftLabel,
+  evaluateShiftAttendance,
+  SHIFT_CHANGED_EVENT,
+} from '../lib/shifts.js';
+import { formatDueTime } from '../lib/dueTime.js';
 import InAppSelect from './InAppSelect.jsx';
 import StaffDetailsModal from './StaffDetailsModal.jsx';
+
+const EMPTY_SHIFT_FIELDS = {
+  startTime: '',
+  endTime: '',
+};
 
 const EMPTY_LUNCH_FIELDS = {
   enabled: false,
@@ -62,7 +79,9 @@ const STATUS_FILTER_OPTIONS = [
   { id: 'on_duty', label: 'On duty' },
   { id: 'lunch', label: 'On lunch / break' },
   { id: 'lunch_overdue', label: 'Lunch late' },
+  { id: 'overtime', label: 'Overtime' },
   { id: 'checked_out', label: 'Checked out' },
+  { id: 'scheduled', label: 'Not due yet' },
   { id: 'absent', label: 'Absent' },
 ];
 
@@ -72,6 +91,7 @@ const STATUS_PRIORITY = {
   on_duty: 2,
   checked_out: 3,
   absent: 4,
+  scheduled: 5,
 };
 
 function getOriginFromEvent(e) {
@@ -106,6 +126,7 @@ export default function WorkersManager({
   const [groupByMode, setGroupByMode] = useState('department'); // 'department' | 'status'
   const [deptTick, setDeptTick] = useState(0);
   const [lunchTick, setLunchTick] = useState(0);
+  const [shiftTick, setShiftTick] = useState(0);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [showAdd, setShowAdd] = useState(false);
   const [addOrigin, setAddOrigin] = useState(null);
@@ -127,6 +148,7 @@ export default function WorkersManager({
     department: 'Kitchen',
     outletId: '',
     workHours: '',
+    shift: { ...EMPTY_SHIFT_FIELDS },
     lunch: { ...EMPTY_LUNCH_FIELDS },
   });
   const [busy, setBusy] = useState(false);
@@ -145,17 +167,25 @@ export default function WorkersManager({
     };
   }, []);
 
-  // Listen for lunch updates across tabs
+  // Listen for lunch & shift updates across tabs
   useEffect(() => {
     const onLunch = () => {
       setLunchTick((t) => t + 1);
       setNowTick(Date.now());
     };
+    const onShift = () => {
+      setShiftTick((t) => t + 1);
+      setNowTick(Date.now());
+    };
     window.addEventListener(LUNCH_CHANGED_EVENT, onLunch);
+    window.addEventListener(SHIFT_CHANGED_EVENT, onShift);
     window.addEventListener('storage', onLunch);
+    window.addEventListener('storage', onShift);
     return () => {
       window.removeEventListener(LUNCH_CHANGED_EVENT, onLunch);
+      window.removeEventListener(SHIFT_CHANGED_EVENT, onShift);
       window.removeEventListener('storage', onLunch);
+      window.removeEventListener('storage', onShift);
     };
   }, []);
 
@@ -208,18 +238,32 @@ export default function WorkersManager({
         !lunchReturnedAt &&
         lunchStatus.phase === 'overdue';
 
-      let liveStatus = 'absent';
+      const shift = getWorkerShift(w);
+      const workHours = getWorkerWorkHours(w);
+      const shiftEval = evaluateShiftAttendance({
+        log: todayLog,
+        shift,
+        workHours,
+        dayKey: todayStr,
+        nowMs: nowTick,
+      });
+
+      let liveStatus = shiftEval.status; // 'scheduled' | 'absent' | 'on_duty' | 'checked_out'
       if (isCheckedOut) liveStatus = 'checked_out';
       else if (isLunchOverdue) liveStatus = 'lunch_overdue';
       else if (isOnLunch) liveStatus = 'lunch';
       else if (isCheckedIn) liveStatus = 'on_duty';
 
-      const earlyOut = isCheckedOut ? evaluateEarlyCheckOut(todayLog, getWorkerWorkHours(w)) : null;
+      const earlyOut = isCheckedOut ? evaluateEarlyCheckOut(todayLog, workHours) : null;
 
       return {
         worker: w,
         dept,
         todayLog,
+        shift,
+        shiftEval,
+        isOvertime: shiftEval.isOvertime,
+        isLateCheckIn: shiftEval.isLateCheckIn,
         lunchSchedule,
         lunchReturnedAt,
         lunchStatus,
@@ -229,7 +273,7 @@ export default function WorkersManager({
       };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workers, checkedInTodayMap, todayStr, nowTick, lunchTick]);
+  }, [workers, checkedInTodayMap, todayStr, nowTick, lunchTick, shiftTick]);
 
   const anyOnLunch = useMemo(
     () => workerRecords.some((r) => r.liveStatus === 'lunch' || r.liveStatus === 'lunch_overdue'),
@@ -249,14 +293,17 @@ export default function WorkersManager({
       on_duty: 0,
       lunch: 0,
       lunch_overdue: 0,
+      overtime: 0,
       checked_out: 0,
+      scheduled: 0,
       absent: 0,
     };
     workerRecords.forEach((r) => {
-      counts[r.liveStatus] += 1;
+      if (counts[r.liveStatus] !== undefined) counts[r.liveStatus] += 1;
       if (r.liveStatus === 'on_duty' || r.liveStatus === 'lunch' || r.liveStatus === 'lunch_overdue') {
         counts.present += 1;
       }
+      if (r.isOvertime) counts.overtime += 1;
     });
     return counts;
   }, [workerRecords]);
@@ -292,6 +339,9 @@ export default function WorkersManager({
     }
     if (filter === 'lunch') {
       return rec.liveStatus === 'lunch' || rec.liveStatus === 'lunch_overdue';
+    }
+    if (filter === 'overtime') {
+      return Boolean(rec.isOvertime);
     }
     return rec.liveStatus === filter;
   };
@@ -333,6 +383,7 @@ export default function WorkersManager({
         { key: 'on_duty', label: 'On duty' },
         { key: 'checked_out', label: 'Checked out' },
         { key: 'absent', label: 'Absent today' },
+        { key: 'scheduled', label: 'Not due yet' },
       ];
       return buckets
         .map((b) => [b.label, filteredRecords.filter((r) => r.liveStatus === b.key)])
@@ -372,6 +423,7 @@ export default function WorkersManager({
       department: selectedDept !== 'All' ? selectedDept : 'Kitchen',
       outletId: activeOutletId !== 'all' ? activeOutletId : outlets[0]?.id || '',
       workHours: '',
+      shift: { ...EMPTY_SHIFT_FIELDS },
       lunch: { ...EMPTY_LUNCH_FIELDS },
     });
     setAddOrigin(getOriginFromEvent(e));
@@ -413,6 +465,7 @@ export default function WorkersManager({
     setEditOrigin(e ? getOriginFromEvent(e) : viewOrigin);
     setEditClosing(false);
     const existingHours = getWorkerWorkHours(worker);
+    const existingShift = getWorkerShift(worker);
     const existingLunch = getWorkerLunchSchedule(worker);
     setEditingWorker({
       id: worker.id,
@@ -422,6 +475,12 @@ export default function WorkersManager({
       department: getWorkerDepartment(worker),
       outlet_id: getEntityOutletId('worker', worker, outlets[0]?.id || ''),
       work_hours: existingHours ? String(existingHours) : '',
+      shift: existingShift
+        ? {
+            startTime: existingShift.startTime || '',
+            endTime: existingShift.endTime || '',
+          }
+        : { ...EMPTY_SHIFT_FIELDS },
       lunch: existingLunch
         ? {
             enabled: true,
@@ -455,6 +514,12 @@ export default function WorkersManager({
       setError('Password must be at least 6 characters.');
       return;
     }
+    const normalizedShift = normalizeShiftSchedule(form.shift);
+    const hasShiftInput = Boolean(form.shift?.startTime || form.shift?.endTime);
+    if (hasShiftInput && !normalizedShift) {
+      setError('Enter valid check-in and check-out times.');
+      return;
+    }
     const normalizedLunch = normalizeLunchSchedule(form.lunch);
     if (form.lunch?.enabled && !normalizedLunch) {
       setError('Enter a valid lunch break time (1 to 240 minutes).');
@@ -486,6 +551,9 @@ export default function WorkersManager({
     if (newId && form.workHours !== '' && Number.isFinite(parsedHours) && parsedHours > 0) {
       saveWorkerWorkHoursFallback(newId, parsedHours);
       await supabase.from('profiles').update({ work_hours: parsedHours }).eq('id', newId);
+    }
+    if (newId && normalizedShift) {
+      await saveWorkerShift(newId, normalizedShift);
     }
     if (newId && normalizedLunch) {
       await saveWorkerLunchSchedule(newId, normalizedLunch);
@@ -527,6 +595,12 @@ export default function WorkersManager({
       setError(updErr.message || 'Could not update staff details.');
       return;
     }
+    const normalizedShift = normalizeShiftSchedule(updated.shift);
+    const hasShiftInput = Boolean(updated.shift?.startTime || updated.shift?.endTime);
+    if (hasShiftInput && !normalizedShift) {
+      setError('Enter valid check-in and check-out times.');
+      return;
+    }
     const normalizedLunch = normalizeLunchSchedule(updated.lunch);
     if (updated.lunch?.enabled && !normalizedLunch) {
       setError('Enter a valid lunch break time (1 to 240 minutes).');
@@ -537,6 +611,7 @@ export default function WorkersManager({
     saveWorkerDepartmentFallback(updated.id, dept);
     saveEntityOutletFallback('worker', updated.id, updated.outlet_id || null);
     saveWorkerWorkHoursFallback(updated.id, parsedHours);
+    await saveWorkerShift(updated.id, normalizedShift);
     await saveWorkerLunchSchedule(updated.id, normalizedLunch);
     closeEdit();
     onChange();
@@ -553,6 +628,7 @@ export default function WorkersManager({
     }
     deleteWorkerDepartmentFallback(id);
     deleteWorkerWorkHoursFallback(id);
+    deleteWorkerShiftFallback(id);
     deleteWorkerLunchScheduleFallback(id);
     saveEntityOutletFallback('worker', id, null);
     closeEdit();
@@ -777,7 +853,7 @@ export default function WorkersManager({
               </span>
             </div>
             <div className="w-task-list">
-              {records.map(({ worker: w, dept, todayLog, lunchSchedule, lunchStatus, liveStatus, earlyOut }) => {
+              {records.map(({ worker: w, dept, todayLog, shift, shiftEval, isOvertime, isLateCheckIn, lunchSchedule, lunchStatus, liveStatus, earlyOut }) => {
                 const statusBadge =
                   liveStatus === 'lunch_overdue'
                     ? {
@@ -803,12 +879,24 @@ export default function WorkersManager({
                         icon: LogOut,
                         label: `Out ${formatShortTime(todayLog?.checked_out_at)}`,
                       }
+                    : liveStatus === 'scheduled'
+                    ? {
+                        cls: 'is-scheduled',
+                        icon: CalendarClock,
+                        label: `Starts ${formatDueTime(shift?.startTime)}`,
+                      }
                     : {
                         cls: 'is-absent',
                         icon: UserX,
                         label: 'Absent',
                       };
                 const BadgeIcon = statusBadge.icon;
+                const shiftLabel = formatShiftLabel(shift);
+                const earlyLabel = shiftEval?.isEarlyCheckOut
+                  ? shiftEval.earlyCheckOutLabel
+                  : earlyOut?.isEarly
+                  ? earlyOut.earlyLabel
+                  : '';
 
                 return (
                   <div
@@ -828,7 +916,7 @@ export default function WorkersManager({
                       <div className="m-avatar-circle">
                         {w.full_name?.[0] || 'E'}
                       </div>
-                      {liveStatus !== 'absent' && (
+                      {liveStatus !== 'absent' && liveStatus !== 'scheduled' && (
                         <span
                           className={`m-avatar-tick ${
                             liveStatus === 'checked_out'
@@ -859,13 +947,25 @@ export default function WorkersManager({
                           <BadgeIcon size={11} strokeWidth={2.6} />
                           <span>{statusBadge.label}</span>
                         </span>
+                        {isLateCheckIn && shiftEval?.lateCheckInLabel && (
+                          <span className="m-status-tag w-num is-late">
+                            Late {shiftEval.lateCheckInLabel}
+                          </span>
+                        )}
+                        {isOvertime && shiftEval?.overtimeLabel && (
+                          <span className="m-status-tag w-num is-ot">
+                            <Timer size={11} strokeWidth={2.6} />
+                            <span>OT +{shiftEval.overtimeLabel}</span>
+                          </span>
+                        )}
                       </div>
                       <div className="m-meta-line w-num">
                         {groupByMode === 'status' ? `${dept} · ` : ''}
                         {w.worker_role || 'Staff'} · {w.phone}
-                        {earlyOut?.isEarly ? (
+                        {shiftLabel ? ` · Shift ${shiftLabel}` : ''}
+                        {earlyLabel ? (
                           <span style={{ color: '#dc2626', fontWeight: 800 }}>
-                            {` · Early ${earlyOut.earlyLabel}`}
+                            {` · Early ${earlyLabel}`}
                           </span>
                         ) : null}
                         {lunchSchedule ? ` · Lunch ${formatLunchWindowLabel(lunchSchedule)}` : ''}
@@ -1085,6 +1185,13 @@ function AddStaffModal({ form, setForm, departments, onAddCustomDept, outlets = 
         </div>
 
         <div style={{ height: 12 }} />
+        <ShiftScheduleFields
+          idPrefix="add"
+          value={form.shift || EMPTY_SHIFT_FIELDS}
+          onChange={(shift) => setForm({ ...form, shift })}
+        />
+
+        <div style={{ height: 12 }} />
         <LunchBreakFields
           idPrefix="add"
           value={form.lunch || EMPTY_LUNCH_FIELDS}
@@ -1245,6 +1352,13 @@ function EditStaffModal({
         </div>
 
         <div style={{ height: 12 }} />
+        <ShiftScheduleFields
+          idPrefix="edit"
+          value={worker.shift || EMPTY_SHIFT_FIELDS}
+          onChange={(shift) => setWorker({ ...worker, shift })}
+        />
+
+        <div style={{ height: 12 }} />
         <LunchBreakFields
           idPrefix="edit"
           value={worker.lunch || EMPTY_LUNCH_FIELDS}
@@ -1311,6 +1425,66 @@ function EditStaffModal({
           </div>
         </div>
       </form>
+    </div>
+  );
+}
+
+function ShiftScheduleFields({ idPrefix, value, onChange }) {
+  const safe = value || EMPTY_SHIFT_FIELDS;
+  const preview = normalizeShiftSchedule(safe);
+  const label = preview ? formatShiftLabel(preview) : '';
+  const hasAny = Boolean(safe.startTime || safe.endTime);
+  const durHours =
+    preview?.durationMinutes ? (preview.durationMinutes / 60).toFixed(preview.durationMinutes % 60 === 0 ? 0 : 1) : '';
+
+  return (
+    <div className="w-lunch-editor">
+      <div className="w-lunch-editor-top">
+        <div>
+          <div className="w-label" style={{ marginBottom: 1 }}>Shift check-in &amp; check-out</div>
+          <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--w-muted)' }}>
+            Tracks late arrival, overtime past check-out &amp; prevents early absent flags
+          </div>
+        </div>
+        {hasAny && (
+          <button
+            type="button"
+            className="m-filter-reset-btn"
+            onClick={() => onChange({ ...EMPTY_SHIFT_FIELDS })}
+          >
+            Clear
+          </button>
+        )}
+      </div>
+
+      <div className="m-grid-2" style={{ marginTop: 10 }}>
+        <div>
+          <label className="w-label" htmlFor={`${idPrefix}-shift-start`}>Check-in time</label>
+          <input
+            id={`${idPrefix}-shift-start`}
+            type="time"
+            className="w-input w-num"
+            value={safe.startTime || ''}
+            onChange={(e) => onChange({ ...safe, startTime: e.target.value })}
+          />
+        </div>
+        <div>
+          <label className="w-label" htmlFor={`${idPrefix}-shift-end`}>Check-out time</label>
+          <input
+            id={`${idPrefix}-shift-end`}
+            type="time"
+            className="w-input w-num"
+            value={safe.endTime || ''}
+            onChange={(e) => onChange({ ...safe, endTime: e.target.value })}
+          />
+        </div>
+      </div>
+
+      {label && (
+        <div className="w-lunch-preview w-num" style={{ marginTop: 10 }}>
+          {label}{durHours ? ` · ${durHours}h shift` : ''}
+        </div>
+      )}
     </div>
   );
 }

@@ -58,6 +58,7 @@ export default function TodayProgress({
   managerId,
   onReviewed,
   onOpenInbox,
+  onOpenReports,
   initialReviewTarget = null,
   onConsumeReviewTarget,
 }) {
@@ -75,6 +76,10 @@ export default function TodayProgress({
   const today = todayKey();
 
   const openReport = (e) => {
+    if (onOpenReports) {
+      onOpenReports(e);
+      return;
+    }
     if (reportCloseTimerRef.current) {
       window.clearTimeout(reportCloseTimerRef.current);
       reportCloseTimerRef.current = null;

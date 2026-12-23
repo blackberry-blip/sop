@@ -25,6 +25,7 @@ import ManagerUpdatesTab from '../components/ManagerUpdatesTab.jsx';
 import OutletsModal from '../components/OutletsModal.jsx';
 import AttendanceQrModal from '../components/AttendanceQrModal.jsx';
 import OpeningSplash from '../components/OpeningSplash.jsx';
+import ReportsPage from '../components/ReportsPage.jsx';
 
 const TAB_ORDER = ['today', 'sops', 'inbox', 'team'];
 
@@ -47,6 +48,7 @@ export default function ManagerView() {
   const [outletsOrigin, setOutletsOrigin] = useState(null);
   const [showQr, setShowQr] = useState(false);
   const [qrOrigin, setQrOrigin] = useState(null);
+  const [showReports, setShowReports] = useState(false);
   const [pendingReviewTarget, setPendingReviewTarget] = useState(null);
   const completionsSeededRef = useRef(false);
   const seenCompletedKeysRef = useRef(new Set());
@@ -66,9 +68,11 @@ export default function ManagerView() {
       const sopId = parsed.searchParams.get('sop');
       const workerId = parsed.searchParams.get('worker');
       if (nextTab && TAB_ORDER.includes(nextTab)) {
+        setShowReports(false);
         setTab(nextTab);
       }
       if (reviewCompletion || (sopId && workerId)) {
+        setShowReports(false);
         setTab('today');
         setPendingReviewTarget({
           completionId: reviewCompletion || null,
@@ -110,7 +114,11 @@ export default function ManagerView() {
 
   const switchTab = useCallback(
     (nextTab) => {
-      if (nextTab === tab) return;
+      if (nextTab === tab) {
+        if (nextTab === 'today' && showReports) setShowReports(false);
+        return;
+      }
+      setShowReports(false);
       const prevIdx = TAB_ORDER.indexOf(tab);
       const nextIdx = TAB_ORDER.indexOf(nextTab);
       if (prevIdx !== -1 && nextIdx !== -1) {
@@ -120,7 +128,7 @@ export default function ManagerView() {
       }
       setTab(nextTab);
     },
-    [tab]
+    [tab, showReports]
   );
 
   const handleTouchStart = (e) => {
@@ -636,8 +644,21 @@ export default function ManagerView() {
             onTouchStart={handleTouchStart}
             onTouchEnd={handleTouchEnd}
           >
-            <div key={tab} className={`w-tab-panel ${slideDir}`}>
-              {tab === 'today' && (
+            <div key={showReports && tab === 'today' ? 'reports' : tab} className={`w-tab-panel ${slideDir}`}>
+              {tab === 'today' && showReports && (
+                <ReportsPage
+                  onBack={() => setShowReports(false)}
+                  restaurant={restaurant}
+                  outlet={activeOutlet}
+                  workers={visibleWorkers}
+                  sops={visibleSops}
+                  completions={completions}
+                  attendanceLogs={attendanceLogs}
+                  queries={queries}
+                  notices={notices}
+                />
+              )}
+              {tab === 'today' && !showReports && (
                 <TodayProgress
                   sops={visibleSops}
                   workers={visibleWorkers}
@@ -652,6 +673,7 @@ export default function ManagerView() {
                     loadNotices();
                   }}
                   onOpenInbox={() => switchTab('inbox')}
+                  onOpenReports={() => setShowReports(true)}
                   initialReviewTarget={pendingReviewTarget}
                   onConsumeReviewTarget={() => {
                     setPendingReviewTarget(null);
