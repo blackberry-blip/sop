@@ -969,15 +969,17 @@ body {
 /* Rounded Floating Frosted Glass Bottom Navigation */
 .w-bottom-nav {
   position: fixed;
-  bottom: calc(16px + env(safe-area-inset-bottom));
+  bottom: calc(14px + env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
   z-index: 50;
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 36px;
-  padding: 9px 26px;
+  justify-content: space-around;
+  width: min(calc(100vw - 24px), 560px);
+  max-width: calc(100vw - 24px);
+  gap: 4px;
+  padding: 8px 10px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.56);
   backdrop-filter: blur(20px) saturate(175%);
@@ -994,16 +996,17 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  flex: 1 1 0;
   gap: 3px;
-  min-width: 64px;
+  min-width: 0;
   min-height: 46px;
-  padding: 4px 10px;
+  padding: 4px 6px;
   border: none;
   border-radius: 999px;
   background: transparent;
   color: rgba(25, 31, 24, 0.58);
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 800;
   cursor: pointer;
   white-space: nowrap;
@@ -2392,12 +2395,14 @@ body {
 }
 
 .w-bottom-nav.is-manager {
-  gap: 14px;
-  padding: 8px 18px;
+  width: min(calc(100vw - 24px), 640px);
+  gap: 4px;
+  padding: 8px 10px;
 }
 .w-bottom-nav.is-manager .w-nav-item {
-  min-width: 58px;
-  padding: 4px 8px;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 4px 4px;
 }
 
 .w-main.m-main,
@@ -9877,14 +9882,15 @@ select.obm-input {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
+  flex-wrap: nowrap;
+  gap: 10px;
 }
 .rpt-header-left {
   display: flex;
   align-items: center;
   gap: 10px;
   min-width: 0;
+  flex: 1;
 }
 .rpt-back-btn {
   width: 40px;
@@ -9910,15 +9916,100 @@ select.obm-input {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.rpt-export-actions {
+.rpt-header-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   flex-shrink: 0;
 }
+.rpt-menu-wrap {
+  position: relative;
+}
+.rpt-icon-btn {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  border: 1px solid rgba(20, 20, 20, 0.1);
+  background: rgba(255, 255, 255, 0.94);
+  color: var(--w-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.rpt-icon-btn:hover,
+.rpt-icon-btn.active {
+  border-color: rgba(20, 20, 20, 0.35);
+  background: #ffffff;
+}
+.rpt-icon-dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #16a34a;
+  box-shadow: 0 0 0 1.5px #ffffff;
+}
+.rpt-menu-pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 60;
+  background: #ffffff;
+  border: 1px solid rgba(20, 20, 20, 0.1);
+  border-radius: 16px;
+  box-shadow: 0 14px 36px rgba(20, 20, 20, 0.14);
+  padding: 10px;
+}
+.rpt-export-pop {
+  min-width: 170px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rpt-menu-item {
+  width: 100%;
+  border: none;
+  background: transparent;
+  border-radius: 10px;
+  padding: 9px 11px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #141414;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.12s ease;
+}
+.rpt-menu-item:hover {
+  background: rgba(20, 20, 20, 0.05);
+}
+.rpt-calendar-pop {
+  min-width: 230px;
+}
+.rpt-pop-label {
+  font-size: 11.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--w-muted);
+  margin: 0 0 8px 4px;
+}
+.rpt-filter-pop {
+  min-width: 220px;
+  max-width: min(300px, calc(100vw - 32px));
+}
 .rpt-export-btn {
-  min-height: 36px;
-  padding: 0 12px;
+  min-height: 38px;
+  padding: 0 13px;
 }
 .rpt-notice {
   display: inline-flex;
@@ -10096,6 +10187,107 @@ select.obm-input {
 .rpt-wide-arrow {
   color: rgba(20, 20, 20, 0.28);
   justify-self: end;
+}
+
+/* Inline SVG Pie/Donut charts inside Reports cards */
+.rpt-metric-body-pie {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 4px;
+}
+.rpt-pie-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.rpt-pie-svg-box {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.rpt-pie-svg {
+  display: block;
+}
+.rpt-pie-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 800;
+  color: #141414;
+  pointer-events: none;
+}
+.rpt-pie-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--w-muted);
+}
+.rpt-pie-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.rpt-pie-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+.rpt-pie-legend-val {
+  color: #141414;
+  font-weight: 800;
+}
+.rpt-detail-hero-pie {
+  display: flex;
+  justify-content: center;
+}
+.rpt-ratings-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 20px;
+  align-items: center;
+  gap: 16px;
+}
+.rpt-ratings-left {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.rpt-ratings-right {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.rpt-staff-pie-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+.rpt-staff-pie-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(20, 20, 20, 0.07);
+  background: #fafafa;
+}
+.rpt-staff-pie-info {
+  min-width: 0;
+  flex: 1;
 }
 
 /* Clean 4-month bar chart */
@@ -10418,6 +10610,23 @@ select.obm-input {
 @media (max-width: 480px) {
   .rpt-pair-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .rpt-ratings-card {
+    grid-template-columns: minmax(0, 1fr) 20px;
+    gap: 14px;
+  }
+  .rpt-ratings-right {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+    padding-top: 8px;
+    border-top: 1px solid rgba(20, 20, 20, 0.06);
+  }
+  .rpt-export-btn {
+    padding: 0 10px;
+    font-size: 13px;
+  }
+  .rpt-title {
+    font-size: 19px;
   }
   .rpt-dept-select {
     flex: 1;

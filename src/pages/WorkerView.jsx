@@ -37,6 +37,7 @@ import {
   reportLunchOverdueIfNeeded,
   isLunchOverdueQuery,
   formatCountdownClock,
+  formatLunchWindowLabel,
   LUNCH_CHANGED_EVENT,
 } from '../lib/lunchBreak.js';
 import {
@@ -1498,6 +1499,23 @@ export default function WorkerView() {
                       >
                         Present{metrics.leaveDays > 0 ? ` · ${metrics.leaveDays} leave` : ''}
                       </div>
+                      {lunchSchedule && (
+                        <div
+                          className="w-num"
+                          style={{
+                            fontSize: 12,
+                            fontWeight: 700,
+                            color: 'var(--w-muted)',
+                            marginTop: 6,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4,
+                          }}
+                        >
+                          <Clock size={12} />
+                          <span>Lunch {formatLunchWindowLabel(lunchSchedule)}</span>
+                        </div>
+                      )}
                     </div>
                   </div>
 

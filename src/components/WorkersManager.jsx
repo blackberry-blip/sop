@@ -966,23 +966,17 @@ export default function WorkersManager({
                             Late {shiftEval.lateCheckInLabel}
                           </span>
                         )}
+                        {earlyLabel && (
+                          <span className="m-status-tag w-num is-lunch-late">
+                            Early {earlyLabel}
+                          </span>
+                        )}
                         {isOvertime && shiftEval?.overtimeLabel && (
                           <span className="m-status-tag w-num is-ot">
                             <Timer size={11} strokeWidth={2.6} />
                             <span>OT +{shiftEval.overtimeLabel}</span>
                           </span>
                         )}
-                      </div>
-                      <div className="m-meta-line w-num">
-                        {groupByMode === 'status' ? `${dept} · ` : ''}
-                        {w.worker_role || 'Staff'} · {w.phone}
-                        {shiftLabel ? ` · Shift ${shiftLabel}` : ''}
-                        {earlyLabel ? (
-                          <span style={{ color: '#dc2626', fontWeight: 800 }}>
-                            {` · Early ${earlyLabel}`}
-                          </span>
-                        ) : null}
-                        {lunchSchedule ? ` · Lunch ${formatLunchWindowLabel(lunchSchedule)}` : ''}
                       </div>
                     </div>
                     <button

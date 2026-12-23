@@ -7,9 +7,6 @@ import {
   Edit3,
   Clock,
   Phone,
-  CalendarCheck2,
-  CalendarX2,
-  Award,
 } from 'lucide-react';
 import { todayKey } from '../lib/api.js';
 import { computeWorkerMetrics } from '../lib/workerStats.js';
@@ -234,24 +231,6 @@ export default function StaffDetailsModal({
   const selectedCell = calendar.cells.find((c) => !c.empty && c.key === selectedKey);
   const selectedStatus = selectedCell?.status || (presentSet.has(selectedKey) ? 'present' : leaveSet.has(selectedKey) ? 'leave' : 'none');
 
-  const ratingColor =
-    metrics.ratingTone === 'good'
-      ? '#065f46'
-      : metrics.ratingTone === 'warn'
-      ? '#52524e'
-      : metrics.ratingTone === 'bad'
-      ? '#dc2626'
-      : 'var(--w-muted)';
-
-  const ratingBg =
-    metrics.ratingTone === 'good'
-      ? '#ffffff'
-      : metrics.ratingTone === 'warn'
-      ? '#ffffff'
-      : metrics.ratingTone === 'bad'
-      ? '#ffffff'
-      : 'rgba(255, 255, 255, 0.72)';
-
   const dept = getWorkerDepartment(worker);
 
   const vw = typeof window !== 'undefined' ? window.innerWidth : 400;
@@ -361,44 +340,6 @@ export default function StaffDetailsModal({
             </span>
           </div>
         )}
-
-        {/* At-a-glance Present / Absent / Work Rating tiles */}
-        <div className="m-staff-stats-grid">
-          <div className="m-staff-stat is-present">
-            <div className="m-staff-stat-head">
-              <CalendarCheck2 size={14} />
-              <span>Present</span>
-            </div>
-            <div className="m-staff-stat-val w-num">{calendar.monthPresent}</div>
-            <div className="m-staff-stat-sub">
-              {calendar.monthPresent === 1 ? 'day' : 'days'}
-            </div>
-          </div>
-
-          <div className="m-staff-stat is-absent">
-            <div className="m-staff-stat-head">
-              <CalendarX2 size={14} />
-              <span>Absent</span>
-            </div>
-            <div className="m-staff-stat-val w-num">{calendar.monthAbsent}</div>
-            <div className="m-staff-stat-sub">
-              {calendar.monthAbsent === 1 ? 'day' : 'days'}
-            </div>
-          </div>
-
-          <div className="m-staff-stat" style={{ background: ratingBg, color: ratingColor }}>
-            <div className="m-staff-stat-head">
-              <Award size={14} />
-              <span>Rating</span>
-            </div>
-            <div className="m-staff-stat-val" style={{ fontSize: metrics.ratingLabel.length > 6 ? 17 : 22 }}>
-              {metrics.ratingLabel}
-            </div>
-            <div className="m-staff-stat-sub w-num">
-              {metrics.totalTasks > 0 ? `${metrics.completionPct}% done` : '0 assigned'}
-            </div>
-          </div>
-        </div>
 
         {/* Stacked Present / Leave / Absent bar */}
         <div className="m-att-bar-wrap">

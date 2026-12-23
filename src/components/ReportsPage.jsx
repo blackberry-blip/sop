@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import {
   ArrowLeft,
   ChevronLeft,
@@ -11,9 +11,14 @@ import {
   Check,
   AlertTriangle,
   CalendarDays,
+  Download,
+  SlidersHorizontal,
+  Award,
+  X,
 } from 'lucide-react';
 import { getWorkerDepartment, getSopDepartment } from '../lib/departments.js';
 import { formatDurationMinutes } from '../lib/attendance.js';
+import { computeWorkerMetrics } from '../lib/workerStats.js';
 import { buildMonthlyReportData, exportReportExcel, exportReportPdf } from '../lib/reports.js';
 
 function getOffsetPeriod(year, month, offset) {
@@ -66,6 +71,79 @@ function DeltaLine({ dir, text, tone = 'auto' }) {
   );
 }
 
+/**
+ * Clean inline SVG donut/pie chart for Attendance and On-time check-ins.
+ */
+function MiniPieChart({ segments = [], size = 64, strokeWidth = 10, centerText = '', showLegend = true }) {
+  const total = segments.reduce((sum, seg) => sum + Math.max(0, Number(seg.value) || 0), 0);
+  const radius = (size - strokeWidth) / 2;
+  const circumference = 2 * Math.PI * radius;
+  let offset = 0;
+
+  return (
+    <div className={`rpt-pie-wrap ${showLegend ? 'with-legend' : ''}`}>
+      <div className="rpt-pie-svg-box" style={{ width: size, height: size }}>
+        <svg
+          width={size}
+          height={size}
+          viewBox={`0 0 ${size} ${size}`}
+          className="rpt-pie-svg"
+          role="img"
+          aria-label={segments.map((s) => `${s.label}: ${s.value}`).join(', ')}
+        >
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={radius}
+            fill="none"
+            stroke="rgba(20, 20, 20, 0.08)"
+            strokeWidth={strokeWidth}
+          />
+          {total > 0 &&
+            segments.map((seg) => {
+              const val = Math.max(0, Number(seg.value) || 0);
+              if (val <= 0) return null;
+              const frac = val / total;
+              const dash = frac * circumference;
+              const el = (
+                <circle
+                  key={seg.label}
+                  cx={size / 2}
+                  cy={size / 2}
+                  r={radius}
+                  fill="none"
+                  stroke={seg.color}
+                  strokeWidth={strokeWidth}
+                  strokeDasharray={`${dash} ${circumference}`}
+                  strokeDashoffset={-offset}
+                  strokeLinecap="butt"
+                  transform={`rotate(-90 ${size / 2} ${size / 2})`}
+                />
+              );
+              offset += dash;
+              return el;
+            })}
+        </svg>
+        {centerText ? (
+          <span className="rpt-pie-center w-num">{centerText}</span>
+        ) : null}
+      </div>
+
+      {showLegend && (
+        <div className="rpt-pie-legend w-num">
+          {segments.map((seg) => (
+            <div key={seg.label} className="rpt-pie-legend-item">
+              <span className="rpt-pie-dot" style={{ backgroundColor: seg.color }} />
+              <span className="rpt-pie-legend-label">{seg.label}</span>
+              <span className="rpt-pie-legend-val">{seg.value}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function FourMonthBarChart({ series, activeLabel, unitLabel = '', valueFormatter, barTone = 'ink', height = 104 }) {
   const maxVal = Math.max(1, ...series.map((s) => s.value));
   return (
@@ -110,9 +188,17 @@ export default function ReportsPage({
   const now = new Date();
   const [period, setPeriod] = useState({ year: now.getFullYear(), month: now.getMonth() });
   const [departmentFilter, setDepartmentFilter] = useState('All');
-  const [detailView, setDetailView] = useState(null); // null | 'attendance' | 'ontime' | 'overtime' | 'sops'
+  const [detailView, setDetailView] = useState(null); // null | 'attendance' | 'ontime' | 'overtime' | 'sops' | 'ratings'
   const [showSubLog, setShowSubLog] = useState(false);
   const [exportNotice, setExportNotice] = useState(null);
+
+  const [showExportMenu, setShowExportMenu] = useState(false);
+  const [showCalendarMenu, setShowCalendarMenu] = useState(false);
+  const [showFilterMenu, setShowFilterMenu] = useState(false);
+
+  const exportWrapRef = useRef(null);
+  const calendarWrapRef = useRef(null);
+  const filterWrapRef = useRef(null);
 
   useEffect(() => {
     if (!exportNotice) return;
@@ -120,10 +206,40 @@ export default function ReportsPage({
     return () => window.clearTimeout(t);
   }, [exportNotice]);
 
-  // Reset secondary toggle when switching detail view
   useEffect(() => {
     setShowSubLog(false);
   }, [detailView]);
+
+  // Close popovers on outside click / Escape
+  useEffect(() => {
+    if (!showExportMenu && !showCalendarMenu && !showFilterMenu) return undefined;
+    const handlePointerDown = (e) => {
+      if (showExportMenu && exportWrapRef.current && !exportWrapRef.current.contains(e.target)) {
+        setShowExportMenu(false);
+      }
+      if (showCalendarMenu && calendarWrapRef.current && !calendarWrapRef.current.contains(e.target)) {
+        setShowCalendarMenu(false);
+      }
+      if (showFilterMenu && filterWrapRef.current && !filterWrapRef.current.contains(e.target)) {
+        setShowFilterMenu(false);
+      }
+    };
+    const handleKey = (e) => {
+      if (e.key === 'Escape') {
+        setShowExportMenu(false);
+        setShowCalendarMenu(false);
+        setShowFilterMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('touchstart', handlePointerDown);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('touchstart', handlePointerDown);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [showExportMenu, showCalendarMenu, showFilterMenu]);
 
   const departments = useMemo(() => {
     const set = new Set();
@@ -177,6 +293,7 @@ export default function ReportsPage({
   const outletName = outlet?.name || 'All Outlets';
 
   const handleExportExcel = () => {
+    setShowExportMenu(false);
     try {
       exportReportExcel(report, { orgName, outletName });
       setExportNotice({ type: 'ok', text: `Excel saved · ${report.monthLabel}` });
@@ -186,6 +303,7 @@ export default function ReportsPage({
   };
 
   const handleExportPdf = () => {
+    setShowExportMenu(false);
     try {
       exportReportPdf(report, { orgName, outletName });
       setExportNotice({ type: 'ok', text: `PDF saved · ${report.monthLabel}` });
@@ -193,6 +311,47 @@ export default function ReportsPage({
       setExportNotice({ type: 'err', text: err?.message || 'Could not generate PDF file.' });
     }
   };
+
+  // Staff ratings (moved from Staff Profile details modal -> Reports)
+  const staffRatings = useMemo(() => {
+    const filteredWorkers =
+      departmentFilter === 'All'
+        ? workers
+        : workers.filter((w) => getWorkerDepartment(w) === departmentFilter);
+
+    return filteredWorkers
+      .map((w) => {
+        const wSops = sops.filter((s) => (s.assigned_to || []).includes(w.id));
+        const wComps = completions.filter((c) => c.worker_id === w.id);
+        const metrics = computeWorkerMetrics(wSops, wComps, w);
+        return {
+          id: w.id,
+          name: w.full_name || 'Staff',
+          department: getWorkerDepartment(w),
+          completionPct: metrics.completionPct,
+          totalTasks: metrics.totalTasks,
+          completedTodayCount: metrics.completedTodayCount,
+          ratingLabel: metrics.ratingLabel,
+          ratingTone: metrics.ratingTone,
+        };
+      })
+      .sort((a, b) => {
+        if (a.totalTasks === 0 && b.totalTasks > 0) return 1;
+        if (b.totalTasks === 0 && a.totalTasks > 0) return -1;
+        return b.completionPct - a.completionPct || a.name.localeCompare(b.name);
+      });
+  }, [workers, sops, completions, departmentFilter]);
+
+  const ratingsSummary = useMemo(() => {
+    const active = staffRatings.filter((r) => r.totalTasks > 0);
+    const avgPct = active.length
+      ? Math.round(active.reduce((sum, r) => sum + r.completionPct, 0) / active.length)
+      : 0;
+    const good = active.filter((r) => r.ratingTone === 'good').length;
+    const warn = active.filter((r) => r.ratingTone === 'warn').length;
+    const bad = active.filter((r) => r.ratingTone === 'bad').length;
+    return { activeCount: active.length, avgPct, good, warn, bad };
+  }, [staffRatings]);
 
   // MoM trend calculations
   const prevTrackedDays = prevKpis.totalPresent + prevKpis.totalAbsent;
@@ -213,7 +372,18 @@ export default function ReportsPage({
     prevKpis.totalSopCompleted > 0
   );
 
-  // 4-month overtime bar chart series
+  // Pie chart segments
+  const onTimeCount = Math.max(0, kpis.totalPresent - kpis.totalLateCheckIns);
+  const attendancePieSegments = [
+    { label: 'Present', value: kpis.totalPresent, color: '#16a34a' },
+    { label: 'Absent', value: kpis.totalAbsent, color: '#ef4444' },
+  ];
+  const onTimePieSegments = [
+    { label: 'On time', value: onTimeCount, color: '#141414' },
+    { label: 'Late', value: kpis.totalLateCheckIns, color: '#f59e0b' },
+  ];
+
+  // 4-month bar chart series
   const overtimeChartData = useMemo(
     () =>
       monthlySeries.map((m) => ({
@@ -222,30 +392,6 @@ export default function ReportsPage({
         fullLabel: m.fullLabel,
         isCurrent: m.isCurrent,
         value: m.data.kpis.totalOvertimeMinutes,
-      })),
-    [monthlySeries]
-  );
-
-  const attendanceChartData = useMemo(
-    () =>
-      monthlySeries.map((m) => ({
-        key: m.key,
-        shortLabel: m.shortLabel,
-        fullLabel: m.fullLabel,
-        isCurrent: m.isCurrent,
-        value: m.data.kpis.attendancePct,
-      })),
-    [monthlySeries]
-  );
-
-  const onTimeChartData = useMemo(
-    () =>
-      monthlySeries.map((m) => ({
-        key: m.key,
-        shortLabel: m.shortLabel,
-        fullLabel: m.fullLabel,
-        isCurrent: m.isCurrent,
-        value: m.data.kpis.onTimeCheckInPct,
       })),
     [monthlySeries]
   );
@@ -283,6 +429,7 @@ export default function ReportsPage({
     ontime: 'On-time check-ins',
     overtime: 'Overtime',
     sops: 'SOP on-time',
+    ratings: 'Staff ratings',
   };
 
   const handleBack = () => {
@@ -293,6 +440,13 @@ export default function ReportsPage({
     onBack();
   };
 
+  const ratingBadgeClass = (tone) => {
+    if (tone === 'good') return 'is-green';
+    if (tone === 'warn') return 'is-amber';
+    if (tone === 'bad') return 'is-red';
+    return 'is-neutral';
+  };
+
   return (
     <div
       className="rpt-shell"
@@ -300,7 +454,7 @@ export default function ReportsPage({
       onTouchMove={(e) => e.stopPropagation()}
       onTouchEnd={(e) => e.stopPropagation()}
     >
-      {/* Minimal Header */}
+      {/* Top Line: Back + Title | Calendar icon + Filter icon + Export dropdown on right edge */}
       <div className="rpt-header">
         <div className="rpt-header-left">
           <button
@@ -314,32 +468,180 @@ export default function ReportsPage({
           <div style={{ minWidth: 0 }}>
             <h1 className="rpt-title">{detailView ? detailTitleMap[detailView] : 'Reports'}</h1>
             <div className="rpt-sub w-num">
-              {detailView ? `${report.monthLabel} · ${outletName}` : `${outletName} · ${report.monthLabel}`}
+              {report.monthLabel}
+              {departmentFilter !== 'All' ? ` · ${departmentFilter}` : ''}
             </div>
           </div>
         </div>
 
-        <div className="rpt-export-actions">
-          <button
-            type="button"
-            className="w-btn w-btn-subtle w-btn-sm rpt-export-btn"
-            onClick={handleExportExcel}
-            aria-label="Export Excel"
-          >
-            <FileSpreadsheet size={15} color="#065f46" />
-            <span>Excel</span>
-          </button>
-          <button
-            type="button"
-            className="w-btn w-btn-primary w-btn-sm rpt-export-btn"
-            onClick={handleExportPdf}
-            aria-label="Export PDF"
-          >
-            <FileText size={15} />
-            <span>PDF</span>
-          </button>
+        <div className="rpt-header-actions">
+          {/* Calendar icon popover */}
+          <div className="rpt-menu-wrap" ref={calendarWrapRef}>
+            <button
+              type="button"
+              className={`rpt-icon-btn ${showCalendarMenu ? 'active' : ''}`}
+              onClick={() => {
+                setShowCalendarMenu((v) => !v);
+                setShowFilterMenu(false);
+                setShowExportMenu(false);
+              }}
+              aria-expanded={showCalendarMenu}
+              aria-haspopup="true"
+              aria-label="Change month"
+              title="Change month"
+            >
+              <CalendarDays size={18} />
+            </button>
+
+            {showCalendarMenu && (
+              <div className="rpt-menu-pop rpt-calendar-pop" role="dialog" aria-label="Select month">
+                <div className="rpt-pop-label">Select month</div>
+                <div className="rpt-month-picker">
+                  <button
+                    type="button"
+                    className="rpt-month-btn"
+                    onClick={() => shiftMonth(-1)}
+                    aria-label="Previous month"
+                  >
+                    <ChevronLeft size={17} />
+                  </button>
+                  <div className="rpt-month-label w-num">{report.monthLabel}</div>
+                  <button
+                    type="button"
+                    className="rpt-month-btn"
+                    onClick={() => shiftMonth(1)}
+                    disabled={isAtCurrentMonth}
+                    aria-label="Next month"
+                  >
+                    <ChevronRight size={17} />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Filter icon popover (Departments) */}
+          <div className="rpt-menu-wrap" ref={filterWrapRef}>
+            <button
+              type="button"
+              className={`rpt-icon-btn ${departmentFilter !== 'All' || showFilterMenu ? 'active' : ''}`}
+              onClick={() => {
+                setShowFilterMenu((v) => !v);
+                setShowCalendarMenu(false);
+                setShowExportMenu(false);
+              }}
+              aria-expanded={showFilterMenu}
+              aria-haspopup="true"
+              aria-label="Filter by department"
+              title="Filter by department"
+            >
+              <SlidersHorizontal size={17} />
+              {departmentFilter !== 'All' && <span className="rpt-icon-dot" />}
+            </button>
+
+            {showFilterMenu && (
+              <div className="rpt-menu-pop rpt-filter-pop" role="dialog" aria-label="Department filter">
+                <div className="m-filter-pop-head">
+                  <span>Department</span>
+                  {departmentFilter !== 'All' && (
+                    <button
+                      type="button"
+                      className="m-filter-reset-btn"
+                      onClick={() => {
+                        setDepartmentFilter('All');
+                        setShowFilterMenu(false);
+                      }}
+                    >
+                      Reset
+                    </button>
+                  )}
+                </div>
+                <div className="m-filter-chip-grid">
+                  <button
+                    type="button"
+                    className={`m-chip-btn ${departmentFilter === 'All' ? 'active' : ''}`}
+                    onClick={() => {
+                      setDepartmentFilter('All');
+                      setShowFilterMenu(false);
+                    }}
+                  >
+                    All
+                  </button>
+                  {departments.map((dept) => (
+                    <button
+                      key={dept}
+                      type="button"
+                      className={`m-chip-btn ${departmentFilter === dept ? 'active' : ''}`}
+                      onClick={() => {
+                        setDepartmentFilter(dept);
+                        setShowFilterMenu(false);
+                      }}
+                    >
+                      {dept}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Export dropdown button on right edge */}
+          <div className="rpt-menu-wrap" ref={exportWrapRef}>
+            <button
+              type="button"
+              className="w-btn w-btn-primary w-btn-sm rpt-export-btn"
+              onClick={() => {
+                setShowExportMenu((v) => !v);
+                setShowCalendarMenu(false);
+                setShowFilterMenu(false);
+              }}
+              aria-expanded={showExportMenu}
+              aria-haspopup="menu"
+              aria-label="Export report"
+            >
+              <Download size={15} />
+              <span>Export</span>
+            </button>
+
+            {showExportMenu && (
+              <div className="rpt-menu-pop rpt-export-pop" role="menu">
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="rpt-menu-item"
+                  onClick={handleExportExcel}
+                >
+                  <FileSpreadsheet size={16} color="#065f46" />
+                  <span>Excel (.xlsx)</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="rpt-menu-item"
+                  onClick={handleExportPdf}
+                >
+                  <FileText size={16} color="#141414" />
+                  <span>PDF (.pdf)</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
+
+      {/* Active department tag if filtered */}
+      {departmentFilter !== 'All' && (
+        <div className="m-active-filters" style={{ marginTop: -6 }}>
+          <button
+            type="button"
+            className="m-active-filter-tag"
+            onClick={() => setDepartmentFilter('All')}
+          >
+            <span>Dept: {departmentFilter}</span>
+            <X size={13} />
+          </button>
+        </div>
+      )}
 
       {exportNotice && (
         <div
@@ -351,53 +653,12 @@ export default function ReportsPage({
         </div>
       )}
 
-      {/* Compact Month + Department Controls */}
-      <div className="rpt-controls">
-        <div className="rpt-month-picker">
-          <button
-            type="button"
-            className="rpt-month-btn"
-            onClick={() => shiftMonth(-1)}
-            aria-label="Previous month"
-          >
-            <ChevronLeft size={17} />
-          </button>
-          <div className="rpt-month-label w-num">
-            <CalendarDays size={14} />
-            <span>{report.monthLabel}</span>
-          </div>
-          <button
-            type="button"
-            className="rpt-month-btn"
-            onClick={() => shiftMonth(1)}
-            disabled={isAtCurrentMonth}
-            aria-label="Next month"
-          >
-            <ChevronRight size={17} />
-          </button>
-        </div>
-
-        <select
-          className="m-select rpt-dept-select"
-          value={departmentFilter}
-          onChange={(e) => setDepartmentFilter(e.target.value)}
-          aria-label="Filter report by department"
-        >
-          <option value="All">All departments</option>
-          {departments.map((dept) => (
-            <option key={dept} value={dept}>
-              {dept}
-            </option>
-          ))}
-        </select>
-      </div>
-
       {/* ================================================================
           MINIMALIST OVERVIEW — Only what matters most
           ================================================================ */}
       {!detailView && (
         <div className="rpt-overview-stack">
-          {/* Row 1: Attendance & On-time check-ins */}
+          {/* Row 1: Attendance & On-time check-ins with Pie Charts */}
           <div className="rpt-pair-grid">
             <button
               type="button"
@@ -408,10 +669,12 @@ export default function ReportsPage({
                 <span className="rpt-metric-label">Attendance</span>
                 <ChevronRight size={16} className="rpt-metric-arrow" />
               </div>
-              <div className="rpt-metric-value w-num">{kpis.attendancePct}%</div>
-              <DeltaLine dir={attendanceDelta.dir} text={attendanceDelta.text} />
-              <div className="rpt-metric-foot w-num">
-                {kpis.totalPresent} present · {kpis.totalAbsent} absent
+              <div className="rpt-metric-body-pie">
+                <div>
+                  <div className="rpt-metric-value w-num">{kpis.attendancePct}%</div>
+                  <DeltaLine dir={attendanceDelta.dir} text={attendanceDelta.text} />
+                </div>
+                <MiniPieChart segments={attendancePieSegments} size={68} strokeWidth={11} />
               </div>
             </button>
 
@@ -424,15 +687,17 @@ export default function ReportsPage({
                 <span className="rpt-metric-label">On-time check-ins</span>
                 <ChevronRight size={16} className="rpt-metric-arrow" />
               </div>
-              <div className="rpt-metric-value w-num">{kpis.onTimeCheckInPct}%</div>
-              <DeltaLine dir={onTimeCheckInDelta.dir} text={onTimeCheckInDelta.text} />
-              <div className="rpt-metric-foot w-num">
-                {kpis.totalLateCheckIns} late ({kpis.totalLateCheckInLabel})
+              <div className="rpt-metric-body-pie">
+                <div>
+                  <div className="rpt-metric-value w-num">{kpis.onTimeCheckInPct}%</div>
+                  <DeltaLine dir={onTimeCheckInDelta.dir} text={onTimeCheckInDelta.text} />
+                </div>
+                <MiniPieChart segments={onTimePieSegments} size={68} strokeWidth={11} />
               </div>
             </button>
           </div>
 
-          {/* Row 2: Overtime total + 4-month comparison graph side-by-side */}
+          {/* Row 2: Overtime total + 4-month comparison graph */}
           <button
             type="button"
             className="rpt-metric-card rpt-metric-wide"
@@ -460,7 +725,7 @@ export default function ReportsPage({
             <ChevronRight size={17} className="rpt-wide-arrow" />
           </button>
 
-          {/* Row 3: SOP On-time + minimal footer stats */}
+          {/* Row 3: SOP On-time + 4-month comparison */}
           <button
             type="button"
             className="rpt-metric-card rpt-metric-wide rpt-metric-subtle"
@@ -487,11 +752,43 @@ export default function ReportsPage({
             </div>
             <ChevronRight size={17} className="rpt-wide-arrow" />
           </button>
+
+          {/* Row 4: Staff ratings (Manager/Owner only in Reports) */}
+          <button
+            type="button"
+            className="rpt-metric-card rpt-ratings-card"
+            onClick={() => setDetailView('ratings')}
+          >
+            <div className="rpt-ratings-left">
+              <div className="rpt-metric-head">
+                <span className="rpt-metric-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <Award size={15} />
+                  <span>Staff ratings</span>
+                </span>
+              </div>
+              <div className="rpt-metric-value w-num">{ratingsSummary.avgPct}%</div>
+              <div className="rpt-metric-foot w-num" style={{ marginTop: 4 }}>
+                {ratingsSummary.good} good · {ratingsSummary.warn} okay · {ratingsSummary.bad} needs work
+              </div>
+            </div>
+            <div className="rpt-ratings-right">
+              <MiniPieChart
+                segments={[
+                  { label: 'Good', value: ratingsSummary.good, color: '#16a34a' },
+                  { label: 'Okay', value: ratingsSummary.warn, color: '#f59e0b' },
+                  { label: 'Needs work', value: ratingsSummary.bad, color: '#ef4444' },
+                ]}
+                size={68}
+                strokeWidth={11}
+              />
+            </div>
+            <ChevronRight size={17} className="rpt-wide-arrow" />
+          </button>
         </div>
       )}
 
       {/* ================================================================
-          DETAIL: ATTENDANCE
+          DETAIL: ATTENDANCE (with pie chart & per-staff pies)
           ================================================================ */}
       {detailView === 'attendance' && (
         <div className="rpt-detail-stack">
@@ -505,13 +802,12 @@ export default function ReportsPage({
                 <span><strong>{kpis.totalWorkedLabel}</strong> worked</span>
               </div>
             </div>
-            <div className="rpt-detail-hero-chart">
-              <FourMonthBarChart
-                series={attendanceChartData}
-                unitLabel="attendance"
-                valueFormatter={(v) => `${v}%`}
-                barTone="green"
-                height={84}
+            <div className="rpt-detail-hero-pie">
+              <MiniPieChart
+                segments={attendancePieSegments}
+                size={96}
+                strokeWidth={14}
+                centerText={`${kpis.attendancePct}%`}
               />
             </div>
           </div>
@@ -529,46 +825,32 @@ export default function ReportsPage({
             </div>
 
             {!showSubLog ? (
-              <div className="rpt-table-wrap">
-                <table className="rpt-table rpt-table-minimal w-num">
-                  <thead>
-                    <tr>
-                      <th>Staff</th>
-                      <th>Dept</th>
-                      <th>Present</th>
-                      <th>Absent</th>
-                      <th>Worked</th>
-                      <th>Lunch late</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {report.staffRows.length === 0 ? (
-                      <tr>
-                        <td colSpan={6} className="rpt-td-empty">
-                          No staff records for {report.monthLabel}.
-                        </td>
-                      </tr>
-                    ) : (
-                      report.staffRows.map((s) => (
-                        <tr key={s.id}>
-                          <td className="rpt-td-strong">{s.name}</td>
-                          <td className="rpt-td-muted">{s.department}</td>
-                          <td>
-                            {s.presentDays} <span className="rpt-inline-sub">({s.attendancePct}%)</span>
-                          </td>
-                          <td className={s.absentDays > 0 ? 'rpt-text-red' : 'rpt-td-muted'}>
-                            {s.absentDays}
-                          </td>
-                          <td>{s.totalWorkedLabel}</td>
-                          <td className={s.lunchLateDays > 0 ? 'rpt-text-red' : 'rpt-td-muted'}>
-                            {s.lunchLateDays || '—'}
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
+              report.staffRows.length === 0 ? (
+                <div className="rpt-empty-clean">No staff records for {report.monthLabel}.</div>
+              ) : (
+                <div className="rpt-staff-pie-grid">
+                  {report.staffRows.map((s) => (
+                    <div key={s.id} className="rpt-staff-pie-card">
+                      <MiniPieChart
+                        segments={[
+                          { label: 'Present', value: s.presentDays, color: '#16a34a' },
+                          { label: 'Absent', value: s.absentDays, color: '#ef4444' },
+                        ]}
+                        size={52}
+                        strokeWidth={8}
+                        centerText={`${s.attendancePct}%`}
+                        showLegend={false}
+                      />
+                      <div className="rpt-staff-pie-info">
+                        <div className="rpt-clean-name">{s.name}</div>
+                        <div className="rpt-clean-meta w-num">
+                          {s.presentDays} present · {s.absentDays} absent · {s.totalWorkedLabel}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )
             ) : (
               <div className="rpt-table-wrap">
                 <table className="rpt-table rpt-table-minimal w-num">
@@ -610,7 +892,7 @@ export default function ReportsPage({
       )}
 
       {/* ================================================================
-          DETAIL: ON-TIME CHECK-INS
+          DETAIL: ON-TIME CHECK-INS (with pie chart & per-staff pies)
           ================================================================ */}
       {detailView === 'ontime' && (
         <div className="rpt-detail-stack">
@@ -619,25 +901,24 @@ export default function ReportsPage({
               <div className="rpt-metric-value w-num">{kpis.onTimeCheckInPct}%</div>
               <DeltaLine dir={onTimeCheckInDelta.dir} text={onTimeCheckInDelta.text} />
               <div className="rpt-detail-stats w-num">
-                <span><strong>{kpis.totalLateCheckIns}</strong> late check-ins</span>
-                <span><strong>{kpis.totalLateCheckInLabel}</strong> total late</span>
+                <span><strong>{onTimeCount}</strong> on time</span>
+                <span><strong>{kpis.totalLateCheckIns}</strong> late ({kpis.totalLateCheckInLabel})</span>
                 <span><strong>{kpis.totalEarlyOuts}</strong> early outs</span>
               </div>
             </div>
-            <div className="rpt-detail-hero-chart">
-              <FourMonthBarChart
-                series={onTimeChartData}
-                unitLabel="on-time check-ins"
-                valueFormatter={(v) => `${v}%`}
-                barTone="ink"
-                height={84}
+            <div className="rpt-detail-hero-pie">
+              <MiniPieChart
+                segments={onTimePieSegments}
+                size={96}
+                strokeWidth={14}
+                centerText={`${kpis.onTimeCheckInPct}%`}
               />
             </div>
           </div>
 
           <div className="rpt-clean-panel">
             <div className="rpt-panel-head">
-              <h2 className="rpt-panel-title">Punctuality by staff</h2>
+              <h2 className="rpt-panel-title">By staff</h2>
               <button
                 type="button"
                 className="rpt-link-btn"
@@ -648,48 +929,39 @@ export default function ReportsPage({
             </div>
 
             {!showSubLog ? (
-              <div className="rpt-table-wrap">
-                <table className="rpt-table rpt-table-minimal w-num">
-                  <thead>
-                    <tr>
-                      <th>Staff</th>
-                      <th>Shift</th>
-                      <th>Present</th>
-                      <th>Late in</th>
-                      <th>Late time</th>
-                      <th>Early out</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {report.staffRows.length === 0 ? (
-                      <tr>
-                        <td colSpan={6} className="rpt-td-empty">
-                          No staff records for {report.monthLabel}.
-                        </td>
-                      </tr>
-                    ) : (
-                      [...report.staffRows]
-                        .sort((a, b) => b.lateCheckInMinutes - a.lateCheckInMinutes || a.name.localeCompare(b.name))
-                        .map((s) => (
-                          <tr key={s.id}>
-                            <td className="rpt-td-strong">{s.name}</td>
-                            <td className="rpt-td-muted">{s.shiftLabel}</td>
-                            <td>{s.presentDays}</td>
-                            <td className={s.lateCheckInDays > 0 ? 'rpt-text-amber' : 'rpt-td-muted'}>
-                              {s.lateCheckInDays || '—'}
-                            </td>
-                            <td className={s.lateCheckInMinutes > 0 ? 'rpt-text-amber' : 'rpt-td-muted'}>
-                              {s.lateCheckInLabel}
-                            </td>
-                            <td className={s.earlyCheckOutDays > 0 ? 'rpt-text-amber' : 'rpt-td-muted'}>
-                              {s.earlyCheckOutDays > 0 ? `${s.earlyCheckOutDays} (${s.earlyCheckOutLabel})` : '—'}
-                            </td>
-                          </tr>
-                        ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
+              report.staffRows.length === 0 ? (
+                <div className="rpt-empty-clean">No staff records for {report.monthLabel}.</div>
+              ) : (
+                <div className="rpt-staff-pie-grid">
+                  {[...report.staffRows]
+                    .sort((a, b) => b.lateCheckInMinutes - a.lateCheckInMinutes || a.name.localeCompare(b.name))
+                    .map((s) => {
+                      const staffOnTime = Math.max(0, s.presentDays - s.lateCheckInDays);
+                      const staffPct = s.presentDays > 0 ? Math.round((staffOnTime / s.presentDays) * 100) : 0;
+                      return (
+                        <div key={s.id} className="rpt-staff-pie-card">
+                          <MiniPieChart
+                            segments={[
+                              { label: 'On time', value: staffOnTime, color: '#141414' },
+                              { label: 'Late', value: s.lateCheckInDays, color: '#f59e0b' },
+                            ]}
+                            size={52}
+                            strokeWidth={8}
+                            centerText={`${staffPct}%`}
+                            showLegend={false}
+                          />
+                          <div className="rpt-staff-pie-info">
+                            <div className="rpt-clean-name">{s.name}</div>
+                            <div className="rpt-clean-meta w-num">
+                              {staffOnTime} on time · {s.lateCheckInDays} late
+                              {s.lateCheckInMinutes > 0 ? ` (${s.lateCheckInLabel})` : ''}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                </div>
+              )
             ) : (
               <div className="rpt-table-wrap">
                 <table className="rpt-table rpt-table-minimal w-num">
@@ -754,7 +1026,6 @@ export default function ReportsPage({
             </div>
           </div>
 
-          {/* Per-staff overtime summary */}
           <div className="rpt-clean-panel">
             <div className="rpt-panel-head">
               <h2 className="rpt-panel-title">Overtime by staff</h2>
@@ -781,7 +1052,6 @@ export default function ReportsPage({
             )}
           </div>
 
-          {/* Detailed shift-by-shift overtime log (who & when) */}
           <div className="rpt-clean-panel">
             <div className="rpt-panel-head">
               <h2 className="rpt-panel-title">Who worked overtime &amp; when</h2>
@@ -962,6 +1232,64 @@ export default function ReportsPage({
                     )}
                   </tbody>
                 </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================
+          DETAIL: STAFF RATINGS (for Manager / Owner inside Reports)
+          ================================================================ */}
+      {detailView === 'ratings' && (
+        <div className="rpt-detail-stack">
+          <div className="rpt-detail-hero">
+            <div className="rpt-detail-hero-main">
+              <div className="rpt-metric-value w-num">{ratingsSummary.avgPct}%</div>
+              <div className="rpt-detail-stats w-num">
+                <span><strong>{ratingsSummary.good}</strong> good</span>
+                <span><strong>{ratingsSummary.warn}</strong> okay</span>
+                <span><strong>{ratingsSummary.bad}</strong> needs work</span>
+              </div>
+            </div>
+            <div className="rpt-detail-hero-pie">
+              <MiniPieChart
+                segments={[
+                  { label: 'Good', value: ratingsSummary.good, color: '#16a34a' },
+                  { label: 'Okay', value: ratingsSummary.warn, color: '#f59e0b' },
+                  { label: 'Needs work', value: ratingsSummary.bad, color: '#ef4444' },
+                ]}
+                size={96}
+                strokeWidth={14}
+                centerText={`${ratingsSummary.avgPct}%`}
+              />
+            </div>
+          </div>
+
+          <div className="rpt-clean-panel">
+            <div className="rpt-panel-head">
+              <h2 className="rpt-panel-title">By staff</h2>
+              <span className="rpt-panel-meta w-num">{staffRatings.length} staff</span>
+            </div>
+            {staffRatings.length === 0 ? (
+              <div className="rpt-empty-clean">No staff members found.</div>
+            ) : (
+              <div className="rpt-clean-list">
+                {staffRatings.map((r) => (
+                  <div key={r.id} className="rpt-clean-row">
+                    <div style={{ minWidth: 0 }}>
+                      <div className="rpt-clean-name">{r.name}</div>
+                      <div className="rpt-clean-meta w-num">
+                        {r.department} · {r.totalTasks > 0 ? `${r.completionPct}% tasks done` : 'No assigned tasks'}
+                      </div>
+                    </div>
+                    <div className="rpt-clean-right w-num">
+                      <span className={`rpt-badge ${ratingBadgeClass(r.ratingTone)}`}>
+                        {r.ratingLabel}
+                      </span>
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
           </div>

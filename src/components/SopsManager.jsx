@@ -16,6 +16,7 @@ import {
   ChevronUp,
   Search,
   RotateCw,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase.js';
 import { uid } from '../lib/api.js';
@@ -74,6 +75,10 @@ export default function SopsManager({
   onChange,
 }) {
   const [selectedDept, setSelectedDept] = useState('All');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [scheduleFilter, setScheduleFilter] = useState('all');
+  const [requirementFilter, setRequirementFilter] = useState('all');
+  const [showFilters, setShowFilters] = useState(false);
   const [editing, setEditing] = useState(null);
   const [editOrigin, setEditOrigin] = useState(null);
   const [editClosing, setEditClosing] = useState(false);
@@ -85,6 +90,7 @@ export default function SopsManager({
 
   const editTimerRef = useRef(null);
   const activityTimerRef = useRef(null);
+  const filterWrapRef = useRef(null);
 
   useEffect(() => {
     return () => {
@@ -92,6 +98,26 @@ export default function SopsManager({
       if (activityTimerRef.current) window.clearTimeout(activityTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (!showFilters) return undefined;
+    const handlePointerDown = (e) => {
+      if (filterWrapRef.current && !filterWrapRef.current.contains(e.target)) {
+        setShowFilters(false);
+      }
+    };
+    const handleKey = (e) => {
+      if (e.key === 'Escape') setShowFilters(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('touchstart', handlePointerDown);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('touchstart', handlePointerDown);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [showFilters]);
 
   const departments = useMemo(() => {
     const active = new Set();
@@ -101,10 +127,83 @@ export default function SopsManager({
 
   const knownDepartments = useMemo(() => getKnownDepartments(sops), [sops]);
 
+  const activeFilterCount =
+    (selectedDept !== 'All' ? 1 : 0) +
+    (scheduleFilter !== 'all' ? 1 : 0) +
+    (requirementFilter !== 'all' ? 1 : 0);
+
+  const clearAllFilters = () => {
+    setSelectedDept('All');
+    setScheduleFilter('all');
+    setRequirementFilter('all');
+    setSearchQuery('');
+  };
+
+  const workerNameMap = useMemo(() => {
+    const map = new Map();
+    workers.forEach((w) => map.set(w.id, w.full_name || ''));
+    return map;
+  }, [workers]);
+
+  const SCHEDULE_FILTER_OPTIONS = [
+    { id: 'all', label: 'All' },
+    { id: 'daily', label: 'Daily' },
+    { id: 'weekly', label: 'Weekly' },
+    { id: 'monthly', label: 'Monthly' },
+    { id: 'interval', label: 'Interval' },
+    { id: 'once', label: 'One-time' },
+  ];
+
+  const REQUIREMENT_FILTER_OPTIONS = [
+    { id: 'all', label: 'All' },
+    { id: 'photo', label: 'Photo proof' },
+    { id: 'repeating', label: 'Repeating step' },
+    { id: 'unassigned', label: 'Unassigned' },
+  ];
+
   const filteredSops = useMemo(() => {
-    if (selectedDept === 'All') return sops;
-    return sops.filter((s) => getSopDepartment(s) === selectedDept);
-  }, [sops, selectedDept]);
+    const q = searchQuery.trim().toLowerCase();
+    return sops.filter((s) => {
+      const dept = getSopDepartment(s);
+      if (selectedDept !== 'All' && dept !== selectedDept) return false;
+
+      const meta = getSopMeta(s);
+      const trigger = meta.schedule_trigger || (s.type === 'onetime' ? 'once' : 'daily');
+      if (scheduleFilter !== 'all' && trigger !== scheduleFilter) return false;
+
+      const steps = s.steps || [];
+      if (requirementFilter === 'photo' && !steps.some((st) => st.requirePhoto || getStepType(st) === 'photo')) {
+        return false;
+      }
+      if (requirementFilter === 'repeating' && !steps.some((st) => Number(st.repeatIntervalMin) > 0)) {
+        return false;
+      }
+      if (requirementFilter === 'unassigned' && (s.assigned_to || []).length > 0) {
+        return false;
+      }
+
+      if (q) {
+        const assignedNames = (s.assigned_to || [])
+          .map((id) => workerNameMap.get(id) || '')
+          .join(' ');
+        const due = getSopDueTime(s);
+        const haystack = [
+          s.title,
+          s.description,
+          dept,
+          meta.category,
+          assignedNames,
+          formatScheduleSummary(meta),
+          due ? formatDueTime(due) : '',
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [sops, selectedDept, scheduleFilter, requirementFilter, searchQuery, workerNameMap]);
 
   const groupedByDept = useMemo(() => {
     const groups = new Map();
@@ -372,25 +471,22 @@ export default function SopsManager({
 
   return (
     <div>
-      {/* Clean Header without colored box */}
-      <div className="m-toolbar" style={{ marginBottom: 16 }}>
+      {/* Clean Header — Live activity icon-only beside New SOP on right edge */}
+      <div className="m-toolbar" style={{ marginBottom: 14 }}>
         <div>
           <h1 style={{ fontSize: 26, fontWeight: 900, letterSpacing: '-0.02em', margin: 0, color: 'var(--w-ink)' }}>
             SOPs
           </h1>
-          <div className="m-meta-line w-num">
-            {sops.length} {sops.length === 1 ? 'checklist' : 'checklists'} across {departments.length || 1}{' '}
-            {departments.length === 1 ? 'department' : 'departments'}
-          </div>
         </div>
-        <div className="m-toolbar-actions">
+        <div className="m-toolbar-actions m-team-top-actions">
           <button
             type="button"
-            className="w-btn w-btn-subtle w-btn-sm"
+            className="w-btn w-btn-subtle w-btn-sm m-qr-icon-btn"
             onClick={openActivity}
+            aria-label="Live activity"
+            title="Live activity"
           >
-            <Activity size={16} />
-            <span>Live activity</span>
+            <Activity size={17} />
           </button>
           <button
             type="button"
@@ -403,33 +499,175 @@ export default function SopsManager({
         </div>
       </div>
 
-      {/* Department Filter Bar */}
-      {departments.length > 0 && (
-        <div className="m-filter-scroll" role="tablist" aria-label="Filter by department">
+      {/* Search Bar + Filter Icon Popover */}
+      {sops.length > 0 && (
+        <div className="m-team-controls" ref={filterWrapRef}>
+          <div className="m-team-search-wrap">
+            <Search size={17} className="m-team-search-icon" aria-hidden="true" />
+            <input
+              type="search"
+              className="m-team-search-input"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search task, team, department..."
+              aria-label="Search SOPs"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                className="m-team-search-clear"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear search"
+              >
+                <X size={15} />
+              </button>
+            )}
+          </div>
+
           <button
             type="button"
-            role="tab"
-            aria-selected={selectedDept === 'All'}
-            className={`m-chip-btn w-num ${selectedDept === 'All' ? 'active' : ''}`}
-            onClick={() => setSelectedDept('All')}
+            className={`m-team-filter-btn ${activeFilterCount > 0 || showFilters ? 'active' : ''}`}
+            onClick={() => setShowFilters((v) => !v)}
+            aria-expanded={showFilters}
+            aria-haspopup="true"
+            aria-label="Filter SOPs"
           >
-            All ({sops.length})
+            <SlidersHorizontal size={17} />
+            {activeFilterCount > 0 && (
+              <span className="m-team-filter-badge w-num">{activeFilterCount}</span>
+            )}
           </button>
-          {departments.map((dept) => {
-            const count = sops.filter((s) => getSopDepartment(s) === dept).length;
-            return (
+
+          {showFilters && (
+            <div className="m-team-filter-popover" role="dialog" aria-label="SOP filters">
+              <div className="m-filter-pop-head">
+                <span>Filter SOPs</span>
+                {activeFilterCount > 0 && (
+                  <button
+                    type="button"
+                    className="m-filter-reset-btn"
+                    onClick={() => {
+                      setSelectedDept('All');
+                      setScheduleFilter('all');
+                      setRequirementFilter('all');
+                    }}
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
+
+              <div className="m-filter-section">
+                <div className="m-filter-section-label">Department</div>
+                <div className="m-filter-chip-grid">
+                  <button
+                    type="button"
+                    className={`m-chip-btn w-num ${selectedDept === 'All' ? 'active' : ''}`}
+                    onClick={() => setSelectedDept('All')}
+                  >
+                    All ({sops.length})
+                  </button>
+                  {departments.map((dept) => {
+                    const count = sops.filter((s) => getSopDepartment(s) === dept).length;
+                    return (
+                      <button
+                        key={dept}
+                        type="button"
+                        className={`m-chip-btn w-num ${selectedDept === dept ? 'active' : ''}`}
+                        onClick={() => setSelectedDept(dept)}
+                      >
+                        {dept} ({count})
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="m-filter-section">
+                <div className="m-filter-section-label">Schedule</div>
+                <div className="m-filter-chip-grid">
+                  {SCHEDULE_FILTER_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      className={`m-chip-btn ${scheduleFilter === opt.id ? 'active' : ''}`}
+                      onClick={() => setScheduleFilter(opt.id)}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="m-filter-section">
+                <div className="m-filter-section-label">Requirements</div>
+                <div className="m-filter-chip-grid">
+                  {REQUIREMENT_FILTER_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      className={`m-chip-btn ${requirementFilter === opt.id ? 'active' : ''}`}
+                      onClick={() => setRequirementFilter(opt.id)}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <button
-                key={dept}
                 type="button"
-                role="tab"
-                aria-selected={selectedDept === dept}
-                className={`m-chip-btn w-num ${selectedDept === dept ? 'active' : ''}`}
-                onClick={() => setSelectedDept(dept)}
+                className="w-btn w-btn-primary w-btn-sm w-btn-full"
+                style={{ marginTop: 12 }}
+                onClick={() => setShowFilters(false)}
               >
-                {dept} ({count})
+                Show {filteredSops.length} {filteredSops.length === 1 ? 'SOP' : 'SOPs'}
               </button>
-            );
-          })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Active Filter Tags */}
+      {activeFilterCount > 0 && (
+        <div className="m-active-filters" aria-label="Active SOP filters">
+          {selectedDept !== 'All' && (
+            <button
+              type="button"
+              className="m-active-filter-tag"
+              onClick={() => setSelectedDept('All')}
+            >
+              <span>Dept: {selectedDept}</span>
+              <X size={13} />
+            </button>
+          )}
+          {scheduleFilter !== 'all' && (
+            <button
+              type="button"
+              className="m-active-filter-tag"
+              onClick={() => setScheduleFilter('all')}
+            >
+              <span>
+                {SCHEDULE_FILTER_OPTIONS.find((o) => o.id === scheduleFilter)?.label || scheduleFilter}
+              </span>
+              <X size={13} />
+            </button>
+          )}
+          {requirementFilter !== 'all' && (
+            <button
+              type="button"
+              className="m-active-filter-tag"
+              onClick={() => setRequirementFilter('all')}
+            >
+              <span>
+                {REQUIREMENT_FILTER_OPTIONS.find((o) => o.id === requirementFilter)?.label || requirementFilter}
+              </span>
+              <X size={13} />
+            </button>
+          )}
+          <button type="button" className="m-active-filter-clear" onClick={clearAllFilters}>
+            Clear all
+          </button>
         </div>
       )}
 
@@ -440,6 +678,16 @@ export default function SopsManager({
           <div style={{ fontSize: 15, color: 'var(--w-muted)', fontWeight: 600 }}>
             Tap New SOP to create your first department checklist.
           </div>
+        </div>
+      ) : filteredSops.length === 0 ? (
+        <div className="w-card" style={{ textAlign: 'center', padding: '38px 20px' }}>
+          <div style={{ fontSize: 17, fontWeight: 800, marginBottom: 4 }}>No matching SOPs</div>
+          <div style={{ fontSize: 14, color: 'var(--w-muted)', fontWeight: 600, marginBottom: 14 }}>
+            Try adjusting your search or filter selections.
+          </div>
+          <button type="button" className="w-btn w-btn-subtle w-btn-sm" onClick={clearAllFilters}>
+            Clear filters
+          </button>
         </div>
       ) : (
         groupedByDept.map(([deptName, items]) => (

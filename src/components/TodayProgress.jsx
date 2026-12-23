@@ -278,78 +278,38 @@ export default function TodayProgress({
     day: 'numeric',
   });
 
-  const shownRows =
-    taskFilter === 'pending'
-      ? pendingRows
-      : taskFilter === 'approved'
-      ? approvedRows
-      : completedRows;
+  const shownRows = useMemo(() => {
+    const rank = (r) => {
+      if (r.status === 'done' || r.status === 'done-prior') return 0; // Review first
+      if (r.status === 'rejected') return 1; // Redo next
+      if (r.status === 'in-progress') return 2;
+      return 3; // Not started
+    };
+    return rows
+      .filter((r) => r.status !== 'approved')
+      .sort((a, b) => rank(a) - rank(b));
+  }, [rows]);
 
   return (
     <div>
-      {/* Solid filled greeting box on Today tab */}
+      {/* Solid filled greeting box on Today tab with Reports action inside */}
       <section className="w-greeting-box">
         <h1 className="w-greeting-title">
           {greeting}, {firstName}
         </h1>
         <p className="w-greeting-sub">{formattedDate}</p>
-      </section>
-
-      {/* Pending / Review / Approved Filters + Right-Edge Today's Report Icon Button */}
-      <div className="w-filter-bar" ref={listRef} style={{ scrollMarginTop: 72 }}>
-        <div
-          className="w-filter-row"
-          role="tablist"
-          aria-label="Task filter"
-          style={{ gap: 4, padding: 4, flex: 1, minWidth: 0, justifyContent: 'space-between' }}
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={taskFilter === 'pending'}
-            className={`w-filter-btn w-num ${taskFilter === 'pending' ? 'active' : ''}`}
-            style={{ fontSize: 12.5, padding: '8px 8px', flex: 1 }}
-            onClick={() => setTaskFilter('pending')}
-          >
-            Pending ({pendingRows.length})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={taskFilter === 'completed'}
-            className={`w-filter-btn w-num ${taskFilter === 'completed' ? 'active' : ''}`}
-            style={{ fontSize: 12.5, padding: '8px 8px', flex: 1 }}
-            onClick={() => setTaskFilter('completed')}
-          >
-            Review ({completedRows.length})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={taskFilter === 'approved'}
-            className={`w-filter-btn w-num ${taskFilter === 'approved' ? 'active' : ''}`}
-            style={{ fontSize: 12.5, padding: '8px 8px', flex: 1 }}
-            onClick={() => setTaskFilter('approved')}
-          >
-            Approved ({approvedRows.length})
-          </button>
-        </div>
-
         <button
           type="button"
-          className="w-checkin-icon-btn w-report-icon-btn"
+          className="w-greeting-checkin-btn"
           onClick={openReport}
-          aria-label={`Open today's report (${taskDonePct}% done${attentionCount > 0 ? `, ${attentionCount} needing attention` : ''})`}
-          title={`Today’s report · ${taskDonePct}% done`}
+          aria-label={`Open reports (${taskDonePct}% done${attentionCount > 0 ? `, ${attentionCount} needing attention` : ''})`}
         >
-          <BarChart3 size={20} strokeWidth={2.4} />
-          {attentionCount > 0 && (
-            <span className="w-icon-badge w-num" aria-hidden="true">
-              {attentionCount}
-            </span>
-          )}
+          <BarChart3 size={17} strokeWidth={2.4} />
+          <span>Reports</span>
         </button>
-      </div>
+      </section>
+
+      <div ref={listRef} style={{ scrollMarginTop: 72 }} />
 
       {/* Today's Report Pop-up Modal */}
       {showReport && (
@@ -727,18 +687,10 @@ export default function TodayProgress({
       ) : shownRows.length === 0 ? (
         <div className="w-card" style={{ textAlign: 'center', padding: '36px 20px' }}>
           <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 4 }}>
-            {taskFilter === 'pending'
-              ? 'Everything submitted'
-              : taskFilter === 'approved'
-              ? 'No approved tasks yet'
-              : 'Nothing awaiting review'}
+            All caught up today
           </div>
           <div style={{ fontSize: 15, color: 'var(--w-muted)', fontWeight: 600 }}>
-            {taskFilter === 'pending'
-              ? 'All assigned checklists are completed.'
-              : taskFilter === 'approved'
-              ? 'Approve submitted tasks from Review.'
-              : 'Submitted tasks waiting for review appear here.'}
+            Approved tasks are saved in Team &rarr; Logs.
           </div>
         </div>
       ) : (
