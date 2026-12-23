@@ -132,12 +132,16 @@ export default function ManagerView() {
   );
 
   const handleTouchStart = (e) => {
+    if (showReports && tab === 'today') {
+      touchStartRef.current = null;
+      return;
+    }
     const tag = e.target?.tagName?.toLowerCase();
     if (
       tag === 'textarea' ||
       tag === 'input' ||
       tag === 'select' ||
-      e.target?.closest?.('.m-filter-scroll')
+      e.target?.closest?.('.m-filter-scroll, .rpt-shell, .rpt-table-wrap')
     ) {
       touchStartRef.current = null;
       return;
@@ -148,6 +152,10 @@ export default function ManagerView() {
   };
 
   const handleTouchEnd = (e) => {
+    if (showReports && tab === 'today') {
+      touchStartRef.current = null;
+      return;
+    }
     if (!touchStartRef.current) return;
     const touch = e.changedTouches?.[0];
     if (!touch) {

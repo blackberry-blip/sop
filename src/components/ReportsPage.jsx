@@ -5,24 +5,97 @@ import {
   ChevronRight,
   FileSpreadsheet,
   FileText,
-  Users,
-  Clock,
-  Timer,
-  CheckCircle2,
-  AlertTriangle,
-  ClipboardCheck,
+  TrendingUp,
+  TrendingDown,
+  Minus,
   Check,
+  AlertTriangle,
   CalendarDays,
 } from 'lucide-react';
 import { getWorkerDepartment, getSopDepartment } from '../lib/departments.js';
+import { formatDurationMinutes } from '../lib/attendance.js';
 import { buildMonthlyReportData, exportReportExcel, exportReportPdf } from '../lib/reports.js';
 
-const REPORT_TABS = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'staff', label: 'Staff & Overtime' },
-  { id: 'sops', label: 'SOP Report' },
-  { id: 'overtime', label: 'Overtime Log' },
-];
+function getOffsetPeriod(year, month, offset) {
+  const d = new Date(year, month + offset, 1);
+  return {
+    year: d.getFullYear(),
+    month: d.getMonth(),
+    shortLabel: d.toLocaleDateString(undefined, { month: 'short' }),
+  };
+}
+
+function getPctDelta(current, previous, hasPrevData) {
+  if (!hasPrevData) return { dir: 'flat', text: 'No data last month' };
+  const diff = Math.round(current - previous);
+  if (diff > 0) return { dir: 'up', text: `+${diff}% vs last month` };
+  if (diff < 0) return { dir: 'down', text: `${diff}% vs last month` };
+  return { dir: 'flat', text: 'Same as last month' };
+}
+
+function getDurationDelta(currMins, prevMins, hasPrevData) {
+  if (!hasPrevData && currMins === 0) return { dir: 'flat', text: 'No overtime last month' };
+  const diff = Math.round(currMins - prevMins);
+  if (diff > 0) return { dir: 'up', text: `+${formatDurationMinutes(diff)} vs last month` };
+  if (diff < 0) return { dir: 'down', text: `-${formatDurationMinutes(Math.abs(diff))} vs last month` };
+  return { dir: 'flat', text: 'Same as last month' };
+}
+
+function DeltaLine({ dir, text, tone = 'auto' }) {
+  const Icon = dir === 'up' ? TrendingUp : dir === 'down' ? TrendingDown : Minus;
+  const resolvedTone =
+    tone === 'neutral'
+      ? 'is-neutral'
+      : tone === 'inverse'
+      ? dir === 'up'
+        ? 'is-amber'
+        : dir === 'down'
+        ? 'is-green'
+        : 'is-neutral'
+      : dir === 'up'
+      ? 'is-green'
+      : dir === 'down'
+      ? 'is-red'
+      : 'is-neutral';
+
+  return (
+    <div className={`rpt-delta ${resolvedTone} w-num`}>
+      <Icon size={13} strokeWidth={2.4} />
+      <span>{text}</span>
+    </div>
+  );
+}
+
+function FourMonthBarChart({ series, activeLabel, unitLabel = '', valueFormatter, barTone = 'ink', height = 104 }) {
+  const maxVal = Math.max(1, ...series.map((s) => s.value));
+  return (
+    <div className="rpt-chart" aria-label={`4-month ${unitLabel} comparison`}>
+      <div className="rpt-chart-bars" style={{ height }}>
+        {series.map((item) => {
+          const pct = item.value > 0 ? Math.max(12, Math.round((item.value / maxVal) * 100)) : 4;
+          const isCurrent = item.isCurrent;
+          const display = valueFormatter ? valueFormatter(item.value) : String(item.value);
+          return (
+            <div key={item.key} className={`rpt-chart-col ${isCurrent ? 'is-current' : ''}`}>
+              <div className="rpt-chart-val w-num">{display}</div>
+              <div className="rpt-chart-track">
+                <div
+                  className={`rpt-chart-bar is-${barTone} ${isCurrent ? 'is-current' : ''} ${
+                    item.value === 0 ? 'is-empty' : ''
+                  }`}
+                  style={{ height: `${pct}%` }}
+                  title={`${item.fullLabel}: ${display}`}
+                />
+              </div>
+              <div className="rpt-chart-lbl">{item.shortLabel}</div>
+            </div>
+          );
+        })}
+      </div>
+      {activeLabel && <div className="rpt-chart-caption">{activeLabel}</div>}
+    </div>
+  );
+}
 
 export default function ReportsPage({
   onBack,
@@ -37,15 +110,20 @@ export default function ReportsPage({
   const now = new Date();
   const [period, setPeriod] = useState({ year: now.getFullYear(), month: now.getMonth() });
   const [departmentFilter, setDepartmentFilter] = useState('All');
-  const [activeTab, setActiveTab] = useState('overview');
-  const [showSopLog, setShowSopLog] = useState(true);
-  const [exportNotice, setExportNotice] = useState(null); // { type: 'ok' | 'err', text }
+  const [detailView, setDetailView] = useState(null); // null | 'attendance' | 'ontime' | 'overtime' | 'sops'
+  const [showSubLog, setShowSubLog] = useState(false);
+  const [exportNotice, setExportNotice] = useState(null);
 
   useEffect(() => {
     if (!exportNotice) return;
-    const t = window.setTimeout(() => setExportNotice(null), 3200);
+    const t = window.setTimeout(() => setExportNotice(null), 3000);
     return () => window.clearTimeout(t);
   }, [exportNotice]);
+
+  // Reset secondary toggle when switching detail view
+  useEffect(() => {
+    setShowSubLog(false);
+  }, [detailView]);
 
   const departments = useMemo(() => {
     const set = new Set();
@@ -54,20 +132,34 @@ export default function ReportsPage({
     return Array.from(set).filter(Boolean).sort((a, b) => a.localeCompare(b));
   }, [workers, sops]);
 
-  const report = useMemo(
-    () =>
-      buildMonthlyReportData({
-        year: period.year,
-        month: period.month,
+  // Build selected month + prior 3 months for clean MoM comparisons and 4-month charts
+  const monthlySeries = useMemo(() => {
+    return [-3, -2, -1, 0].map((offset) => {
+      const p = getOffsetPeriod(period.year, period.month, offset);
+      const data = buildMonthlyReportData({
+        year: p.year,
+        month: p.month,
         workers,
         sops,
         completions,
         attendanceLogs,
         queries,
         departmentFilter,
-      }),
-    [period.year, period.month, workers, sops, completions, attendanceLogs, queries, departmentFilter]
-  );
+      });
+      return {
+        key: `${p.year}-${String(p.month + 1).padStart(2, '0')}`,
+        shortLabel: p.shortLabel,
+        fullLabel: data.monthLabel,
+        isCurrent: offset === 0,
+        data,
+      };
+    });
+  }, [period.year, period.month, workers, sops, completions, attendanceLogs, queries, departmentFilter]);
+
+  const report = monthlySeries[3].data;
+  const prevReport = monthlySeries[2].data;
+  const { kpis } = report;
+  const prevKpis = prevReport.kpis;
 
   const isAtCurrentMonth =
     period.year === now.getFullYear() && period.month === now.getMonth();
@@ -87,7 +179,7 @@ export default function ReportsPage({
   const handleExportExcel = () => {
     try {
       exportReportExcel(report, { orgName, outletName });
-      setExportNotice({ type: 'ok', text: `Excel downloaded for ${report.monthLabel}` });
+      setExportNotice({ type: 'ok', text: `Excel saved · ${report.monthLabel}` });
     } catch (err) {
       setExportNotice({ type: 'err', text: err?.message || 'Could not generate Excel file.' });
     }
@@ -96,40 +188,133 @@ export default function ReportsPage({
   const handleExportPdf = () => {
     try {
       exportReportPdf(report, { orgName, outletName });
-      setExportNotice({ type: 'ok', text: `PDF downloaded for ${report.monthLabel}` });
+      setExportNotice({ type: 'ok', text: `PDF saved · ${report.monthLabel}` });
     } catch (err) {
       setExportNotice({ type: 'err', text: err?.message || 'Could not generate PDF file.' });
     }
   };
 
-  const { kpis } = report;
+  // MoM trend calculations
+  const prevTrackedDays = prevKpis.totalPresent + prevKpis.totalAbsent;
+  const attendanceDelta = getPctDelta(kpis.attendancePct, prevKpis.attendancePct, prevTrackedDays > 0);
+  const onTimeCheckInDelta = getPctDelta(
+    kpis.onTimeCheckInPct,
+    prevKpis.onTimeCheckInPct,
+    prevKpis.totalPresent > 0
+  );
+  const overtimeDelta = getDurationDelta(
+    kpis.totalOvertimeMinutes,
+    prevKpis.totalOvertimeMinutes,
+    prevKpis.totalOvertimeMinutes > 0
+  );
+  const sopOnTimeDelta = getPctDelta(
+    kpis.sopOnTimePct,
+    prevKpis.sopOnTimePct,
+    prevKpis.totalSopCompleted > 0
+  );
+
+  // 4-month overtime bar chart series
+  const overtimeChartData = useMemo(
+    () =>
+      monthlySeries.map((m) => ({
+        key: m.key,
+        shortLabel: m.shortLabel,
+        fullLabel: m.fullLabel,
+        isCurrent: m.isCurrent,
+        value: m.data.kpis.totalOvertimeMinutes,
+      })),
+    [monthlySeries]
+  );
+
+  const attendanceChartData = useMemo(
+    () =>
+      monthlySeries.map((m) => ({
+        key: m.key,
+        shortLabel: m.shortLabel,
+        fullLabel: m.fullLabel,
+        isCurrent: m.isCurrent,
+        value: m.data.kpis.attendancePct,
+      })),
+    [monthlySeries]
+  );
+
+  const onTimeChartData = useMemo(
+    () =>
+      monthlySeries.map((m) => ({
+        key: m.key,
+        shortLabel: m.shortLabel,
+        fullLabel: m.fullLabel,
+        isCurrent: m.isCurrent,
+        value: m.data.kpis.onTimeCheckInPct,
+      })),
+    [monthlySeries]
+  );
+
+  const sopChartData = useMemo(
+    () =>
+      monthlySeries.map((m) => ({
+        key: m.key,
+        shortLabel: m.shortLabel,
+        fullLabel: m.fullLabel,
+        isCurrent: m.isCurrent,
+        value: m.data.kpis.sopOnTimePct,
+      })),
+    [monthlySeries]
+  );
+
+  const formatShortHours = (mins) => {
+    if (!mins) return '0h';
+    if (mins < 60) return `${mins}m`;
+    const hrs = Math.round((mins / 60) * 10) / 10;
+    return `${hrs % 1 === 0 ? hrs.toFixed(0) : hrs.toFixed(1)}h`;
+  };
+
   const otStaff = useMemo(
     () => report.staffRows.filter((s) => s.overtimeMinutes > 0),
     [report.staffRows]
   );
-  const attentionSops = useMemo(
-    () => report.sopReportRows.filter((s) => s.late > 0 || s.rejected > 0 || s.pending > 0).slice(0, 6),
-    [report.sopReportRows]
+  const lateCheckInLogs = useMemo(
+    () => report.attendanceLogRows.filter((l) => l.isLate),
+    [report.attendanceLogRows]
   );
 
+  const detailTitleMap = {
+    attendance: 'Attendance',
+    ontime: 'On-time check-ins',
+    overtime: 'Overtime',
+    sops: 'SOP on-time',
+  };
+
+  const handleBack = () => {
+    if (detailView) {
+      setDetailView(null);
+      return;
+    }
+    onBack();
+  };
+
   return (
-    <div className="rpt-shell">
-      {/* Top Header */}
+    <div
+      className="rpt-shell"
+      onTouchStart={(e) => e.stopPropagation()}
+      onTouchMove={(e) => e.stopPropagation()}
+      onTouchEnd={(e) => e.stopPropagation()}
+    >
+      {/* Minimal Header */}
       <div className="rpt-header">
         <div className="rpt-header-left">
           <button
             type="button"
             className="w-icon-btn rpt-back-btn"
-            onClick={onBack}
-            aria-label="Back to Today"
+            onClick={handleBack}
+            aria-label={detailView ? 'Back to Reports' : 'Back to Today'}
           >
-            <ArrowLeft size={20} strokeWidth={2.4} />
+            <ArrowLeft size={20} strokeWidth={2.2} />
           </button>
           <div style={{ minWidth: 0 }}>
-            <h1 className="rpt-title">Reports</h1>
+            <h1 className="rpt-title">{detailView ? detailTitleMap[detailView] : 'Reports'}</h1>
             <div className="rpt-sub w-num">
-              {outletName} · {report.monthLabel}
-              {departmentFilter !== 'All' ? ` · ${departmentFilter}` : ''}
+              {detailView ? `${report.monthLabel} · ${outletName}` : `${outletName} · ${report.monthLabel}`}
             </div>
           </div>
         </div>
@@ -139,16 +324,18 @@ export default function ReportsPage({
             type="button"
             className="w-btn w-btn-subtle w-btn-sm rpt-export-btn"
             onClick={handleExportExcel}
+            aria-label="Export Excel"
           >
-            <FileSpreadsheet size={16} color="#065f46" />
+            <FileSpreadsheet size={15} color="#065f46" />
             <span>Excel</span>
           </button>
           <button
             type="button"
             className="w-btn w-btn-primary w-btn-sm rpt-export-btn"
             onClick={handleExportPdf}
+            aria-label="Export PDF"
           >
-            <FileText size={16} />
+            <FileText size={15} />
             <span>PDF</span>
           </button>
         </div>
@@ -159,12 +346,12 @@ export default function ReportsPage({
           className={`rpt-notice ${exportNotice.type === 'err' ? 'is-err' : 'is-ok'}`}
           role="status"
         >
-          {exportNotice.type === 'err' ? <AlertTriangle size={15} /> : <Check size={15} strokeWidth={3} />}
+          {exportNotice.type === 'err' ? <AlertTriangle size={14} /> : <Check size={14} strokeWidth={3} />}
           <span>{exportNotice.text}</span>
         </div>
       )}
 
-      {/* Controls: Month switcher + Department filter */}
+      {/* Compact Month + Department Controls */}
       <div className="rpt-controls">
         <div className="rpt-month-picker">
           <button
@@ -173,10 +360,10 @@ export default function ReportsPage({
             onClick={() => shiftMonth(-1)}
             aria-label="Previous month"
           >
-            <ChevronLeft size={18} />
+            <ChevronLeft size={17} />
           </button>
           <div className="rpt-month-label w-num">
-            <CalendarDays size={15} />
+            <CalendarDays size={14} />
             <span>{report.monthLabel}</span>
           </div>
           <button
@@ -186,7 +373,7 @@ export default function ReportsPage({
             disabled={isAtCurrentMonth}
             aria-label="Next month"
           >
-            <ChevronRight size={18} />
+            <ChevronRight size={17} />
           </button>
         </div>
 
@@ -205,459 +392,212 @@ export default function ReportsPage({
         </select>
       </div>
 
-      {/* Report Sub-Tabs */}
-      <div className="rpt-tabs" role="tablist" aria-label="Report views">
-        {REPORT_TABS.map((t) => (
+      {/* ================================================================
+          MINIMALIST OVERVIEW — Only what matters most
+          ================================================================ */}
+      {!detailView && (
+        <div className="rpt-overview-stack">
+          {/* Row 1: Attendance & On-time check-ins */}
+          <div className="rpt-pair-grid">
+            <button
+              type="button"
+              className="rpt-metric-card"
+              onClick={() => setDetailView('attendance')}
+            >
+              <div className="rpt-metric-head">
+                <span className="rpt-metric-label">Attendance</span>
+                <ChevronRight size={16} className="rpt-metric-arrow" />
+              </div>
+              <div className="rpt-metric-value w-num">{kpis.attendancePct}%</div>
+              <DeltaLine dir={attendanceDelta.dir} text={attendanceDelta.text} />
+              <div className="rpt-metric-foot w-num">
+                {kpis.totalPresent} present · {kpis.totalAbsent} absent
+              </div>
+            </button>
+
+            <button
+              type="button"
+              className="rpt-metric-card"
+              onClick={() => setDetailView('ontime')}
+            >
+              <div className="rpt-metric-head">
+                <span className="rpt-metric-label">On-time check-ins</span>
+                <ChevronRight size={16} className="rpt-metric-arrow" />
+              </div>
+              <div className="rpt-metric-value w-num">{kpis.onTimeCheckInPct}%</div>
+              <DeltaLine dir={onTimeCheckInDelta.dir} text={onTimeCheckInDelta.text} />
+              <div className="rpt-metric-foot w-num">
+                {kpis.totalLateCheckIns} late ({kpis.totalLateCheckInLabel})
+              </div>
+            </button>
+          </div>
+
+          {/* Row 2: Overtime total + 4-month comparison graph side-by-side */}
           <button
-            key={t.id}
             type="button"
-            role="tab"
-            aria-selected={activeTab === t.id}
-            className={`rpt-tab-btn ${activeTab === t.id ? 'active' : ''}`}
-            onClick={() => setActiveTab(t.id)}
+            className="rpt-metric-card rpt-metric-wide"
+            onClick={() => setDetailView('overtime')}
           >
-            {t.label}
+            <div className="rpt-wide-left">
+              <div className="rpt-metric-head">
+                <span className="rpt-metric-label">Total overtime</span>
+              </div>
+              <div className="rpt-metric-value w-num">{kpis.totalOvertimeLabel}</div>
+              <DeltaLine dir={overtimeDelta.dir} text={overtimeDelta.text} tone="inverse" />
+              <div className="rpt-metric-foot w-num">
+                {kpis.totalOvertimeShifts} {kpis.totalOvertimeShifts === 1 ? 'shift' : 'shifts'} · {otStaff.length} staff
+              </div>
+            </div>
+            <div className="rpt-wide-right">
+              <FourMonthBarChart
+                series={overtimeChartData}
+                unitLabel="overtime hours"
+                valueFormatter={formatShortHours}
+                barTone="indigo"
+                height={88}
+              />
+            </div>
+            <ChevronRight size={17} className="rpt-wide-arrow" />
           </button>
-        ))}
-      </div>
 
-      {/* OVERVIEW TAB */}
-      {activeTab === 'overview' && (
-        <div className="rpt-section-stack">
-          <div className="rpt-kpi-grid">
-            <KpiCard
-              icon={Users}
-              label="Attendance"
-              value={`${kpis.attendancePct}%`}
-              sub={`${kpis.totalPresent} present · ${kpis.totalAbsent} absent`}
-              tone={kpis.attendancePct >= 85 ? 'green' : kpis.attendancePct >= 65 ? 'amber' : 'red'}
-            />
-            <KpiCard
-              icon={Clock}
-              label="On-time check-ins"
-              value={`${kpis.onTimeCheckInPct}%`}
-              sub={`${kpis.totalLateCheckIns} late (${kpis.totalLateCheckInLabel})`}
-              tone={kpis.totalLateCheckIns === 0 ? 'green' : 'amber'}
-            />
-            <KpiCard
-              icon={Timer}
-              label="Total overtime"
-              value={kpis.totalOvertimeLabel}
-              sub={`${kpis.totalOvertimeShifts} overtime ${kpis.totalOvertimeShifts === 1 ? 'shift' : 'shifts'}`}
-              tone={kpis.totalOvertimeMinutes > 0 ? 'indigo' : 'neutral'}
-            />
-            <KpiCard
-              icon={CheckCircle2}
-              label="SOP on-time rate"
-              value={`${kpis.sopOnTimePct}%`}
-              sub={`${kpis.totalSopOnTime} on time · ${kpis.totalSopLate} late`}
-              tone={kpis.sopOnTimePct >= 85 ? 'green' : kpis.sopOnTimePct >= 65 ? 'amber' : 'red'}
-            />
-            <KpiCard
-              icon={ClipboardCheck}
-              label="SOP completion"
-              value={`${kpis.sopCompletionPct}%`}
-              sub={`${kpis.totalSopCompleted}/${kpis.totalSopExpected} completed`}
-              tone="neutral"
-            />
-            <KpiCard
-              icon={AlertTriangle}
-              label="Redo & issues"
-              value={String(kpis.totalSopRejected)}
-              sub={`${kpis.totalIssues} queries · ${kpis.totalEarlyOuts} early outs`}
-              tone={kpis.totalSopRejected > 0 ? 'red' : 'green'}
-            />
-          </div>
-
-          <div className="rpt-overview-grid">
-            {/* Overtime Leaders Card */}
-            <div className="w-card rpt-card">
-              <div className="rpt-card-head">
-                <div>
-                  <h2 className="rpt-card-title">Overtime summary</h2>
-                  <div className="rpt-card-sub w-num">
-                    {kpis.totalWorkedLabel} worked · {kpis.totalOvertimeLabel} overtime
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className="rpt-link-btn"
-                  onClick={() => setActiveTab('overtime')}
-                >
-                  View all
-                </button>
+          {/* Row 3: SOP On-time + minimal footer stats */}
+          <button
+            type="button"
+            className="rpt-metric-card rpt-metric-wide rpt-metric-subtle"
+            onClick={() => setDetailView('sops')}
+          >
+            <div className="rpt-wide-left">
+              <div className="rpt-metric-head">
+                <span className="rpt-metric-label">SOP on-time</span>
               </div>
-              {otStaff.length === 0 ? (
-                <div className="rpt-empty-mini">
-                  No overtime recorded in {report.monthLabel}.
-                </div>
-              ) : (
-                <div className="rpt-mini-list">
-                  {otStaff.slice(0, 6).map((s) => (
-                    <div key={s.id} className="rpt-mini-row">
-                      <div style={{ minWidth: 0 }}>
-                        <div className="rpt-mini-name">{s.name}</div>
-                        <div className="rpt-mini-meta w-num">
-                          {s.department} · {s.overtimeDays} {s.overtimeDays === 1 ? 'shift' : 'shifts'} · {s.totalWorkedLabel} worked
-                        </div>
-                      </div>
-                      <span className="rpt-badge is-ot w-num">+{s.overtimeLabel}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* SOPs Needing Attention */}
-            <div className="w-card rpt-card">
-              <div className="rpt-card-head">
-                <div>
-                  <h2 className="rpt-card-title">SOP punctuality check</h2>
-                  <div className="rpt-card-sub w-num">
-                    {kpis.totalSopOnTime} on time · {kpis.totalSopLate} late · {kpis.totalSopApproved} approved
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className="rpt-link-btn"
-                  onClick={() => setActiveTab('sops')}
-                >
-                  View all
-                </button>
-              </div>
-              {attentionSops.length === 0 ? (
-                <div className="rpt-empty-mini">
-                  All checklists are on track for {report.monthLabel}.
-                </div>
-              ) : (
-                <div className="rpt-mini-list">
-                  {attentionSops.map((s) => (
-                    <div key={s.id} className="rpt-mini-row">
-                      <div style={{ minWidth: 0 }}>
-                        <div className="rpt-mini-name">{s.title}</div>
-                        <div className="rpt-mini-meta w-num">
-                          {s.department} · Due {s.dueLabel} · {s.completed}/{s.expected} done
-                        </div>
-                      </div>
-                      <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-                        {s.late > 0 && (
-                          <span className="rpt-badge is-amber w-num">{s.late} late</span>
-                        )}
-                        {s.rejected > 0 && (
-                          <span className="rpt-badge is-red w-num">{s.rejected} redo</span>
-                        )}
-                        {s.late === 0 && s.rejected === 0 && s.pending > 0 && (
-                          <span className="rpt-badge is-neutral w-num">{s.pending} left</span>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="w-card rpt-card">
-            <div className="rpt-card-head">
-              <div>
-                <h2 className="rpt-card-title">Attendance &amp; break highlights</h2>
-                <div className="rpt-card-sub w-num">
-                  {report.elapsedDaysCount} elapsed {report.elapsedDaysCount === 1 ? 'day' : 'days'} tracked in {report.monthLabel}
-                </div>
-              </div>
-              <button
-                type="button"
-                className="rpt-link-btn"
-                onClick={() => setActiveTab('staff')}
-              >
-                Staff report
-              </button>
-            </div>
-            <div className="rpt-highlight-strip">
-              <div className="rpt-highlight-item">
-                <span className="rpt-highlight-val w-num">{kpis.totalPresent}</span>
-                <span className="rpt-highlight-lbl">Present days</span>
-              </div>
-              <div className="rpt-highlight-item">
-                <span className="rpt-highlight-val w-num is-red">{kpis.totalAbsent}</span>
-                <span className="rpt-highlight-lbl">Absent days</span>
-              </div>
-              <div className="rpt-highlight-item">
-                <span className="rpt-highlight-val w-num is-amber">{kpis.totalLateCheckIns}</span>
-                <span className="rpt-highlight-lbl">Late check-ins</span>
-              </div>
-              <div className="rpt-highlight-item">
-                <span className="rpt-highlight-val w-num is-amber">{kpis.totalEarlyOuts}</span>
-                <span className="rpt-highlight-lbl">Early check-outs</span>
-              </div>
-              <div className="rpt-highlight-item">
-                <span className="rpt-highlight-val w-num is-red">{kpis.totalLunchLate}</span>
-                <span className="rpt-highlight-lbl">Lunch late</span>
-              </div>
-              <div className="rpt-highlight-item">
-                <span className="rpt-highlight-val w-num">{kpis.totalWorkedLabel}</span>
-                <span className="rpt-highlight-lbl">Total worked</span>
+              <div className="rpt-metric-value w-num">{kpis.sopOnTimePct}%</div>
+              <DeltaLine dir={sopOnTimeDelta.dir} text={sopOnTimeDelta.text} />
+              <div className="rpt-metric-foot w-num">
+                {kpis.totalSopOnTime} on time · {kpis.totalSopLate} late · {kpis.totalSopRejected} redo
               </div>
             </div>
-          </div>
+            <div className="rpt-wide-right">
+              <FourMonthBarChart
+                series={sopChartData}
+                unitLabel="SOP on-time rate"
+                valueFormatter={(v) => `${v}%`}
+                barTone="green"
+                height={76}
+              />
+            </div>
+            <ChevronRight size={17} className="rpt-wide-arrow" />
+          </button>
         </div>
       )}
 
-      {/* STAFF & OVERTIME TAB */}
-      {activeTab === 'staff' && (
-        <div className="w-card rpt-card">
-          <div className="rpt-card-head">
-            <div>
-              <h2 className="rpt-card-title">Staff attendance, work &amp; overtime</h2>
-              <div className="rpt-card-sub w-num">
-                {report.staffRows.length} staff · {kpis.totalWorkedLabel} total worked · {kpis.totalOvertimeLabel} overtime
+      {/* ================================================================
+          DETAIL: ATTENDANCE
+          ================================================================ */}
+      {detailView === 'attendance' && (
+        <div className="rpt-detail-stack">
+          <div className="rpt-detail-hero">
+            <div className="rpt-detail-hero-main">
+              <div className="rpt-metric-value w-num">{kpis.attendancePct}%</div>
+              <DeltaLine dir={attendanceDelta.dir} text={attendanceDelta.text} />
+              <div className="rpt-detail-stats w-num">
+                <span><strong>{kpis.totalPresent}</strong> present</span>
+                <span><strong>{kpis.totalAbsent}</strong> absent</span>
+                <span><strong>{kpis.totalWorkedLabel}</strong> worked</span>
               </div>
             </div>
-          </div>
-          <div className="rpt-table-wrap">
-            <table className="rpt-table w-num">
-              <thead>
-                <tr>
-                  <th>Staff</th>
-                  <th>Dept</th>
-                  <th>Shift</th>
-                  <th>Present</th>
-                  <th>Absent</th>
-                  <th>Late In</th>
-                  <th>Early Out</th>
-                  <th>Worked</th>
-                  <th>Overtime</th>
-                  <th>Lunch Late</th>
-                  <th>SOPs Done</th>
-                  <th>On-Time %</th>
-                  <th>Redo</th>
-                </tr>
-              </thead>
-              <tbody>
-                {report.staffRows.length === 0 ? (
-                  <tr>
-                    <td colSpan={13} className="rpt-td-empty">
-                      No staff data found for {report.monthLabel}.
-                    </td>
-                  </tr>
-                ) : (
-                  report.staffRows.map((s) => (
-                    <tr key={s.id}>
-                      <td className="rpt-td-strong">{s.name}</td>
-                      <td>{s.department}</td>
-                      <td>{s.shiftLabel}</td>
-                      <td>
-                        <span className="rpt-inline-main">{s.presentDays}</span>
-                        <span className="rpt-inline-sub"> ({s.attendancePct}%)</span>
-                      </td>
-                      <td className={s.absentDays > 0 ? 'rpt-text-red' : ''}>{s.absentDays}</td>
-                      <td className={s.lateCheckInDays > 0 ? 'rpt-text-amber' : ''}>
-                        {s.lateCheckInDays > 0 ? `${s.lateCheckInDays} (${s.lateCheckInLabel})` : '—'}
-                      </td>
-                      <td className={s.earlyCheckOutDays > 0 ? 'rpt-text-amber' : ''}>
-                        {s.earlyCheckOutDays > 0 ? `${s.earlyCheckOutDays} (${s.earlyCheckOutLabel})` : '—'}
-                      </td>
-                      <td>{s.totalWorkedLabel}</td>
-                      <td>
-                        {s.overtimeMinutes > 0 ? (
-                          <span className="rpt-badge is-ot">
-                            +{s.overtimeLabel} ({s.overtimeDays}d)
-                          </span>
-                        ) : (
-                          '—'
-                        )}
-                      </td>
-                      <td className={s.lunchLateDays > 0 ? 'rpt-text-red' : ''}>
-                        {s.lunchLateDays > 0 ? s.lunchLateDays : '—'}
-                      </td>
-                      <td>{`${s.tasksCompleted}/${s.tasksAssigned}`}</td>
-                      <td>
-                        <span
-                          className={`rpt-badge ${
-                            s.taskOnTimePct >= 85
-                              ? 'is-green'
-                              : s.taskOnTimePct >= 65
-                              ? 'is-amber'
-                              : 'is-red'
-                          }`}
-                        >
-                          {s.taskOnTimePct}%
-                        </span>
-                      </td>
-                      <td className={s.tasksRejected > 0 ? 'rpt-text-red' : ''}>
-                        {s.tasksRejected > 0 ? s.tasksRejected : '—'}
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-              {report.staffRows.length > 0 && (
-                <tfoot>
-                  <tr>
-                    <td colSpan={3}>Total / Average</td>
-                    <td>{`${kpis.totalPresent} (${kpis.attendancePct}%)`}</td>
-                    <td>{kpis.totalAbsent}</td>
-                    <td>{`${kpis.totalLateCheckIns} (${kpis.totalLateCheckInLabel})`}</td>
-                    <td>{kpis.totalEarlyOuts}</td>
-                    <td>{kpis.totalWorkedLabel}</td>
-                    <td>
-                      <span className="rpt-badge is-ot">
-                        {kpis.totalOvertimeMinutes > 0 ? `+${kpis.totalOvertimeLabel}` : '0m'}
-                      </span>
-                    </td>
-                    <td>{kpis.totalLunchLate}</td>
-                    <td>{`${kpis.totalSopCompleted}/${kpis.totalSopExpected}`}</td>
-                    <td>{`${kpis.sopOnTimePct}%`}</td>
-                    <td>{kpis.totalSopRejected}</td>
-                  </tr>
-                </tfoot>
-              )}
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* SOP REPORT TAB */}
-      {activeTab === 'sops' && (
-        <div className="rpt-section-stack">
-          <div className="w-card rpt-card">
-            <div className="rpt-card-head">
-              <div>
-                <h2 className="rpt-card-title">Monthly SOP report (on-time vs late)</h2>
-                <div className="rpt-card-sub w-num">
-                  {report.sopReportRows.length} checklists · {kpis.totalSopOnTime} on time · {kpis.totalSopLate} late
-                </div>
-              </div>
-            </div>
-            <div className="rpt-table-wrap">
-              <table className="rpt-table w-num">
-                <thead>
-                  <tr>
-                    <th>SOP</th>
-                    <th>Dept</th>
-                    <th>Type</th>
-                    <th>Due Time</th>
-                    <th>Expected</th>
-                    <th>Done</th>
-                    <th>On Time</th>
-                    <th>Late</th>
-                    <th>Pending</th>
-                    <th>Redo</th>
-                    <th>Photos</th>
-                    <th>On-Time %</th>
-                    <th>Completion %</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {report.sopReportRows.length === 0 ? (
-                    <tr>
-                      <td colSpan={13} className="rpt-td-empty">
-                        No SOPs found for this department filter.
-                      </td>
-                    </tr>
-                  ) : (
-                    report.sopReportRows.map((s) => (
-                      <tr key={s.id}>
-                        <td className="rpt-td-strong">{s.title}</td>
-                        <td>{s.department}</td>
-                        <td>{s.typeLabel}</td>
-                        <td>{s.dueLabel}</td>
-                        <td>{s.expected}</td>
-                        <td>{s.completed}</td>
-                        <td className={s.onTime > 0 ? 'rpt-text-green' : ''}>{s.onTime}</td>
-                        <td className={s.late > 0 ? 'rpt-text-amber' : ''}>{s.late}</td>
-                        <td>{s.pending}</td>
-                        <td className={s.rejected > 0 ? 'rpt-text-red' : ''}>{s.rejected}</td>
-                        <td>{s.photoProofCount}</td>
-                        <td>
-                          <span
-                            className={`rpt-badge ${
-                              s.onTimePct >= 85
-                                ? 'is-green'
-                                : s.onTimePct >= 65
-                                ? 'is-amber'
-                                : 'is-red'
-                            }`}
-                          >
-                            {s.onTimePct}%
-                          </span>
-                        </td>
-                        <td>{s.completionPct}%</td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+            <div className="rpt-detail-hero-chart">
+              <FourMonthBarChart
+                series={attendanceChartData}
+                unitLabel="attendance"
+                valueFormatter={(v) => `${v}%`}
+                barTone="green"
+                height={84}
+              />
             </div>
           </div>
 
-          <div className="w-card rpt-card">
-            <div className="rpt-card-head">
-              <div>
-                <h2 className="rpt-card-title">SOP activity log</h2>
-                <div className="rpt-card-sub w-num">
-                  {report.sopActivityRows.length} submissions recorded in {report.monthLabel}
-                </div>
-              </div>
+          <div className="rpt-clean-panel">
+            <div className="rpt-panel-head">
+              <h2 className="rpt-panel-title">By staff</h2>
               <button
                 type="button"
                 className="rpt-link-btn"
-                onClick={() => setShowSopLog((v) => !v)}
+                onClick={() => setShowSubLog((v) => !v)}
               >
-                {showSopLog ? 'Hide log' : 'Show log'}
+                {showSubLog ? 'Staff summary' : 'Daily log'}
               </button>
             </div>
-            {showSopLog && (
+
+            {!showSubLog ? (
               <div className="rpt-table-wrap">
-                <table className="rpt-table w-num">
+                <table className="rpt-table rpt-table-minimal w-num">
                   <thead>
                     <tr>
-                      <th>Date</th>
-                      <th>SOP</th>
                       <th>Staff</th>
-                      <th>Due</th>
-                      <th>Submitted</th>
-                      <th>Timeliness</th>
-                      <th>Review</th>
+                      <th>Dept</th>
+                      <th>Present</th>
+                      <th>Absent</th>
+                      <th>Worked</th>
+                      <th>Lunch late</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {report.sopActivityRows.length === 0 ? (
+                    {report.staffRows.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="rpt-td-empty">
-                          No checklist submissions in {report.monthLabel}.
+                        <td colSpan={6} className="rpt-td-empty">
+                          No staff records for {report.monthLabel}.
                         </td>
                       </tr>
                     ) : (
-                      report.sopActivityRows.slice(0, 120).map((r) => (
-                        <tr key={r.id}>
-                          <td>{r.dateLabel}</td>
-                          <td className="rpt-td-strong">{r.sopTitle}</td>
-                          <td>{r.workerName}</td>
-                          <td>{r.dueLabel}</td>
-                          <td>{r.submittedAt}</td>
+                      report.staffRows.map((s) => (
+                        <tr key={s.id}>
+                          <td className="rpt-td-strong">{s.name}</td>
+                          <td className="rpt-td-muted">{s.department}</td>
                           <td>
-                            <span
-                              className={`rpt-badge ${
-                                r.isLate ? 'is-amber' : r.isOnTime ? 'is-green' : 'is-neutral'
-                              }`}
-                            >
-                              {r.timeliness}
-                            </span>
+                            {s.presentDays} <span className="rpt-inline-sub">({s.attendancePct}%)</span>
                           </td>
-                          <td>
-                            <span
-                              className={`rpt-badge ${
-                                r.reviewStatus === 'Approved'
-                                  ? 'is-green'
-                                  : r.reviewStatus === 'Redo'
-                                  ? 'is-red'
-                                  : 'is-neutral'
-                              }`}
-                            >
-                              {r.reviewStatus}
-                            </span>
+                          <td className={s.absentDays > 0 ? 'rpt-text-red' : 'rpt-td-muted'}>
+                            {s.absentDays}
                           </td>
+                          <td>{s.totalWorkedLabel}</td>
+                          <td className={s.lunchLateDays > 0 ? 'rpt-text-red' : 'rpt-td-muted'}>
+                            {s.lunchLateDays || '—'}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="rpt-table-wrap">
+                <table className="rpt-table rpt-table-minimal w-num">
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>Staff</th>
+                      <th>Check-in</th>
+                      <th>Check-out</th>
+                      <th>Worked</th>
+                      <th>Lunch</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {report.attendanceLogRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="rpt-td-empty">
+                          No attendance logs for {report.monthLabel}.
+                        </td>
+                      </tr>
+                    ) : (
+                      report.attendanceLogRows.slice(0, 120).map((l) => (
+                        <tr key={l.id}>
+                          <td className="rpt-td-muted">{l.dateLabel}</td>
+                          <td className="rpt-td-strong">{l.workerName}</td>
+                          <td>{l.checkIn}</td>
+                          <td>{l.checkOut}</td>
+                          <td>{l.workedLabel}</td>
+                          <td className="rpt-td-muted">{l.lunchStatusLabel}</td>
                         </tr>
                       ))
                     )}
@@ -669,89 +609,194 @@ export default function ReportsPage({
         </div>
       )}
 
-      {/* OVERTIME LOG TAB */}
-      {activeTab === 'overtime' && (
-        <div className="rpt-section-stack">
-          <div className="rpt-kpi-grid rpt-kpi-grid-4">
-            <KpiCard
-              icon={Timer}
-              label="Total overtime"
-              value={kpis.totalOvertimeLabel}
-              sub={report.monthLabel}
-              tone={kpis.totalOvertimeMinutes > 0 ? 'indigo' : 'neutral'}
-            />
-            <KpiCard
-              icon={CalendarDays}
-              label="Overtime shifts"
-              value={String(kpis.totalOvertimeShifts)}
-              sub="Past shift end / hours"
-              tone={kpis.totalOvertimeShifts > 0 ? 'indigo' : 'neutral'}
-            />
-            <KpiCard
-              icon={Users}
-              label="Staff with OT"
-              value={String(otStaff.length)}
-              sub={`of ${kpis.staffCount} staff`}
-              tone="neutral"
-            />
-            <KpiCard
-              icon={Clock}
-              label="Total worked"
-              value={kpis.totalWorkedLabel}
-              sub={`${kpis.totalPresent} total shifts`}
-              tone="green"
-            />
-          </div>
-
-          <div className="w-card rpt-card">
-            <div className="rpt-card-head">
-              <div>
-                <h2 className="rpt-card-title">Overtime totals by staff</h2>
-                <div className="rpt-card-sub">
-                  Ranked by total overtime hours this month
-                </div>
+      {/* ================================================================
+          DETAIL: ON-TIME CHECK-INS
+          ================================================================ */}
+      {detailView === 'ontime' && (
+        <div className="rpt-detail-stack">
+          <div className="rpt-detail-hero">
+            <div className="rpt-detail-hero-main">
+              <div className="rpt-metric-value w-num">{kpis.onTimeCheckInPct}%</div>
+              <DeltaLine dir={onTimeCheckInDelta.dir} text={onTimeCheckInDelta.text} />
+              <div className="rpt-detail-stats w-num">
+                <span><strong>{kpis.totalLateCheckIns}</strong> late check-ins</span>
+                <span><strong>{kpis.totalLateCheckInLabel}</strong> total late</span>
+                <span><strong>{kpis.totalEarlyOuts}</strong> early outs</span>
               </div>
             </div>
-            {otStaff.length === 0 ? (
-              <div className="rpt-empty-mini">
-                No staff worked overtime in {report.monthLabel}.
+            <div className="rpt-detail-hero-chart">
+              <FourMonthBarChart
+                series={onTimeChartData}
+                unitLabel="on-time check-ins"
+                valueFormatter={(v) => `${v}%`}
+                barTone="ink"
+                height={84}
+              />
+            </div>
+          </div>
+
+          <div className="rpt-clean-panel">
+            <div className="rpt-panel-head">
+              <h2 className="rpt-panel-title">Punctuality by staff</h2>
+              <button
+                type="button"
+                className="rpt-link-btn"
+                onClick={() => setShowSubLog((v) => !v)}
+              >
+                {showSubLog ? 'Staff summary' : `Late log (${lateCheckInLogs.length})`}
+              </button>
+            </div>
+
+            {!showSubLog ? (
+              <div className="rpt-table-wrap">
+                <table className="rpt-table rpt-table-minimal w-num">
+                  <thead>
+                    <tr>
+                      <th>Staff</th>
+                      <th>Shift</th>
+                      <th>Present</th>
+                      <th>Late in</th>
+                      <th>Late time</th>
+                      <th>Early out</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {report.staffRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="rpt-td-empty">
+                          No staff records for {report.monthLabel}.
+                        </td>
+                      </tr>
+                    ) : (
+                      [...report.staffRows]
+                        .sort((a, b) => b.lateCheckInMinutes - a.lateCheckInMinutes || a.name.localeCompare(b.name))
+                        .map((s) => (
+                          <tr key={s.id}>
+                            <td className="rpt-td-strong">{s.name}</td>
+                            <td className="rpt-td-muted">{s.shiftLabel}</td>
+                            <td>{s.presentDays}</td>
+                            <td className={s.lateCheckInDays > 0 ? 'rpt-text-amber' : 'rpt-td-muted'}>
+                              {s.lateCheckInDays || '—'}
+                            </td>
+                            <td className={s.lateCheckInMinutes > 0 ? 'rpt-text-amber' : 'rpt-td-muted'}>
+                              {s.lateCheckInLabel}
+                            </td>
+                            <td className={s.earlyCheckOutDays > 0 ? 'rpt-text-amber' : 'rpt-td-muted'}>
+                              {s.earlyCheckOutDays > 0 ? `${s.earlyCheckOutDays} (${s.earlyCheckOutLabel})` : '—'}
+                            </td>
+                          </tr>
+                        ))
+                    )}
+                  </tbody>
+                </table>
               </div>
             ) : (
-              <div className="rpt-mini-list">
+              <div className="rpt-table-wrap">
+                <table className="rpt-table rpt-table-minimal w-num">
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>Staff</th>
+                      <th>Shift</th>
+                      <th>Checked in</th>
+                      <th>Delay</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {lateCheckInLogs.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="rpt-td-empty">
+                          No late check-ins recorded in {report.monthLabel}.
+                        </td>
+                      </tr>
+                    ) : (
+                      lateCheckInLogs.map((l) => (
+                        <tr key={l.id}>
+                          <td className="rpt-td-muted">{l.dateLabel}</td>
+                          <td className="rpt-td-strong">{l.workerName}</td>
+                          <td className="rpt-td-muted">{l.shiftLabel}</td>
+                          <td>{l.checkIn}</td>
+                          <td className="rpt-text-amber">{l.punctuality}</td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================
+          DETAIL: OVERTIME (who did overtime & when + 4-month comparison)
+          ================================================================ */}
+      {detailView === 'overtime' && (
+        <div className="rpt-detail-stack">
+          <div className="rpt-detail-hero">
+            <div className="rpt-detail-hero-main">
+              <div className="rpt-metric-value w-num">{kpis.totalOvertimeLabel}</div>
+              <DeltaLine dir={overtimeDelta.dir} text={overtimeDelta.text} tone="inverse" />
+              <div className="rpt-detail-stats w-num">
+                <span><strong>{kpis.totalOvertimeShifts}</strong> shifts</span>
+                <span><strong>{otStaff.length}</strong> staff</span>
+                <span><strong>{kpis.totalWorkedLabel}</strong> total worked</span>
+              </div>
+            </div>
+            <div className="rpt-detail-hero-chart">
+              <FourMonthBarChart
+                series={overtimeChartData}
+                unitLabel="overtime hours"
+                valueFormatter={formatShortHours}
+                barTone="indigo"
+                height={92}
+              />
+            </div>
+          </div>
+
+          {/* Per-staff overtime summary */}
+          <div className="rpt-clean-panel">
+            <div className="rpt-panel-head">
+              <h2 className="rpt-panel-title">Overtime by staff</h2>
+              <span className="rpt-panel-meta w-num">{otStaff.length} with OT</span>
+            </div>
+            {otStaff.length === 0 ? (
+              <div className="rpt-empty-clean">No overtime recorded in {report.monthLabel}.</div>
+            ) : (
+              <div className="rpt-clean-list">
                 {otStaff.map((s) => (
-                  <div key={s.id} className="rpt-mini-row">
+                  <div key={s.id} className="rpt-clean-row">
                     <div style={{ minWidth: 0 }}>
-                      <div className="rpt-mini-name">{s.name}</div>
-                      <div className="rpt-mini-meta w-num">
-                        {s.department} · Shift {s.shiftLabel} · {s.overtimeDays} OT {s.overtimeDays === 1 ? 'shift' : 'shifts'} · {s.totalWorkedLabel} worked
+                      <div className="rpt-clean-name">{s.name}</div>
+                      <div className="rpt-clean-meta w-num">
+                        {s.department} · {s.shiftLabel} · {s.overtimeDays} {s.overtimeDays === 1 ? 'shift' : 'shifts'}
                       </div>
                     </div>
-                    <span className="rpt-badge is-ot w-num">+{s.overtimeLabel}</span>
+                    <div className="rpt-clean-right w-num">
+                      <span className="rpt-badge is-ot">+{s.overtimeLabel}</span>
+                    </div>
                   </div>
                 ))}
               </div>
             )}
           </div>
 
-          <div className="w-card rpt-card">
-            <div className="rpt-card-head">
-              <div>
-                <h2 className="rpt-card-title">Overtime shift details</h2>
-                <div className="rpt-card-sub w-num">
-                  Every shift worked past scheduled check-out time or work-hours target
-                </div>
-              </div>
+          {/* Detailed shift-by-shift overtime log (who & when) */}
+          <div className="rpt-clean-panel">
+            <div className="rpt-panel-head">
+              <h2 className="rpt-panel-title">Who worked overtime &amp; when</h2>
+              <span className="rpt-panel-meta w-num">{report.overtimeShiftRows.length} entries</span>
             </div>
             <div className="rpt-table-wrap">
-              <table className="rpt-table w-num">
+              <table className="rpt-table rpt-table-minimal w-num">
                 <thead>
                   <tr>
                     <th>Date</th>
                     <th>Staff</th>
                     <th>Dept</th>
                     <th>Shift</th>
-                    <th>Check-In</th>
-                    <th>Check-Out</th>
+                    <th>In</th>
+                    <th>Out</th>
                     <th>Worked</th>
                     <th>Overtime</th>
                   </tr>
@@ -760,16 +805,16 @@ export default function ReportsPage({
                   {report.overtimeShiftRows.length === 0 ? (
                     <tr>
                       <td colSpan={8} className="rpt-td-empty">
-                        No overtime shifts recorded in {report.monthLabel}.
+                        No overtime shifts in {report.monthLabel}.
                       </td>
                     </tr>
                   ) : (
                     report.overtimeShiftRows.map((r) => (
                       <tr key={r.id}>
-                        <td>{r.dateLabel}</td>
+                        <td className="rpt-td-muted">{r.dateLabel}</td>
                         <td className="rpt-td-strong">{r.workerName}</td>
-                        <td>{r.department}</td>
-                        <td>{r.shiftLabel}</td>
+                        <td className="rpt-td-muted">{r.department}</td>
+                        <td className="rpt-td-muted">{r.shiftLabel}</td>
                         <td>{r.checkIn}</td>
                         <td>{r.checkOut}</td>
                         <td>{r.workedLabel}</td>
@@ -785,19 +830,143 @@ export default function ReportsPage({
           </div>
         </div>
       )}
-    </div>
-  );
-}
 
-function KpiCard({ icon: Icon, label, value, sub, tone = 'neutral' }) {
-  return (
-    <div className={`rpt-kpi-card is-${tone}`}>
-      <div className="rpt-kpi-top">
-        <Icon size={14} strokeWidth={2.5} />
-        <span>{label}</span>
-      </div>
-      <div className="rpt-kpi-val w-num">{value}</div>
-      <div className="rpt-kpi-sub w-num">{sub}</div>
+      {/* ================================================================
+          DETAIL: SOP ON-TIME REPORT
+          ================================================================ */}
+      {detailView === 'sops' && (
+        <div className="rpt-detail-stack">
+          <div className="rpt-detail-hero">
+            <div className="rpt-detail-hero-main">
+              <div className="rpt-metric-value w-num">{kpis.sopOnTimePct}%</div>
+              <DeltaLine dir={sopOnTimeDelta.dir} text={sopOnTimeDelta.text} />
+              <div className="rpt-detail-stats w-num">
+                <span><strong>{kpis.totalSopOnTime}</strong> on time</span>
+                <span><strong>{kpis.totalSopLate}</strong> late</span>
+                <span><strong>{kpis.sopCompletionPct}%</strong> completed</span>
+              </div>
+            </div>
+            <div className="rpt-detail-hero-chart">
+              <FourMonthBarChart
+                series={sopChartData}
+                unitLabel="SOP on-time"
+                valueFormatter={(v) => `${v}%`}
+                barTone="green"
+                height={84}
+              />
+            </div>
+          </div>
+
+          <div className="rpt-clean-panel">
+            <div className="rpt-panel-head">
+              <h2 className="rpt-panel-title">Checklist summary</h2>
+              <button
+                type="button"
+                className="rpt-link-btn"
+                onClick={() => setShowSubLog((v) => !v)}
+              >
+                {showSubLog ? 'SOP summary' : 'Activity log'}
+              </button>
+            </div>
+
+            {!showSubLog ? (
+              <div className="rpt-table-wrap">
+                <table className="rpt-table rpt-table-minimal w-num">
+                  <thead>
+                    <tr>
+                      <th>SOP</th>
+                      <th>Dept</th>
+                      <th>Due</th>
+                      <th>On time</th>
+                      <th>Late</th>
+                      <th>Pending</th>
+                      <th>Redo</th>
+                      <th>On-time %</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {report.sopReportRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} className="rpt-td-empty">
+                          No checklists found for {report.monthLabel}.
+                        </td>
+                      </tr>
+                    ) : (
+                      report.sopReportRows.map((s) => (
+                        <tr key={s.id}>
+                          <td className="rpt-td-strong">{s.title}</td>
+                          <td className="rpt-td-muted">{s.department}</td>
+                          <td className="rpt-td-muted">{s.dueLabel}</td>
+                          <td className={s.onTime > 0 ? 'rpt-text-green' : 'rpt-td-muted'}>{s.onTime}</td>
+                          <td className={s.late > 0 ? 'rpt-text-amber' : 'rpt-td-muted'}>{s.late}</td>
+                          <td className="rpt-td-muted">{s.pending}</td>
+                          <td className={s.rejected > 0 ? 'rpt-text-red' : 'rpt-td-muted'}>{s.rejected}</td>
+                          <td>
+                            <span
+                              className={`rpt-badge ${
+                                s.onTimePct >= 85
+                                  ? 'is-green'
+                                  : s.onTimePct >= 65
+                                  ? 'is-amber'
+                                  : 'is-red'
+                              }`}
+                            >
+                              {s.onTimePct}%
+                            </span>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="rpt-table-wrap">
+                <table className="rpt-table rpt-table-minimal w-num">
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>SOP</th>
+                      <th>Staff</th>
+                      <th>Submitted</th>
+                      <th>Status</th>
+                      <th>Review</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {report.sopActivityRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="rpt-td-empty">
+                          No checklist activity in {report.monthLabel}.
+                        </td>
+                      </tr>
+                    ) : (
+                      report.sopActivityRows.slice(0, 120).map((r) => (
+                        <tr key={r.id}>
+                          <td className="rpt-td-muted">{r.dateLabel}</td>
+                          <td className="rpt-td-strong">{r.sopTitle}</td>
+                          <td>{r.workerName}</td>
+                          <td className="rpt-td-muted">{r.submittedAt}</td>
+                          <td>
+                            <span
+                              className={`rpt-badge ${
+                                r.isLate ? 'is-amber' : r.isOnTime ? 'is-green' : 'is-neutral'
+                              }`}
+                            >
+                              {r.timeliness}
+                            </span>
+                          </td>
+                          <td className="rpt-td-muted">{r.reviewStatus}</td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
