@@ -1,4 +1,5 @@
 import { supabase } from './supabase.js';
+import { notifyTaskApprovedPush, notifyTaskRejectedPush } from './pushNotifications.js';
 
 const REVIEWS_LOCAL_KEY = 'sop_fast_completion_reviews_v1';
 export const REVIEW_CHANGED_EVENT = 'sop-fast-review-changed';
@@ -111,6 +112,7 @@ export async function syncUnsyncedLocalReviews(completions = [], managerId) {
       const { error } = await approveCompletion({
         completion: c,
         managerId: local.reviewed_by || managerId,
+        notify: false,
       });
       if (!error) changed = true;
     }
@@ -128,7 +130,7 @@ export function clearReviewOnResubmit(completion) {
   }
 }
 
-export async function approveCompletion({ completion, managerId }) {
+export async function approveCompletion({ completion, managerId, notify = true }) {
   if (!completion?.id) return { error: new Error('Missing completion record.') };
   const nowIso = new Date().toISOString();
   const patch = {
@@ -175,6 +177,7 @@ export async function approveCompletion({ completion, managerId }) {
   const map = readLocalMap();
   map[getReviewKey(completion)] = patch;
   writeLocalMap(map);
+  if (notify) notifyTaskApprovedPush(completion.id);
   return { error: null };
 }
 
@@ -226,6 +229,7 @@ export async function rejectCompletion({ completion, sop, managerId, restaurantI
   const map = readLocalMap();
   map[getReviewKey(completion)] = reviewPatch;
   writeLocalMap(map);
+  notifyTaskRejectedPush(completion.id, cleanReason);
 
   return { error: null };
 }

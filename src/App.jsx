@@ -40,12 +40,18 @@ export default function App() {
   }, []);
 
   const bannerVariant =
-    banner?.kind === 'task_completed'
+    banner?.kind === 'task_completed' || banner?.kind === 'task_approved'
       ? 'is-completed'
       : banner?.kind === 'task_assigned'
       ? 'is-assigned'
-      : banner?.kind === 'task_overdue' || banner?.kind === 'manager_overdue'
+      : banner?.kind === 'task_rejected' || banner?.kind === 'task_overdue' || banner?.kind === 'manager_overdue'
       ? 'is-overdue'
+      : banner?.kind === 'attendance_checkin'
+      ? 'is-checkin'
+      : banner?.kind === 'attendance_checkout'
+      ? 'is-checkout'
+      : banner?.kind === 'holiday'
+      ? 'is-holiday'
       : '';
 
   const bannerNode = banner ? (

@@ -293,9 +293,10 @@ Deno.serve(async (req) => {
       const result = await sendPushToSubscriptions(subs as PushSubscriptionRow[], {
         title,
         body: msg,
-        url: "/",
+        url: "/?tab=tasks",
         tag: `notice-${notice.id}`,
         renotify: true,
+        data: { kind: "notice", noticeId: notice.id },
       });
 
       if (result.goneIds.length > 0) {
@@ -567,6 +568,368 @@ Deno.serve(async (req) => {
             day_key: dayKey,
             dedupe_key: `task_completed:${completion.id}:${completion.updated_at || completion.completed_at}`,
             title,
+            body: msg,
+            delivered_count: result.delivered,
+            failed_count: result.failed,
+          },
+          { onConflict: "dedupe_key", ignoreDuplicates: true },
+        )
+        .then(() => undefined, () => undefined);
+
+      return json({ ok: true, ...result });
+    }
+
+    if (action === "notify_task_rejected" || action === "notify_task_approved") {
+      if (caller.role !== "owner" && caller.role !== "manager") {
+        return json({ error: "Only managers or owners can send task review alerts" }, 403);
+      }
+      if (!vapid.configured) {
+        return json({ ok: false, reason: "vapid_not_configured", delivered: 0 });
+      }
+
+      const completionId = typeof body?.completionId === "string" ? body.completionId.trim() : "";
+      if (!completionId) {
+        return json({ error: "completionId is required" }, 400);
+      }
+
+      const { data: completion } = await adminClient
+        .from("completions")
+        .select("id, sop_id, worker_id, day_key")
+        .eq("id", completionId)
+        .maybeSingle();
+
+      if (!completion) {
+        return json({ error: "Completion not found" }, 404);
+      }
+
+      const { data: sop } = await adminClient
+        .from("sops")
+        .select("id, restaurant_id, title")
+        .eq("id", completion.sop_id)
+        .eq("restaurant_id", caller.restaurant_id)
+        .maybeSingle();
+
+      if (!sop) {
+        return json({ error: "Task not found" }, 404);
+      }
+
+      const { data: workerProfile } = await adminClient
+        .from("profiles")
+        .select("id")
+        .eq("id", completion.worker_id)
+        .eq("restaurant_id", caller.restaurant_id)
+        .maybeSingle();
+
+      if (!workerProfile) {
+        return json({ error: "Worker not found" }, 404);
+      }
+
+      const { data: pref } = await adminClient
+        .from("notification_preferences")
+        .select("push_enabled")
+        .eq("user_id", completion.worker_id)
+        .maybeSingle();
+
+      if (pref?.push_enabled === false) {
+        return json({ ok: true, delivered: 0, failed: 0 });
+      }
+
+      const { data: subs } = await adminClient
+        .from("push_subscriptions")
+        .select("id, endpoint, p256dh, auth, user_id")
+        .eq("restaurant_id", caller.restaurant_id)
+        .eq("enabled", true)
+        .eq("user_id", completion.worker_id);
+
+      if (!subs || subs.length === 0) {
+        return json({ ok: true, delivered: 0, failed: 0 });
+      }
+
+      const isReject = action === "notify_task_rejected";
+      const sopTitle = String(sop.title || "your task").trim();
+      const managerName = String(caller.full_name || "Manager").trim();
+      const cleanReason = typeof body?.reason === "string" ? body.reason.trim().slice(0, 180) : "";
+
+      const title = isReject ? `Redo requested: ${sopTitle}` : `Approved: ${sopTitle}`;
+      const msg = isReject
+        ? cleanReason
+          ? `${managerName}: ${cleanReason}`
+          : `${managerName} asked you to redo this task.`
+        : `Great work! ${managerName} approved your submission.`;
+      const kind = isReject ? "task_rejected" : "task_approved";
+      const deepLink = `/?tab=tasks&sop=${encodeURIComponent(sop.id)}`;
+
+      const result = await sendPushToSubscriptions(subs as PushSubscriptionRow[], {
+        title: title.slice(0, 120),
+        body: msg,
+        url: deepLink,
+        tag: `task-review-${kind}-${completion.id}`,
+        renotify: true,
+        data: { kind, sopId: sop.id, completionId: completion.id },
+      });
+
+      if (result.goneIds.length > 0) {
+        await adminClient.from("push_subscriptions").delete().in("id", result.goneIds);
+      }
+
+      await adminClient
+        .from("notification_dispatch_log")
+        .insert({
+          restaurant_id: caller.restaurant_id,
+          user_id: completion.worker_id,
+          sop_id: sop.id,
+          kind,
+          day_key: String(completion.day_key || new Date().toISOString().slice(0, 10)),
+          dedupe_key: `${kind}:${completion.id}:${Date.now()}`,
+          title: title.slice(0, 120),
+          body: msg,
+          delivered_count: result.delivered,
+          failed_count: result.failed,
+        })
+        .then(() => undefined, () => undefined);
+
+      return json({ ok: true, ...result });
+    }
+
+    if (action === "notify_attendance") {
+      if (!vapid.configured) {
+        return json({ ok: false, reason: "vapid_not_configured", delivered: 0 });
+      }
+
+      const eventType = body?.eventType === "checkout" ? "checkout" : "checkin";
+      const eventIso = typeof body?.eventTime === "string" && body.eventTime ? body.eventTime : new Date().toISOString();
+      const eventDate = Number.isNaN(Date.parse(eventIso)) ? new Date() : new Date(eventIso);
+      const fallbackTz = isValidTimezone(body?.timezone) ? body.timezone : "UTC";
+      const outletId = typeof body?.outletId === "string" ? body.outletId.trim() : "";
+
+      let outletName = "";
+      if (outletId) {
+        const { data: outlet } = await adminClient
+          .from("outlets")
+          .select("name")
+          .eq("id", outletId)
+          .eq("restaurant_id", caller.restaurant_id)
+          .maybeSingle();
+        if (outlet?.name) outletName = String(outlet.name).trim();
+      }
+
+      const { data: managers } = await adminClient
+        .from("profiles")
+        .select("id")
+        .eq("restaurant_id", caller.restaurant_id)
+        .in("role", ["owner", "manager"]);
+
+      const managerIds = (managers || []).map((m: { id: string }) => m.id);
+      if (managerIds.length === 0) {
+        return json({ ok: true, delivered: 0, failed: 0 });
+      }
+
+      const { data: prefsRows } = await adminClient
+        .from("notification_preferences")
+        .select("user_id, push_enabled, timezone")
+        .in("user_id", managerIds);
+
+      const prefByUser = new Map<string, { push_enabled?: boolean; timezone?: string }>();
+      (prefsRows || []).forEach((p: { user_id: string; push_enabled?: boolean; timezone?: string }) => {
+        prefByUser.set(p.user_id, p);
+      });
+
+      const allowedIds = managerIds.filter((id) => prefByUser.get(id)?.push_enabled !== false);
+      if (allowedIds.length === 0) {
+        return json({ ok: true, delivered: 0, failed: 0 });
+      }
+
+      const { data: subs } = await adminClient
+        .from("push_subscriptions")
+        .select("id, endpoint, p256dh, auth, user_id")
+        .eq("restaurant_id", caller.restaurant_id)
+        .eq("enabled", true)
+        .in("user_id", allowedIds);
+
+      if (!subs || subs.length === 0) {
+        return json({ ok: true, delivered: 0, failed: 0 });
+      }
+
+      const formatExactTime = (tz: string) => {
+        try {
+          return new Intl.DateTimeFormat("en-US", {
+            timeZone: tz,
+            hour: "numeric",
+            minute: "2-digit",
+            hour12: true,
+          }).format(eventDate);
+        } catch {
+          return new Intl.DateTimeFormat("en-US", {
+            timeZone: "UTC",
+            hour: "numeric",
+            minute: "2-digit",
+            hour12: true,
+          }).format(eventDate);
+        }
+      };
+
+      const workerName = String(caller.full_name || "A team member").trim();
+      const kind = eventType === "checkout" ? "attendance_checkout" : "attendance_checkin";
+      const title = eventType === "checkout" ? "Staff checked out" : "Staff checked in";
+      const verb = eventType === "checkout" ? "checked out" : "checked in";
+      const placeSuffix = outletName ? ` (${outletName})` : "";
+
+      let delivered = 0;
+      let failed = 0;
+      const goneIds: string[] = [];
+
+      // Group subscriptions by each manager's local timezone so the timestamp matches their clock
+      const byTz = new Map<string, PushSubscriptionRow[]>();
+      (subs as PushSubscriptionRow[]).forEach((s) => {
+        const userTz = s.user_id ? prefByUser.get(s.user_id)?.timezone : undefined;
+        const tz = isValidTimezone(userTz) ? userTz : fallbackTz;
+        const arr = byTz.get(tz) || [];
+        arr.push(s);
+        byTz.set(tz, arr);
+      });
+
+      for (const [tz, group] of byTz.entries()) {
+        const timeText = formatExactTime(tz);
+        const msg = `${workerName} ${verb} at ${timeText}${placeSuffix}.`;
+        const res = await sendPushToSubscriptions(group, {
+          title,
+          body: msg,
+          url: "/?tab=team",
+          tag: `attendance-${kind}-${caller.id}-${eventDate.toISOString().slice(0, 10)}`,
+          renotify: true,
+          data: { kind, workerId: caller.id, eventType },
+        });
+        delivered += res.delivered;
+        failed += res.failed;
+        goneIds.push(...res.goneIds);
+      }
+
+      if (goneIds.length > 0) {
+        await adminClient.from("push_subscriptions").delete().in("id", goneIds);
+      }
+
+      const fallbackTimeText = formatExactTime(fallbackTz);
+      await adminClient
+        .from("notification_dispatch_log")
+        .insert({
+          restaurant_id: caller.restaurant_id,
+          user_id: caller.id,
+          kind,
+          day_key: eventDate.toISOString().slice(0, 10),
+          dedupe_key: `${kind}:${caller.id}:${eventDate.toISOString().slice(0, 10)}`,
+          title,
+          body: `${workerName} ${verb} at ${fallbackTimeText}${placeSuffix}.`,
+          delivered_count: delivered,
+          failed_count: failed,
+        })
+        .then(() => undefined, () => undefined);
+
+      return json({ ok: true, delivered, failed });
+    }
+
+    if (action === "notify_holiday") {
+      if (caller.role !== "owner" && caller.role !== "manager") {
+        return json({ error: "Only managers or owners can announce holidays" }, 403);
+      }
+      if (!vapid.configured) {
+        return json({ ok: false, reason: "vapid_not_configured", delivered: 0 });
+      }
+
+      const holidayId = typeof body?.holidayId === "string" ? body.holidayId.trim() : "";
+      if (!holidayId) {
+        return json({ error: "holidayId is required" }, 400);
+      }
+
+      const { data: holiday } = await adminClient
+        .from("holidays")
+        .select("id, restaurant_id, title, holiday_date, details")
+        .eq("id", holidayId)
+        .eq("restaurant_id", caller.restaurant_id)
+        .maybeSingle();
+
+      if (!holiday) {
+        return json({ error: "Holiday not found" }, 404);
+      }
+
+      const { data: workers } = await adminClient
+        .from("profiles")
+        .select("id")
+        .eq("restaurant_id", caller.restaurant_id)
+        .eq("role", "worker");
+
+      const targetIds = (workers || []).map((w: { id: string }) => w.id);
+      if (targetIds.length === 0) {
+        return json({ ok: true, delivered: 0, failed: 0 });
+      }
+
+      const { data: prefsRows } = await adminClient
+        .from("notification_preferences")
+        .select("user_id, push_enabled, notice_alerts")
+        .in("user_id", targetIds);
+
+      const optedOut = new Set(
+        (prefsRows || [])
+          .filter(
+            (p: { push_enabled?: boolean; notice_alerts?: boolean }) =>
+              p.push_enabled === false || p.notice_alerts === false,
+          )
+          .map((p: { user_id: string }) => p.user_id),
+      );
+
+      const allowedIds = targetIds.filter((id) => !optedOut.has(id));
+      if (allowedIds.length === 0) {
+        return json({ ok: true, delivered: 0, failed: 0 });
+      }
+
+      const { data: subs } = await adminClient
+        .from("push_subscriptions")
+        .select("id, endpoint, p256dh, auth, user_id")
+        .eq("restaurant_id", caller.restaurant_id)
+        .eq("enabled", true)
+        .in("user_id", allowedIds);
+
+      if (!subs || subs.length === 0) {
+        return json({ ok: true, delivered: 0, failed: 0 });
+      }
+
+      let dateText = String(holiday.holiday_date || "");
+      if (/^\d{4}-\d{2}-\d{2}$/.test(dateText)) {
+        const [y, m, d] = dateText.split("-").map(Number);
+        dateText = new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-US", {
+          timeZone: "UTC",
+          weekday: "short",
+          month: "short",
+          day: "numeric",
+        });
+      }
+
+      const title = `Holiday: ${holiday.title || "Upcoming holiday"}`;
+      const detailSuffix = holiday.details ? ` — ${String(holiday.details).trim()}` : "";
+      const msg = `${dateText}${detailSuffix}`.slice(0, 200);
+
+      const result = await sendPushToSubscriptions(subs as PushSubscriptionRow[], {
+        title: title.slice(0, 120),
+        body: msg,
+        url: "/?tab=tasks",
+        tag: `holiday-${holiday.id}`,
+        renotify: true,
+        data: { kind: "holiday", holidayId: holiday.id },
+      });
+
+      if (result.goneIds.length > 0) {
+        await adminClient.from("push_subscriptions").delete().in("id", result.goneIds);
+      }
+
+      await adminClient
+        .from("notification_dispatch_log")
+        .upsert(
+          {
+            restaurant_id: caller.restaurant_id,
+            user_id: caller.id,
+            kind: "holiday",
+            day_key: String(holiday.holiday_date || new Date().toISOString().slice(0, 10)),
+            dedupe_key: `holiday:${holiday.id}`,
+            title: title.slice(0, 120),
             body: msg,
             delivered_count: result.delivered,
             failed_count: result.failed,

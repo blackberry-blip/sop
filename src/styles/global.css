@@ -2673,6 +2673,15 @@ body {
 .sop-push-banner.is-overdue {
   background: linear-gradient(135deg, #d97706 0%, #ea580c 60%, #dc2626 100%);
 }
+.sop-push-banner.is-checkin {
+  background: linear-gradient(135deg, #0d9488 0%, #10b981 100%);
+}
+.sop-push-banner.is-checkout {
+  background: linear-gradient(135deg, #475569 0%, #4f46e5 100%);
+}
+.sop-push-banner.is-holiday {
+  background: linear-gradient(135deg, #ec4899 0%, #8b5cf6 60%, #6366f1 100%);
+}
 .sop-push-banner-icon {
   width: 38px;
   height: 38px;

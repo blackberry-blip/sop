@@ -1,5 +1,6 @@
 import { supabase } from './supabase.js';
 import { todayKey } from './api.js';
+import { notifyAttendancePush } from './pushNotifications.js';
 
 const ATTENDANCE_LOCAL_KEY = 'sop_fast_attendance_logs_v1';
 const CHECKOUT_LOCAL_KEY = 'sop_fast_attendance_checkouts_v1';
@@ -246,6 +247,11 @@ export async function recordAttendanceCheckIn({
   const { data, error } = await supabase.from('attendance_logs').insert(payload).select().single();
   if (!error) {
     if (typeof window !== 'undefined') window.dispatchEvent(new Event(ATTENDANCE_CHANGED_EVENT));
+    notifyAttendancePush({
+      eventType: 'checkin',
+      eventTime: data?.checked_in_at || payload.checked_in_at,
+      outletId: data?.outlet_id || outletId || null,
+    });
     return { data, error: null };
   }
   if (!isMissingAttendanceTableError(error)) {
@@ -280,11 +286,21 @@ export async function recordAttendanceCheckOut({ log, workerId, dayKey = todayKe
       .single();
     if (!error && data) {
       saveCheckOutFallback(targetWorkerId, targetDayKey, data.checked_out_at || checkedOutAt);
+      notifyAttendancePush({
+        eventType: 'checkout',
+        eventTime: data.checked_out_at || checkedOutAt,
+        outletId: data.outlet_id || log?.outlet_id || null,
+      });
       return { data, error: null };
     }
     if (error && !isMissingAttendanceTableError(error) && !isMissingCheckOutColumnError(error)) {
       // RLS might block update before migration — store locally and return soft success
       saveCheckOutFallback(targetWorkerId, targetDayKey, checkedOutAt);
+      notifyAttendancePush({
+        eventType: 'checkout',
+        eventTime: checkedOutAt,
+        outletId: log?.outlet_id || null,
+      });
       return { data: { ...log, checked_out_at: checkedOutAt }, error: null };
     }
   }

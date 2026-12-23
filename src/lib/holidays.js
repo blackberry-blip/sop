@@ -1,4 +1,5 @@
 import { supabase } from './supabase.js';
+import { notifyHolidayPush } from './pushNotifications.js';
 
 const HOLIDAYS_LOCAL_KEY = 'sop_fast_holidays_local_v1';
 export const HOLIDAYS_CHANGED_EVENT = 'sop-fast-holidays-changed';
@@ -88,7 +89,10 @@ export async function createHoliday({ restaurantId, createdBy, title, holidayDat
   };
 
   const { data, error } = await supabase.from('holidays').insert(payload).select().single();
-  if (!error) return { data, error: null };
+  if (!error) {
+    if (data?.id) notifyHolidayPush(data.id);
+    return { data, error: null };
+  }
   if (!isMissingHolidaysTableError(error)) return { data: null, error };
 
   const newRow = {

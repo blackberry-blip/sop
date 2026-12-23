@@ -287,24 +287,110 @@ export async function notifyNoticePush(noticeId) {
 }
 
 export async function notifyTaskAssignedPush(sopId, workerIds = []) {
-  if (!sopId || !Array.isArray(workerIds) || workerIds.length === 0 || isMockSupabase) return;
+  if (!sopId || !Array.isArray(workerIds) || workerIds.length === 0 || isMockSupabase) return { ok: false };
   try {
-    await supabase.functions.invoke('push-subscribe', {
+    const { data, error } = await supabase.functions.invoke('push-subscribe', {
       body: { action: 'notify_task_assigned', sopId, workerIds },
     });
-  } catch {
-    // Non-blocking best-effort push
+    if (error || data?.error) {
+      console.warn('[SOP-Fast] Task assigned push failed:', data?.error || error?.message || error);
+      return { ok: false, error: data?.error || error?.message };
+    }
+    return { ok: true, ...data };
+  } catch (err) {
+    console.warn('[SOP-Fast] Task assigned push exception:', err);
+    return { ok: false, error: err?.message };
   }
 }
 
 export async function notifyTaskCompletedPush(completionId) {
-  if (!completionId || isMockSupabase) return;
+  if (!completionId || isMockSupabase) return { ok: false };
   try {
-    await supabase.functions.invoke('push-subscribe', {
+    const { data, error } = await supabase.functions.invoke('push-subscribe', {
       body: { action: 'notify_task_completed', completionId },
     });
-  } catch {
-    // Non-blocking best-effort push
+    if (error || data?.error) {
+      console.warn('[SOP-Fast] Task completed push failed:', data?.error || error?.message || error);
+      return { ok: false, error: data?.error || error?.message };
+    }
+    return { ok: true, ...data };
+  } catch (err) {
+    console.warn('[SOP-Fast] Task completed push exception:', err);
+    return { ok: false, error: err?.message };
+  }
+}
+
+export async function notifyTaskRejectedPush(completionId, reason = '') {
+  if (!completionId || isMockSupabase) return { ok: false };
+  try {
+    const { data, error } = await supabase.functions.invoke('push-subscribe', {
+      body: { action: 'notify_task_rejected', completionId, reason },
+    });
+    if (error || data?.error) {
+      console.warn('[SOP-Fast] Redo push failed:', data?.error || error?.message || error);
+      return { ok: false, error: data?.error || error?.message };
+    }
+    return { ok: true, ...data };
+  } catch (err) {
+    console.warn('[SOP-Fast] Redo push exception:', err);
+    return { ok: false, error: err?.message };
+  }
+}
+
+export async function notifyTaskApprovedPush(completionId) {
+  if (!completionId || isMockSupabase) return { ok: false };
+  try {
+    const { data, error } = await supabase.functions.invoke('push-subscribe', {
+      body: { action: 'notify_task_approved', completionId },
+    });
+    if (error || data?.error) {
+      console.warn('[SOP-Fast] Approval push failed:', data?.error || error?.message || error);
+      return { ok: false, error: data?.error || error?.message };
+    }
+    return { ok: true, ...data };
+  } catch (err) {
+    console.warn('[SOP-Fast] Approval push exception:', err);
+    return { ok: false, error: err?.message };
+  }
+}
+
+export async function notifyAttendancePush({ eventType, eventTime, outletId = null }) {
+  if (isMockSupabase) return { ok: false };
+  try {
+    const { data, error } = await supabase.functions.invoke('push-subscribe', {
+      body: {
+        action: 'notify_attendance',
+        eventType: eventType === 'checkout' ? 'checkout' : 'checkin',
+        eventTime: eventTime || new Date().toISOString(),
+        timezone: detectDeviceTimezone(),
+        outletId,
+      },
+    });
+    if (error || data?.error) {
+      console.warn('[SOP-Fast] Attendance push failed:', data?.error || error?.message || error);
+      return { ok: false, error: data?.error || error?.message };
+    }
+    return { ok: true, ...data };
+  } catch (err) {
+    console.warn('[SOP-Fast] Attendance push exception:', err);
+    return { ok: false, error: err?.message };
+  }
+}
+
+export async function notifyHolidayPush(holidayId) {
+  if (!holidayId || isMockSupabase) return { ok: false };
+  try {
+    const { data, error } = await supabase.functions.invoke('push-subscribe', {
+      body: { action: 'notify_holiday', holidayId },
+    });
+    if (error || data?.error) {
+      console.warn('[SOP-Fast] Holiday push failed:', data?.error || error?.message || error);
+      return { ok: false, error: data?.error || error?.message };
+    }
+    return { ok: true, ...data };
+  } catch (err) {
+    console.warn('[SOP-Fast] Holiday push exception:', err);
+    return { ok: false, error: err?.message };
   }
 }
 
@@ -339,16 +425,28 @@ function getAudioContext() {
   if (!sharedAudioCtx) {
     sharedAudioCtx = new Ctx();
   }
-  if (sharedAudioCtx.state === 'suspended') {
-    sharedAudioCtx.resume().catch(() => {});
-  }
   return sharedAudioCtx;
+}
+
+function withReadyAudio(cb) {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  const run = () => {
+    try {
+      cb(ctx);
+    } catch {
+      // ignore autoplay/audio errors
+    }
+  };
+  if (ctx.state === 'suspended') {
+    ctx.resume().then(run).catch(() => {});
+  } else {
+    run();
+  }
 }
 
 export function playNotificationChime(kind = 'default', force = false) {
   if (!force && !isAlertSoundEnabled()) return;
-  const ctx = getAudioContext();
-  if (!ctx) return;
 
   const patterns = {
     task_completed: [
@@ -356,9 +454,36 @@ export function playNotificationChime(kind = 'default', force = false) {
       { freq: 783.99, offset: 0.12, dur: 0.14 },
       { freq: 1046.5, offset: 0.24, dur: 0.26 },
     ],
+    task_approved: [
+      { freq: 523.25, offset: 0, dur: 0.13 },
+      { freq: 659.25, offset: 0.1, dur: 0.13 },
+      { freq: 783.99, offset: 0.2, dur: 0.16 },
+      { freq: 1046.5, offset: 0.3, dur: 0.28 },
+    ],
+    task_rejected: [
+      { freq: 523.25, offset: 0, dur: 0.14 },
+      { freq: 415.3, offset: 0.14, dur: 0.2 },
+    ],
     task_assigned: [
       { freq: 523.25, offset: 0, dur: 0.15 },
       { freq: 659.25, offset: 0.13, dur: 0.24 },
+    ],
+    attendance_checkin: [
+      { freq: 440, offset: 0, dur: 0.12 },
+      { freq: 659.25, offset: 0.1, dur: 0.22 },
+    ],
+    attendance_checkout: [
+      { freq: 659.25, offset: 0, dur: 0.12 },
+      { freq: 440, offset: 0.1, dur: 0.22 },
+    ],
+    holiday: [
+      { freq: 587.33, offset: 0, dur: 0.14 },
+      { freq: 739.99, offset: 0.12, dur: 0.14 },
+      { freq: 880, offset: 0.24, dur: 0.28 },
+    ],
+    notice: [
+      { freq: 659.25, offset: 0, dur: 0.14 },
+      { freq: 880, offset: 0.12, dur: 0.24 },
     ],
     task_overdue: [
       { freq: 440, offset: 0, dur: 0.14 },
@@ -371,9 +496,8 @@ export function playNotificationChime(kind = 'default', force = false) {
   };
 
   const notes = patterns[kind] || patterns.default;
-  const now = ctx.currentTime;
-
-  try {
+  withReadyAudio((ctx) => {
+    const now = ctx.currentTime;
     notes.forEach(({ freq, offset, dur }) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -387,9 +511,7 @@ export function playNotificationChime(kind = 'default', force = false) {
       osc.start(now + offset);
       osc.stop(now + offset + dur + 0.03);
     });
-  } catch {
-    // ignore autoplay/audio errors
-  }
+  });
 }
 
 function playWarmTone(ctx, { freq, start, dur, volume = 0.11, overtoneGain = 0.035, type = 'sine' }) {
@@ -423,38 +545,28 @@ function playWarmTone(ctx, { freq, start, dur, volume = 0.11, overtoneGain = 0.0
 /** Soft, warm major-third pop for checking off a single step */
 export function playStepDoneSound() {
   if (!isAlertSoundEnabled()) return;
-  const ctx = getAudioContext();
-  if (!ctx) return;
-  const now = ctx.currentTime;
-  try {
+  withReadyAudio((ctx) => {
+    const now = ctx.currentTime;
     playWarmTone(ctx, { freq: 523.25, start: now, dur: 0.18, volume: 0.085, overtoneGain: 0.02 });
     playWarmTone(ctx, { freq: 659.25, start: now + 0.055, dur: 0.24, volume: 0.095, overtoneGain: 0.026 });
-  } catch {
-    // ignore autoplay/audio errors
-  }
+  });
 }
 
 /** Subtle gentle downward tap when unchecking a step */
 export function playStepUndoSound() {
   if (!isAlertSoundEnabled()) return;
-  const ctx = getAudioContext();
-  if (!ctx) return;
-  const now = ctx.currentTime;
-  try {
+  withReadyAudio((ctx) => {
+    const now = ctx.currentTime;
     playWarmTone(ctx, { freq: 440, start: now, dur: 0.09, volume: 0.04, overtoneGain: 0 });
     playWarmTone(ctx, { freq: 349.23, start: now + 0.035, dur: 0.1, volume: 0.03, overtoneGain: 0 });
-  } catch {
-    // ignore autoplay/audio errors
-  }
+  });
 }
 
 /** Uplifting warm major-9th celebration chime when completing an entire task */
 export function playTaskCompleteSound() {
   if (!isAlertSoundEnabled()) return;
-  const ctx = getAudioContext();
-  if (!ctx) return;
-  const now = ctx.currentTime;
-  try {
+  withReadyAudio((ctx) => {
+    const now = ctx.currentTime;
     // Gentle warm bass root bloom
     playWarmTone(ctx, { freq: 261.63, start: now, dur: 0.85, volume: 0.06, overtoneGain: 0 });
     // Ascending feel-good major-9th shimmer arpeggio
@@ -474,8 +586,6 @@ export function playTaskCompleteSound() {
         overtoneGain: n.ot,
       });
     });
-  } catch {
-    // ignore autoplay/audio errors
-  }
+  });
 }
 

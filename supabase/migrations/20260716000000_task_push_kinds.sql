@@ -1,5 +1,5 @@
 -- ============================================================================
--- SOP-Fast: Expand notification_dispatch_log kinds for instant task alerts
+-- SOP-Fast: Expand notification_dispatch_log kinds for all push notifications
 -- Additive & idempotent. Safe to run on top of 20260715000000 migration.
 -- ============================================================================
 
@@ -15,6 +15,11 @@ alter table public.notification_dispatch_log
       'manager_overdue',
       'task_assigned',
       'task_completed',
+      'task_rejected',
+      'task_approved',
+      'attendance_checkin',
+      'attendance_checkout',
+      'holiday',
       'notice',
       'test'
     )
