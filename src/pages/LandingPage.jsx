@@ -40,6 +40,7 @@ import charMultiOutlet from '../assets/images/char_multi_outlet_1798024658555.jp
 
 const SIX_POINTS = [
   {
+    anim: 'checklist',
     title: 'Daily checklists',
     line: 'Opening, closing, weekly shifts.',
     doodle: doodleDailyChecklists,
@@ -47,6 +48,7 @@ const SIX_POINTS = [
     characterAlt: 'Team member ticking off a daily checklist on a clipboard',
   },
   {
+    anim: 'photo',
     title: 'Photo proof',
     line: 'Real camera snaps per step.',
     doodle: doodlePhotoProof,
@@ -54,6 +56,7 @@ const SIX_POINTS = [
     characterAlt: 'Team member taking photo proof of her clean work station',
   },
   {
+    anim: 'cash',
     title: 'Cash counter',
     line: '₹ notes and coins, instant total.',
     doodle: doodleCashCounter,
@@ -61,6 +64,7 @@ const SIX_POINTS = [
     characterAlt: 'Team member counting bills from an open cash drawer and reconciling',
   },
   {
+    anim: 'qr',
     title: 'QR check-in',
     line: 'GPS radius and exact timestamps.',
     doodle: doodleQrCheckin,
@@ -68,6 +72,7 @@ const SIX_POINTS = [
     characterAlt: 'Team member scanning a QR code standee to check in',
   },
   {
+    anim: 'redo',
     title: 'One-tap redo',
     line: 'Send back with a quick note.',
     doodle: doodleOneTapRedo,
@@ -75,6 +80,7 @@ const SIX_POINTS = [
     characterAlt: 'Manager tapping a phone to send a task back for a quick redo',
   },
   {
+    anim: 'outlet',
     title: 'Multi-outlet',
     line: 'One owner login, every branch.',
     doodle: doodleMultiOutlet,
@@ -268,12 +274,55 @@ export default function LandingPage() {
                     <div className="mkt-min-line">{p.line}</div>
                   </div>
                   <div className="mkt-feature-char-wrap">
-                    <img
-                      src={p.character}
-                      alt={p.characterAlt}
-                      className="mkt-feature-char"
-                      referrerPolicy="no-referrer"
-                    />
+                    <div className={`mkt-char-stage is-${p.anim}`}>
+                      <img
+                        src={p.character}
+                        alt={p.characterAlt}
+                        className="mkt-feature-char"
+                        referrerPolicy="no-referrer"
+                      />
+                      {p.anim === 'checklist' && (
+                        <div className="mkt-char-fx" aria-hidden="true">
+                          <span className="fx-tick fx-tick-1">✓</span>
+                          <span className="fx-tick fx-tick-2">✓</span>
+                          <span className="fx-tick fx-tick-3">✓</span>
+                        </div>
+                      )}
+                      {p.anim === 'photo' && (
+                        <div className="mkt-char-fx" aria-hidden="true">
+                          <span className="fx-flash" />
+                          <span className="fx-flash-ring" />
+                          <span className="fx-spark fx-spark-1">✦</span>
+                          <span className="fx-spark fx-spark-2">✦</span>
+                        </div>
+                      )}
+                      {p.anim === 'cash' && (
+                        <div className="mkt-char-fx" aria-hidden="true">
+                          <span className="fx-rupee fx-rupee-1">₹</span>
+                          <span className="fx-rupee fx-rupee-2">₹</span>
+                          <span className="fx-rupee fx-rupee-3">✓</span>
+                        </div>
+                      )}
+                      {p.anim === 'qr' && (
+                        <div className="mkt-char-fx" aria-hidden="true">
+                          <span className="fx-scan-beam" />
+                          <span className="fx-qr-ping" />
+                        </div>
+                      )}
+                      {p.anim === 'redo' && (
+                        <div className="mkt-char-fx" aria-hidden="true">
+                          <span className="fx-tap-ring" />
+                          <span className="fx-redo-pulse" />
+                        </div>
+                      )}
+                      {p.anim === 'outlet' && (
+                        <div className="mkt-char-fx" aria-hidden="true">
+                          <span className="fx-pin-ping fx-pin-1" />
+                          <span className="fx-pin-ping fx-pin-2" />
+                          <span className="fx-pin-ping fx-pin-3" />
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
               ))}

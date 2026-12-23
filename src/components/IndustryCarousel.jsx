@@ -192,45 +192,41 @@ export default function IndustryCarousel({
                 onClick={() => onSelectIndustry(bp.id)}
               >
                 <div className="mkt-ic-card-top">
-                  <div>
-                    <div className="mkt-ic-card-kicker">
-                      <span className="mkt-ic-num mkt-num">{displayIndex}</span>
-                      <span>{bp.branchNoun} workflow</span>
-                    </div>
+                  <div className="mkt-ic-card-title-row">
+                    <span className="mkt-ic-num mkt-num">{displayIndex}</span>
                     <h3 className="mkt-ic-card-title">{bp.label}</h3>
                   </div>
-                  <span className="mkt-ic-card-tagline">{visual.tagline}</span>
+                  <span className="mkt-ic-card-kicker">{bp.branchNoun}</span>
                 </div>
 
-                <div className="mkt-ic-visual-wrap">
-                  <img
-                    src={visual.image}
-                    alt={isClone ? '' : visual.alt}
-                    className="mkt-ic-visual"
-                    referrerPolicy="no-referrer"
-                    draggable={false}
-                  />
-                </div>
+                <div className="mkt-ic-body">
+                  <div className="mkt-ic-visual-wrap">
+                    <img
+                      src={visual.image}
+                      alt={isClone ? '' : visual.alt}
+                      className="mkt-ic-visual"
+                      referrerPolicy="no-referrer"
+                      draggable={false}
+                    />
+                  </div>
 
-                <div className="mkt-ic-flow" aria-label={`${bp.label} daily workflow`}>
-                  {orderedSops.map((sop, sIdx) => (
-                    <div key={sop.key} className="mkt-ic-flow-step">
-                      <div className="mkt-ic-flow-content">
-                        <span className="mkt-ic-flow-time mkt-num">{sop.due_time}</span>
-                        <span className="mkt-ic-flow-title">{sop.title}</span>
-                        <span className="mkt-ic-flow-meta mkt-num">
-                          {sop.steps.length} steps
-                        </span>
+                  <div className="mkt-ic-flow" aria-label={`${bp.label} daily workflow`}>
+                    {orderedSops.map((sop, sIdx) => (
+                      <div key={sop.key} className="mkt-ic-flow-step">
+                        <span className="mkt-ic-flow-dot" aria-hidden="true" />
+                        <div className="mkt-ic-flow-content">
+                          <span className="mkt-ic-flow-time mkt-num">{sop.due_time}</span>
+                          <span className="mkt-ic-flow-title">{sop.title}</span>
+                          <span className="mkt-ic-flow-meta mkt-num">
+                            {sop.steps.length} steps
+                          </span>
+                        </div>
+                        {sIdx < orderedSops.length - 1 && (
+                          <span className="mkt-ic-flow-line" aria-hidden="true" />
+                        )}
                       </div>
-                      {sIdx < orderedSops.length - 1 && (
-                        <ArrowRight
-                          size={14}
-                          className="mkt-ic-flow-arrow"
-                          aria-hidden="true"
-                        />
-                      )}
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
 
                 <div className="mkt-ic-card-foot">
@@ -247,7 +243,7 @@ export default function IndustryCarousel({
                     }}
                   >
                     <span>Use {bp.shortLabel.toLowerCase()} flow</span>
-                    <ArrowRight size={14} />
+                    <ArrowRight size={13} />
                   </button>
                 </div>
               </article>
