@@ -414,6 +414,65 @@ export async function notifyHolidayPush(holidayId) {
   }
 }
 
+export async function notifyQueryCreatedPush(queryId) {
+  if (!queryId || isMockSupabase) return { ok: false };
+  try {
+    const { data, error } = await invokePush({ action: 'notify_query_created', queryId });
+    if (error || data?.error) {
+      console.warn('[SOP-Fast] Query push failed:', data?.error || error?.message || error);
+      return { ok: false, error: data?.error || error?.message };
+    }
+    return { ok: true, ...data };
+  } catch (err) {
+    console.warn('[SOP-Fast] Query push exception:', err);
+    return { ok: false, error: err?.message };
+  }
+}
+
+export async function notifyQueryRepliedPush(queryId) {
+  if (!queryId || isMockSupabase) return { ok: false };
+  try {
+    const { data, error } = await invokePush({ action: 'notify_query_replied', queryId });
+    if (error || data?.error) {
+      console.warn('[SOP-Fast] Query reply push failed:', data?.error || error?.message || error);
+      return { ok: false, error: data?.error || error?.message };
+    }
+    return { ok: true, ...data };
+  } catch (err) {
+    console.warn('[SOP-Fast] Query reply push exception:', err);
+    return { ok: false, error: err?.message };
+  }
+}
+
+export const IN_APP_ALERT_EVENT = 'sop-fast-in-app-alert';
+const recentInAppAlerts = new Map();
+
+export function claimInAppAlertDedupe(key, windowMs = 10000) {
+  if (!key) return true;
+  const now = Date.now();
+  // Prune stale keys periodically
+  if (recentInAppAlerts.size > 80) {
+    for (const [k, ts] of recentInAppAlerts.entries()) {
+      if (now - ts > windowMs) recentInAppAlerts.delete(k);
+    }
+  }
+  const prev = recentInAppAlerts.get(key);
+  if (prev && now - prev < windowMs) return false;
+  recentInAppAlerts.set(key, now);
+  return true;
+}
+
+export function emitInAppAlert({ title, body = '', url = '/', kind = 'default', dedupeKey = '' }) {
+  if (typeof window === 'undefined') return;
+  const safeKey = dedupeKey || `${kind}:${title}:${body}`;
+  if (!claimInAppAlertDedupe(safeKey)) return;
+  window.dispatchEvent(
+    new CustomEvent(IN_APP_ALERT_EVENT, {
+      detail: { title, body, url, kind, dedupeKey: safeKey },
+    })
+  );
+}
+
 // ============================================================================
 // Custom In-App Alert Chime (Web Audio API — no external audio files needed)
 // Note: Android/iOS OS settings govern background/lock-screen push sounds.
@@ -508,6 +567,19 @@ export function playNotificationChime(kind = 'default', force = false) {
     task_overdue: [
       { freq: 440, offset: 0, dur: 0.14 },
       { freq: 440, offset: 0.2, dur: 0.18 },
+    ],
+    manager_overdue: [
+      { freq: 440, offset: 0, dur: 0.14 },
+      { freq: 440, offset: 0.2, dur: 0.18 },
+    ],
+    query_created: [
+      { freq: 587.33, offset: 0, dur: 0.12 },
+      { freq: 783.99, offset: 0.11, dur: 0.22 },
+    ],
+    query_replied: [
+      { freq: 523.25, offset: 0, dur: 0.11 },
+      { freq: 659.25, offset: 0.1, dur: 0.12 },
+      { freq: 783.99, offset: 0.2, dur: 0.22 },
     ],
     default: [
       { freq: 659.25, offset: 0, dur: 0.14 },

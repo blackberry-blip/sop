@@ -16,7 +16,7 @@ import {
 } from '../lib/outlets.js';
 import { REVIEW_CHANGED_EVENT, syncUnsyncedLocalReviews } from '../lib/reviews.js';
 import { listAttendanceLogs, ATTENDANCE_CHANGED_EVENT } from '../lib/attendance.js';
-import { playNotificationChime } from '../lib/pushNotifications.js';
+import { emitInAppAlert } from '../lib/pushNotifications.js';
 import { applyThemeColor, TAB_THEME_COLORS } from '../lib/themeColor.js';
 import TodayProgress from '../components/TodayProgress.jsx';
 import SopsManager from '../components/SopsManager.jsx';
@@ -48,10 +48,12 @@ export default function ManagerView() {
   const [showQr, setShowQr] = useState(false);
   const [qrOrigin, setQrOrigin] = useState(null);
   const [pendingReviewTarget, setPendingReviewTarget] = useState(null);
-  const [liveAlert, setLiveAlert] = useState(null);
-  const liveAlertTimerRef = useRef(null);
   const completionsSeededRef = useRef(false);
   const seenCompletedKeysRef = useRef(new Set());
+  const queriesSeededRef = useRef(false);
+  const seenQueryIdsRef = useRef(new Set());
+  const attendanceSeededRef = useRef(false);
+  const seenAttendanceKeysRef = useRef(new Set());
   const workersRef = useRef([]);
   const sopsRef = useRef([]);
   const touchStartRef = useRef(null);
@@ -202,12 +204,6 @@ export default function ManagerView() {
     sopsRef.current = sops;
   }, [sops]);
 
-  useEffect(() => {
-    return () => {
-      if (liveAlertTimerRef.current) window.clearTimeout(liveAlertTimerRef.current);
-    };
-  }, []);
-
   // Load completions
   const loadCompletions = useCallback(async () => {
     const { data, error } = await supabase
@@ -248,17 +244,13 @@ export default function ManagerView() {
         const isAutoApproved =
           newest.review_status === 'approved' ||
           newest.step_completions?._review?.review_status === 'approved';
-        playNotificationChime('task_completed');
-        setLiveAlert({
-          id: `${newest.id}:${newest.completed_at}`,
-          completionId: newest.id,
-          sopId: newest.sop_id,
-          workerId: newest.worker_id,
+        emitInAppAlert({
+          kind: 'task_completed',
+          dedupeKey: `task-review-${newest.id}`,
           title: isAutoApproved ? 'Task completed' : 'Ready for review',
           body: `${w?.full_name || 'A team member'} completed ${s?.title || 'a task'}.${isAutoApproved ? '' : ' Tap to review.'}`,
+          url: `/?tab=today&reviewCompletion=${encodeURIComponent(newest.id)}&sop=${encodeURIComponent(newest.sop_id)}&worker=${encodeURIComponent(newest.worker_id)}`,
         });
-        if (liveAlertTimerRef.current) window.clearTimeout(liveAlertTimerRef.current);
-        liveAlertTimerRef.current = window.setTimeout(() => setLiveAlert(null), 6500);
       }
     }
 
@@ -279,10 +271,45 @@ export default function ManagerView() {
     }
   }, [profile.id]);
 
-  // Load queries
+  // Load queries (and alert live on new staff queries or delayed-task alerts)
   const loadQueries = useCallback(async () => {
-    const { data } = await listRestaurantQueries(profile.restaurant_id);
-    setQueries(data || []);
+    const { data, error } = await listRestaurantQueries(profile.restaurant_id);
+    if (error) {
+      console.error('Failed to load queries:', error);
+      return;
+    }
+    const list = data || [];
+    setQueries(list);
+
+    if (!queriesSeededRef.current) {
+      seenQueryIdsRef.current = new Set(list.map((q) => q.id));
+      queriesSeededRef.current = true;
+    } else {
+      let newestOpen = null;
+      list.forEach((q) => {
+        if (!seenQueryIdsRef.current.has(q.id)) {
+          seenQueryIdsRef.current.add(q.id);
+          if (q.status === 'open') {
+            if (!newestOpen || new Date(q.created_at) > new Date(newestOpen.created_at)) {
+              newestOpen = q;
+            }
+          }
+        }
+      });
+      if (newestOpen) {
+        const w = workersRef.current.find((x) => x.id === newestOpen.worker_id);
+        const isOverdue = String(newestOpen.message || '').startsWith('Overdue task:');
+        emitInAppAlert({
+          kind: isOverdue ? 'manager_overdue' : 'query_created',
+          dedupeKey: `query-${newestOpen.id}`,
+          title: isOverdue
+            ? 'Delayed task alert'
+            : `New query from ${w?.full_name || 'Staff member'}`,
+          body: String(newestOpen.message || '').slice(0, 180),
+          url: '/?tab=inbox',
+        });
+      }
+    }
   }, [profile.restaurant_id]);
 
   // Load notices & acknowledgements
@@ -304,10 +331,61 @@ export default function ManagerView() {
     setOutlets(data || []);
   }, [profile.restaurant_id, restaurant?.name]);
 
-  // Load attendance logs for today check-in indicators & staff details
+  // Load attendance logs (and ring/alert live on staff check-in & check-out)
   const loadAttendanceLogs = useCallback(async () => {
-    const { data } = await listAttendanceLogs({ restaurantId: profile.restaurant_id });
-    setAttendanceLogs(data || []);
+    const { data, error } = await listAttendanceLogs({ restaurantId: profile.restaurant_id });
+    if (error) {
+      console.error('Failed to load attendance logs:', error);
+      return;
+    }
+    const list = data || [];
+    setAttendanceLogs(list);
+
+    if (!attendanceSeededRef.current) {
+      const initial = new Set();
+      list.forEach((log) => {
+        if (log.checked_in_at) initial.add(`${log.id}:in`);
+        if (log.checked_out_at) initial.add(`${log.id}:out`);
+      });
+      seenAttendanceKeysRef.current = initial;
+      attendanceSeededRef.current = true;
+    } else {
+      let latestEvt = null;
+      list.forEach((log) => {
+        const inKey = `${log.id}:in`;
+        const outKey = `${log.id}:out`;
+        if (log.checked_in_at && !seenAttendanceKeysRef.current.has(inKey)) {
+          seenAttendanceKeysRef.current.add(inKey);
+          const ts = new Date(log.checked_in_at).getTime();
+          if (!latestEvt || ts > latestEvt.ts) {
+            latestEvt = { log, type: 'checkin', ts, iso: log.checked_in_at };
+          }
+        }
+        if (log.checked_out_at && !seenAttendanceKeysRef.current.has(outKey)) {
+          seenAttendanceKeysRef.current.add(outKey);
+          const ts = new Date(log.checked_out_at).getTime();
+          if (!latestEvt || ts > latestEvt.ts) {
+            latestEvt = { log, type: 'checkout', ts, iso: log.checked_out_at };
+          }
+        }
+      });
+      if (latestEvt) {
+        const w = workersRef.current.find((x) => x.id === latestEvt.log.worker_id);
+        const timeStr = new Date(latestEvt.iso).toLocaleTimeString([], {
+          hour: 'numeric',
+          minute: '2-digit',
+        });
+        const isOut = latestEvt.type === 'checkout';
+        const kind = isOut ? 'attendance_checkout' : 'attendance_checkin';
+        emitInAppAlert({
+          kind,
+          dedupeKey: `attendance-${kind}-${latestEvt.log.worker_id}-${latestEvt.log.day_key || new Date(latestEvt.iso).toISOString().slice(0, 10)}`,
+          title: isOut ? 'Staff checked out' : 'Staff checked in',
+          body: `${w?.full_name || 'A team member'} ${isOut ? 'checked out' : 'checked in'} at ${timeStr}.`,
+          url: '/?tab=team',
+        });
+      }
+    }
   }, [profile.restaurant_id]);
 
   useEffect(() => {
@@ -408,6 +486,8 @@ export default function ManagerView() {
     const pollTimer = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         loadCompletions();
+        loadQueries();
+        loadAttendanceLogs();
       }
     }, 20000);
     window.addEventListener(QUERIES_CHANGED_EVENT, onLocalQueries);
@@ -480,42 +560,6 @@ export default function ManagerView() {
 
   return (
     <div className={`w-app w-theme-${tab}`}>
-      {liveAlert && (
-        <div
-          key={liveAlert.id}
-          role="status"
-          className="sop-push-banner is-completed"
-          onClick={() => {
-            const target = liveAlert;
-            setLiveAlert(null);
-            if (liveAlertTimerRef.current) window.clearTimeout(liveAlertTimerRef.current);
-            setTab('today');
-            setPendingReviewTarget({
-              completionId: target.completionId,
-              sopId: target.sopId,
-              workerId: target.workerId,
-            });
-          }}
-        >
-          <div className="sop-push-banner-icon" aria-hidden="true">C</div>
-          <div className="sop-push-banner-body">
-            <div className="sop-push-banner-title">{liveAlert.title}</div>
-            <div className="sop-push-banner-text">{liveAlert.body}</div>
-          </div>
-          <button
-            type="button"
-            className="sop-push-banner-close"
-            aria-label="Dismiss notification"
-            onClick={(e) => {
-              e.stopPropagation();
-              setLiveAlert(null);
-              if (liveAlertTimerRef.current) window.clearTimeout(liveAlertTimerRef.current);
-            }}
-          >
-            ×
-          </button>
-        </div>
-      )}
       <OpeningSplash brandName={restaurant?.name || 'Churmuri Task'} scope="manager" />
       <div className="w-shell is-manager">
         {/* Desktop Floating Glass Left Rail */}

@@ -41,6 +41,7 @@ import { listOutlets, OUTLETS_CHANGED_EVENT } from '../lib/outlets.js';
 import { listAttendanceLogs, ATTENDANCE_CHANGED_EVENT } from '../lib/attendance.js';
 import { getCompletionReview, REVIEW_CHANGED_EVENT } from '../lib/reviews.js';
 import { getDueRecurringSteps } from '../lib/sopEngine.js';
+import { emitInAppAlert } from '../lib/pushNotifications.js';
 import { applyThemeColor, TAB_THEME_COLORS } from '../lib/themeColor.js';
 import WorkerSopRunner from '../components/WorkerSopRunner.jsx';
 import WorkerQueryTab from '../components/WorkerQueryTab.jsx';
@@ -84,6 +85,21 @@ export default function WorkerView() {
   // Swipe gesture & overlay close tracking refs
   const touchStartRef = useRef(null);
   const closeSopTimerRef = useRef(null);
+  const sopsSeededRef = useRef(false);
+  const seenSopIdsRef = useRef(new Set());
+  const reviewsSeededRef = useRef(false);
+  const seenReviewKeysRef = useRef(new Set());
+  const repliesSeededRef = useRef(false);
+  const seenReplyKeysRef = useRef(new Set());
+  const noticesSeededRef = useRef(false);
+  const seenNoticeIdsRef = useRef(new Set());
+  const holidaysSeededRef = useRef(false);
+  const seenHolidayIdsRef = useRef(new Set());
+  const sopsRef = useRef([]);
+
+  useEffect(() => {
+    sopsRef.current = sops;
+  }, [sops]);
 
   const dismissWelcome = useCallback(() => {
     setWelcomeLeaving(true);
@@ -175,41 +191,167 @@ export default function WorkerView() {
   }, [profile.restaurant_id]);
 
   const loadSops = useCallback(async () => {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('sops')
       .select('*, sop_assignments!inner(worker_id)')
       .eq('restaurant_id', profile.restaurant_id)
       .eq('archived', false)
       .eq('sop_assignments.worker_id', profile.id);
-    setSops(data || []);
+    if (error) return;
+    const list = data || [];
+    setSops(list);
+
+    if (!sopsSeededRef.current) {
+      seenSopIdsRef.current = new Set(list.map((s) => s.id));
+      sopsSeededRef.current = true;
+    } else {
+      const added = list.find((s) => !seenSopIdsRef.current.has(s.id));
+      list.forEach((s) => seenSopIdsRef.current.add(s.id));
+      if (added) {
+        emitInAppAlert({
+          kind: 'task_assigned',
+          dedupeKey: `task-assigned-${added.id}`,
+          title: 'New task assigned',
+          body: `${added.title || 'New checklist'}${added.due_time ? ` (due ${added.due_time})` : ''}`,
+          url: `/?tab=tasks&sop=${encodeURIComponent(added.id)}`,
+        });
+      }
+    }
   }, [profile.restaurant_id, profile.id]);
 
   const loadCompletions = useCallback(async () => {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('completions')
       .select('*')
       .eq('worker_id', profile.id)
       .order('updated_at', { ascending: false });
-    setCompletions(data || []);
+    if (error) {
+      setLoadingData(false);
+      return;
+    }
+    const list = data || [];
+    setCompletions(list);
     setLoadingData(false);
+
+    if (!reviewsSeededRef.current) {
+      const initial = new Set();
+      list.forEach((c) => {
+        const rev = getCompletionReview(c);
+        if (rev?.status === 'approved' || rev?.status === 'rejected') {
+          initial.add(`${c.id}:${rev.status}:${rev.reviewed_at || rev.reason || ''}`);
+        }
+      });
+      seenReviewKeysRef.current = initial;
+      reviewsSeededRef.current = true;
+    } else {
+      for (const c of list) {
+        const rev = getCompletionReview(c);
+        if (rev?.status !== 'approved' && rev?.status !== 'rejected') continue;
+        const key = `${c.id}:${rev.status}:${rev.reviewed_at || rev.reason || ''}`;
+        if (!seenReviewKeysRef.current.has(key)) {
+          seenReviewKeysRef.current.add(key);
+          const sop = sopsRef.current.find((s) => s.id === c.sop_id);
+          const isReject = rev.status === 'rejected';
+          const kind = isReject ? 'task_rejected' : 'task_approved';
+          emitInAppAlert({
+            kind,
+            dedupeKey: `task-review-${kind}-${c.id}`,
+            title: isReject
+              ? `Redo requested: ${sop?.title || 'Task'}`
+              : `Approved: ${sop?.title || 'Task'}`,
+            body: isReject
+              ? rev.reason || 'Manager asked you to redo this task.'
+              : 'Great work! Your submission was approved.',
+            url: `/?tab=tasks&sop=${encodeURIComponent(c.sop_id)}`,
+          });
+          break;
+        }
+      }
+    }
   }, [profile.id]);
 
   const loadQueries = useCallback(async () => {
-    const { data } = await listWorkerQueries(profile.id);
-    setQueries(data || []);
+    const { data, error } = await listWorkerQueries(profile.id);
+    if (error) return;
+    const list = data || [];
+    setQueries(list);
+
+    if (!repliesSeededRef.current) {
+      const initial = new Set();
+      list.forEach((q) => {
+        if (q.status === 'replied' && q.manager_reply) {
+          initial.add(`${q.id}:${q.replied_at || q.manager_reply}`);
+        }
+      });
+      seenReplyKeysRef.current = initial;
+      repliesSeededRef.current = true;
+    } else {
+      for (const q of list) {
+        if (q.status !== 'replied' || !q.manager_reply) continue;
+        const key = `${q.id}:${q.replied_at || q.manager_reply}`;
+        if (!seenReplyKeysRef.current.has(key)) {
+          seenReplyKeysRef.current.add(key);
+          emitInAppAlert({
+            kind: 'query_replied',
+            dedupeKey: `query-reply-${q.id}`,
+            title: 'Reply to your query',
+            body: String(q.manager_reply).slice(0, 180),
+            url: '/?tab=query',
+          });
+          break;
+        }
+      }
+    }
   }, [profile.id]);
 
   const loadNotices = useCallback(async () => {
-    const { data } = await listWorkerUnreadNotices(profile.restaurant_id, profile.id);
+    const { data, error } = await listWorkerUnreadNotices(profile.restaurant_id, profile.id);
+    if (error) return;
     const filtered = (data || []).filter(
       (n) => !String(n?.title || '').toLowerCase().startsWith('redo requested:')
     );
     setUnreadNotices(filtered);
+
+    if (!noticesSeededRef.current) {
+      seenNoticeIdsRef.current = new Set(filtered.map((n) => n.id));
+      noticesSeededRef.current = true;
+    } else {
+      const added = filtered.find((n) => !seenNoticeIdsRef.current.has(n.id));
+      filtered.forEach((n) => seenNoticeIdsRef.current.add(n.id));
+      if (added) {
+        emitInAppAlert({
+          kind: 'notice',
+          dedupeKey: `notice-${added.id}`,
+          title: added.title || 'New notice from manager',
+          body: String(added.message || '').slice(0, 180),
+          url: '/?tab=tasks',
+        });
+      }
+    }
   }, [profile.restaurant_id, profile.id]);
 
   const loadHolidays = useCallback(async () => {
-    const { data } = await listHolidays(profile.restaurant_id);
-    setHolidays(data || []);
+    const { data, error } = await listHolidays(profile.restaurant_id);
+    if (error) return;
+    const list = data || [];
+    setHolidays(list);
+
+    if (!holidaysSeededRef.current) {
+      seenHolidayIdsRef.current = new Set(list.map((h) => h.id));
+      holidaysSeededRef.current = true;
+    } else {
+      const added = list.find((h) => !seenHolidayIdsRef.current.has(h.id));
+      list.forEach((h) => seenHolidayIdsRef.current.add(h.id));
+      if (added) {
+        emitInAppAlert({
+          kind: 'holiday',
+          dedupeKey: `holiday-${added.id}`,
+          title: `Holiday: ${added.title || 'Upcoming holiday'}`,
+          body: formatHolidayDate(added.holiday_date),
+          url: '/?tab=tasks',
+        });
+      }
+    }
   }, [profile.restaurant_id]);
 
   const loadOutlets = useCallback(async () => {
@@ -298,11 +440,21 @@ export default function WorkerView() {
     const onLocalReviews = () => loadCompletions();
     const onVisible = () => {
       if (document.visibilityState === 'visible') {
+        loadSops();
+        loadCompletions();
+        loadNotices();
+        loadQueries();
+        loadHolidays();
+      }
+    };
+    const pollTimer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        loadSops();
         loadCompletions();
         loadNotices();
         loadQueries();
       }
-    };
+    }, 20000);
     window.addEventListener(QUERIES_CHANGED_EVENT, onLocalQueries);
     window.addEventListener(NOTICES_CHANGED_EVENT, onLocalNotices);
     window.addEventListener(HOLIDAYS_CHANGED_EVENT, onLocalHolidays);
@@ -317,6 +469,7 @@ export default function WorkerView() {
     window.addEventListener('focus', onVisible);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
+      window.clearInterval(pollTimer);
       supabase.removeChannel(channel);
       window.removeEventListener(QUERIES_CHANGED_EVENT, onLocalQueries);
       window.removeEventListener(NOTICES_CHANGED_EVENT, onLocalNotices);
@@ -332,7 +485,7 @@ export default function WorkerView() {
       window.removeEventListener('focus', onVisible);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [profile.id, loadQueries, loadNotices, loadHolidays, loadOutlets, loadTodayAttendance, loadCompletions]);
+  }, [profile.id, loadSops, loadQueries, loadNotices, loadHolidays, loadOutlets, loadTodayAttendance, loadCompletions]);
 
   useEffect(() => {
     return () => {
@@ -554,9 +707,11 @@ export default function WorkerView() {
       ? 'Just 1 easy checklist left today.'
       : `${openTasks.length} checklists ready whenever you are.`;
 
+  const openQueryCount = queries.filter((q) => q.status === 'open').length;
+
   const navItems = [
     { id: 'tasks', label: 'Tasks', icon: ClipboardList },
-    { id: 'query', label: 'Query', icon: MessageSquare },
+    { id: 'query', label: 'Query', icon: MessageSquare, badge: openQueryCount },
     { id: 'attendance', label: 'Attendance', icon: CalendarCheck2 },
     { id: 'profile', label: 'Profile', icon: User },
   ];
@@ -602,6 +757,9 @@ export default function WorkerView() {
               >
                 <Icon size={21} />
                 <span>{item.label}</span>
+                {item.badge > 0 && (
+                  <span className="w-side-badge w-num">{item.badge}</span>
+                )}
               </button>
             );
           })}
@@ -1176,6 +1334,7 @@ export default function WorkerView() {
               >
                 <Icon size={24} strokeWidth={active ? 2.5 : 2} />
                 <span>{item.label}</span>
+                {item.badge > 0 && <span className="m-nav-badge w-num">{item.badge}</span>}
                 <span className="w-nav-indicator" aria-hidden="true" />
               </button>
             );

@@ -1,4 +1,5 @@
 import { supabase } from './supabase.js';
+import { notifyQueryCreatedPush, notifyQueryRepliedPush } from './pushNotifications.js';
 
 const LOCAL_KEY = 'sop_fast_queries_local_v1';
 export const QUERIES_CHANGED_EVENT = 'sop-fast-queries-changed';
@@ -148,6 +149,7 @@ export async function createQuery({ restaurantId, workerId, category, message })
 
   const { data, error } = await supabase.from('queries').insert(payload).select().single();
   if (!error) {
+    if (data?.id) notifyQueryCreatedPush(data.id);
     return { data, error: null, localFallback: false };
   }
   if (!isMissingQueriesTableError(error)) {
@@ -180,6 +182,7 @@ export async function replyToQuery({ queryId, reply, managerId }) {
     .single();
 
   if (!error) {
+    if (data?.id) notifyQueryRepliedPush(data.id);
     return { data, error: null, localFallback: false };
   }
   if (!isMissingQueriesTableError(error)) {

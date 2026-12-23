@@ -1,4 +1,4 @@
-const CACHE_NAME = 'churmuri-task-pwa-v8';
+const CACHE_NAME = 'churmuri-task-pwa-v9';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -137,27 +137,38 @@ self.addEventListener('push', (event) => {
       : '/';
 
   event.waitUntil(
-    Promise.all([
-      self.registration.showNotification(payload.title, {
-        body: payload.body,
-        icon: '/notification-icon.png',
-        badge: '/notification-badge.png',
-        tag: payload.tag,
-        renotify: payload.renotify,
-        vibrate: [120, 60, 120],
-        data: { url: safeUrl, kind: payload.kind || 'default' },
-      }),
-      self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
-        for (const client of windowClients) {
-          if (client.url.startsWith(self.location.origin)) {
-            client.postMessage({
-              type: 'SOP_FAST_PUSH',
-              payload: { ...payload, url: safeUrl },
-            });
+    self.clients
+      .matchAll({ type: 'window', includeUncontrolled: true })
+      .then((windowClients) => {
+        const sameOrigin = windowClients.filter((c) => c.url.startsWith(self.location.origin));
+        const hasVisibleForegroundClient = sameOrigin.some(
+          (c) => c.visibilityState === 'visible'
+        );
+
+        // When the app is open on screen, deliver inside the app only (no duplicate OS popup)
+        if (hasVisibleForegroundClient) {
+          for (const client of sameOrigin) {
+            if (client.visibilityState === 'visible') {
+              client.postMessage({
+                type: 'SOP_FAST_PUSH',
+                payload: { ...payload, url: safeUrl },
+              });
+            }
           }
+          return undefined;
         }
-      }),
-    ])
+
+        // Only show OS push notification when app is closed or in the background
+        return self.registration.showNotification(payload.title, {
+          body: payload.body,
+          icon: '/notification-icon.png',
+          badge: '/notification-badge.png',
+          tag: payload.tag,
+          renotify: payload.renotify,
+          vibrate: [120, 60, 120],
+          data: { url: safeUrl, kind: payload.kind || 'default' },
+        });
+      })
   );
 });
 

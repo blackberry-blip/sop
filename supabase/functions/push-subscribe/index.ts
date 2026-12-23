@@ -942,6 +942,210 @@ Deno.serve(async (req) => {
       return json({ ok: true, ...result });
     }
 
+    if (action === "notify_query_created") {
+      if (!vapid.configured) {
+        return json({ ok: false, reason: "vapid_not_configured", delivered: 0 });
+      }
+
+      const queryId = typeof body?.queryId === "string" ? body.queryId.trim() : "";
+      if (!queryId) {
+        return json({ error: "queryId is required" }, 400);
+      }
+
+      const { data: queryRow } = await adminClient
+        .from("queries")
+        .select("id, restaurant_id, worker_id, category, message, created_at")
+        .eq("id", queryId)
+        .eq("restaurant_id", caller.restaurant_id)
+        .maybeSingle();
+
+      if (!queryRow) {
+        return json({ error: "Query not found" }, 404);
+      }
+
+      const isManagerOrOwner = caller.role === "owner" || caller.role === "manager";
+      if (!isManagerOrOwner && queryRow.worker_id !== caller.id) {
+        return json({ error: "Not authorized for this query" }, 403);
+      }
+
+      const isOverdueAlert = String(queryRow.message || "").startsWith("Overdue task:");
+
+      const { data: managers } = await adminClient
+        .from("profiles")
+        .select("id")
+        .eq("restaurant_id", caller.restaurant_id)
+        .in("role", ["owner", "manager"]);
+
+      const managerIds = (managers || [])
+        .map((m: { id: string }) => m.id)
+        // Avoid notifying the exact manager/owner who triggered the overdue auto-log on their own screen
+        .filter((id: string) => !(isManagerOrOwner && isOverdueAlert && id === caller.id));
+
+      if (managerIds.length === 0) {
+        return json({ ok: true, delivered: 0, failed: 0 });
+      }
+
+      const { data: prefsRows } = await adminClient
+        .from("notification_preferences")
+        .select("user_id, push_enabled, overdue_alerts")
+        .in("user_id", managerIds);
+
+      const optedOut = new Set(
+        (prefsRows || [])
+          .filter((p: { push_enabled?: boolean; overdue_alerts?: boolean }) =>
+            p.push_enabled === false || (isOverdueAlert && p.overdue_alerts === false),
+          )
+          .map((p: { user_id: string }) => p.user_id),
+      );
+
+      const allowedIds = managerIds.filter((id: string) => !optedOut.has(id));
+      if (allowedIds.length === 0) {
+        return json({ ok: true, delivered: 0, failed: 0 });
+      }
+
+      const { data: subs } = await adminClient
+        .from("push_subscriptions")
+        .select("id, endpoint, p256dh, auth, user_id")
+        .eq("restaurant_id", caller.restaurant_id)
+        .eq("enabled", true)
+        .in("user_id", allowedIds);
+
+      if (!subs || subs.length === 0) {
+        return json({ ok: true, delivered: 0, failed: 0 });
+      }
+
+      const { data: workerProfile } = await adminClient
+        .from("profiles")
+        .select("full_name")
+        .eq("id", queryRow.worker_id)
+        .maybeSingle();
+
+      const workerName = String(workerProfile?.full_name || caller.full_name || "Staff member").trim();
+      const kind = isOverdueAlert ? "manager_overdue" : "query_created";
+      const catLabel = queryRow.category === "supply"
+        ? "Supply request"
+        : queryRow.category === "shift"
+        ? "Shift request"
+        : queryRow.category === "issue"
+        ? "Issue report"
+        : "Staff query";
+      const title = isOverdueAlert ? "Delayed task alert" : `${catLabel} from ${workerName}`;
+      const msg = String(queryRow.message || "").slice(0, 200);
+
+      const result = await sendPushToSubscriptions(subs as PushSubscriptionRow[], {
+        title: title.slice(0, 120),
+        body: msg,
+        url: "/?tab=inbox",
+        tag: `query-${queryRow.id}`,
+        renotify: true,
+        data: { kind, queryId: queryRow.id, workerId: queryRow.worker_id },
+      });
+
+      if (result.goneIds.length > 0) {
+        await adminClient.from("push_subscriptions").delete().in("id", result.goneIds);
+      }
+
+      await adminClient
+        .from("notification_dispatch_log")
+        .upsert(
+          {
+            restaurant_id: caller.restaurant_id,
+            user_id: queryRow.worker_id,
+            kind,
+            day_key: new Date().toISOString().slice(0, 10),
+            dedupe_key: `query_created:${queryRow.id}`,
+            title: title.slice(0, 120),
+            body: msg,
+            delivered_count: result.delivered,
+            failed_count: result.failed,
+          },
+          { onConflict: "dedupe_key", ignoreDuplicates: true },
+        )
+        .then(() => undefined, () => undefined);
+
+      return json({ ok: true, ...result });
+    }
+
+    if (action === "notify_query_replied") {
+      if (caller.role !== "owner" && caller.role !== "manager") {
+        return json({ error: "Only managers or owners can send query replies" }, 403);
+      }
+      if (!vapid.configured) {
+        return json({ ok: false, reason: "vapid_not_configured", delivered: 0 });
+      }
+
+      const queryId = typeof body?.queryId === "string" ? body.queryId.trim() : "";
+      if (!queryId) {
+        return json({ error: "queryId is required" }, 400);
+      }
+
+      const { data: queryRow } = await adminClient
+        .from("queries")
+        .select("id, restaurant_id, worker_id, message, manager_reply, replied_at")
+        .eq("id", queryId)
+        .eq("restaurant_id", caller.restaurant_id)
+        .maybeSingle();
+
+      if (!queryRow || !queryRow.manager_reply) {
+        return json({ error: "Replied query not found" }, 404);
+      }
+
+      const { data: pref } = await adminClient
+        .from("notification_preferences")
+        .select("push_enabled")
+        .eq("user_id", queryRow.worker_id)
+        .maybeSingle();
+
+      if (pref?.push_enabled === false) {
+        return json({ ok: true, delivered: 0, failed: 0 });
+      }
+
+      const { data: subs } = await adminClient
+        .from("push_subscriptions")
+        .select("id, endpoint, p256dh, auth, user_id")
+        .eq("restaurant_id", caller.restaurant_id)
+        .eq("enabled", true)
+        .eq("user_id", queryRow.worker_id);
+
+      if (!subs || subs.length === 0) {
+        return json({ ok: true, delivered: 0, failed: 0 });
+      }
+
+      const senderName = String(caller.full_name || "Manager").trim();
+      const title = `Reply from ${senderName}`;
+      const msg = String(queryRow.manager_reply || "").trim().slice(0, 200);
+
+      const result = await sendPushToSubscriptions(subs as PushSubscriptionRow[], {
+        title: title.slice(0, 120),
+        body: msg,
+        url: "/?tab=query",
+        tag: `query-reply-${queryRow.id}`,
+        renotify: true,
+        data: { kind: "query_replied", queryId: queryRow.id },
+      });
+
+      if (result.goneIds.length > 0) {
+        await adminClient.from("push_subscriptions").delete().in("id", result.goneIds);
+      }
+
+      await adminClient
+        .from("notification_dispatch_log")
+        .insert({
+          restaurant_id: caller.restaurant_id,
+          user_id: queryRow.worker_id,
+          kind: "query_replied",
+          day_key: new Date().toISOString().slice(0, 10),
+          dedupe_key: `query_replied:${queryRow.id}:${queryRow.replied_at || Date.now()}`,
+          title: title.slice(0, 120),
+          body: msg,
+          delivered_count: result.delivered,
+          failed_count: result.failed,
+        })
+        .then(() => undefined, () => undefined);
+
+      return json({ ok: true, ...result });
+    }
+
     return json({ error: `Unknown action: ${action}` }, 400);
   } catch (err) {
     console.error("push-subscribe error:", err);

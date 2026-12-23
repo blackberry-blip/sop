@@ -2,7 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from './lib/auth.jsx';
 import { supabase } from './lib/supabase.js';
-import { playNotificationChime } from './lib/pushNotifications.js';
+import {
+  playNotificationChime,
+  IN_APP_ALERT_EVENT,
+  claimInAppAlertDedupe,
+} from './lib/pushNotifications.js';
 import Login from './pages/Login.jsx';
 import LandingPage from './pages/LandingPage.jsx';
 import PricingPage from './pages/PricingPage.jsx';
@@ -57,34 +61,65 @@ export default function App() {
   }, [profile?.restaurant_id, profile?.role]);
 
   useEffect(() => {
-    if (!('serviceWorker' in navigator)) return undefined;
+    const showBanner = ({ title, body = '', url = '/', kind = 'default', dedupeKey = '' }) => {
+      const safeKey = dedupeKey || `${kind}:${title}:${body}`;
+      if (!claimInAppAlertDedupe(safeKey)) return;
+      playNotificationChime(kind);
+      setBanner({
+        title: title || 'Churmuri Task',
+        body: body || '',
+        url: typeof url === 'string' && url.startsWith('/') ? url : '/',
+        kind,
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      });
+      if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
+      bannerTimerRef.current = window.setTimeout(() => setBanner(null), 6500);
+    };
+
+    const onInAppEvent = (event) => {
+      const d = event?.detail || {};
+      // Already deduplicated by emitInAppAlert, so pass a fresh non-blocking key
+      playNotificationChime(d.kind || 'default');
+      setBanner({
+        title: d.title || 'Churmuri Task',
+        body: d.body || '',
+        url: typeof d.url === 'string' && d.url.startsWith('/') ? d.url : '/',
+        kind: d.kind || 'default',
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      });
+      if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
+      bannerTimerRef.current = window.setTimeout(() => setBanner(null), 6500);
+    };
+    window.addEventListener(IN_APP_ALERT_EVENT, onInAppEvent);
+
     const onMessage = (event) => {
       if (event?.data?.type === 'SOP_FAST_PUSH') {
         const p = event.data?.payload || {};
-        const kind = p.kind || 'default';
-        playNotificationChime(kind);
-        setBanner({
+        showBanner({
           title: p.title || 'Churmuri Task',
           body: p.body || '',
-          url: typeof p.url === 'string' && p.url.startsWith('/') ? p.url : '/',
-          kind,
-          id: Date.now(),
+          url: p.url || '/',
+          kind: p.kind || 'default',
+          dedupeKey: p.tag || '',
         });
-        if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
-        bannerTimerRef.current = window.setTimeout(() => setBanner(null), 6000);
       }
     };
-    navigator.serviceWorker.addEventListener('message', onMessage);
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', onMessage);
+    }
     return () => {
-      navigator.serviceWorker.removeEventListener('message', onMessage);
+      window.removeEventListener(IN_APP_ALERT_EVENT, onInAppEvent);
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', onMessage);
+      }
       if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
     };
   }, []);
 
   const bannerVariant =
-    banner?.kind === 'task_completed' || banner?.kind === 'task_approved'
+    banner?.kind === 'task_completed' || banner?.kind === 'task_approved' || banner?.kind === 'query_replied'
       ? 'is-completed'
-      : banner?.kind === 'task_assigned'
+      : banner?.kind === 'task_assigned' || banner?.kind === 'query_created'
       ? 'is-assigned'
       : banner?.kind === 'task_rejected' || banner?.kind === 'task_overdue' || banner?.kind === 'manager_overdue'
       ? 'is-overdue'
