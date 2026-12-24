@@ -271,6 +271,7 @@ export default function SopsManager({
     schedule_trigger: 'daily',
     schedule_config: {},
     verification_mode: 'manager_approval',
+    completion_mode: 'all',
     priority: 'normal',
     due_time: '',
     steps: [{ id: uid(), text: '', requirePhoto: false, isRequired: true, stepType: 'check' }],
@@ -332,6 +333,7 @@ export default function SopsManager({
     const dynamicMeta = {
       category: sop.category?.trim() || '',
       verification_mode: sop.verification_mode || 'manager_approval',
+      completion_mode: sop.completion_mode === 'any_one' ? 'any_one' : 'all',
       priority: sop.priority || 'normal',
       schedule_trigger: scheduleTrigger,
       schedule_config: sop.schedule_config || {},
@@ -772,6 +774,7 @@ export default function SopsManager({
                     </div>
                     <div className="m-meta-line w-num" style={{ marginTop: 4 }}>
                       {formatScheduleSummary(getSopMeta(sop))} · {sop.steps.length} steps
+                      {getSopMeta(sop).completion_mode === 'any_one' ? ' · Anyone can complete' : ''}
                       {photoCount > 0 ? ` · ${photoCount} photo` : ''}
                       {(sop.steps || []).some((s) => Number(s.repeatIntervalMin) > 0) ? ' · Repeating step' : ''}
                       {specialTypes.length > 0 ? ` · ${specialTypes.slice(0, 3).join(', ')}${specialTypes.length > 3 ? '…' : ''}` : ''}
@@ -1327,6 +1330,30 @@ function SopEditorModal({
                   </span>
                 )}
               </div>
+
+              {sop.assigned_to.length >= 2 && (
+                <div style={{ marginTop: 10, padding: '10px 12px', borderRadius: 12, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+                  <div className="w-label" style={{ marginBottom: 6, fontSize: 12 }}>
+                    When assigned to multiple staff
+                  </div>
+                  <div className="w-lunch-mode-toggle" role="group" aria-label="Completion rule">
+                    <button
+                      type="button"
+                      className={`w-lunch-mode-btn ${sop.completion_mode !== 'any_one' ? 'active' : ''}`}
+                      onClick={() => update({ completion_mode: 'all' })}
+                    >
+                      Each person completes
+                    </button>
+                    <button
+                      type="button"
+                      className={`w-lunch-mode-btn ${sop.completion_mode === 'any_one' ? 'active' : ''}`}
+                      onClick={() => update({ completion_mode: 'any_one' })}
+                    >
+                      Any one completes
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           );
         })()}
@@ -1591,6 +1618,46 @@ function SopEditorModal({
                         <Camera size={13} />
                         <span>{stepType === 'cash' ? 'Cash tray photo' : 'Photo proof'}</span>
                       </label>
+                    )}
+
+                    {(stepType === 'photo' || Boolean(step.requirePhoto)) && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', width: '100%', marginTop: 2 }}>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                          <span style={{ fontSize: 12, fontWeight: 800, color: 'var(--w-muted)' }}>Max photos:</span>
+                          <div style={{ width: 92 }}>
+                            <InAppSelect
+                              id={`step-max-photos-${step.id}`}
+                              ariaLabel="Maximum photos"
+                              value={String(Math.max(1, Math.min(5, Number(step.maxPhotos) || 1)))}
+                              options={[
+                                { value: '1', label: '1 photo' },
+                                { value: '2', label: '2 photos' },
+                                { value: '3', label: '3 photos' },
+                                { value: '4', label: '4 photos' },
+                                { value: '5', label: '5 photos' },
+                              ]}
+                              onChange={(v) => updateStep(step.id, { maxPhotos: Number(v) })}
+                            />
+                          </div>
+                        </div>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                          <span style={{ fontSize: 12, fontWeight: 800, color: 'var(--w-muted)' }}>Timer:</span>
+                          <div style={{ width: 96 }}>
+                            <InAppSelect
+                              id={`step-photo-timer-${step.id}`}
+                              ariaLabel="Photo capture timer"
+                              value={String([0, 3, 5, 10].includes(Number(step.photoTimerSec)) ? Number(step.photoTimerSec) : 0)}
+                              options={[
+                                { value: '0', label: 'Off' },
+                                { value: '3', label: '3 sec' },
+                                { value: '5', label: '5 sec' },
+                                { value: '10', label: '10 sec' },
+                              ]}
+                              onChange={(v) => updateStep(step.id, { photoTimerSec: Number(v) })}
+                            />
+                          </div>
+                        </div>
+                      </div>
                     )}
 
                     <button

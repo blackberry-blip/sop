@@ -10822,5 +10822,187 @@ select.obm-input {
   }
 }
 
+/* ============================================================================
+   Manager Top-Bar Outlet Switcher Dropdown
+   ============================================================================ */
+.m-outlet-menu-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.m-outlet-dropdown {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 80;
+  min-width: 210px;
+  max-width: min(290px, calc(100vw - 32px));
+  padding: 6px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid rgba(15, 28, 24, 0.1);
+  box-shadow: 0 14px 36px rgba(15, 28, 24, 0.15);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.m-outlet-option {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: #141414;
+  border-radius: 10px;
+  padding: 9px 11px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+.m-outlet-option:hover {
+  background: rgba(20, 20, 20, 0.05);
+}
+.m-outlet-option.active {
+  background: rgba(22, 163, 74, 0.1);
+  color: #065f46;
+}
+.m-outlet-option.is-manage {
+  color: var(--w-muted);
+  font-size: 12.5px;
+}
+.m-outlet-divider {
+  height: 1px;
+  margin: 4px 6px;
+  background: rgba(15, 28, 24, 0.08);
+}
 
+/* Multi-photo grid & camera timer overlay */
+.w-photo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 8px;
+}
+.w-photo-thumb-wrap {
+  position: relative;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--w-line);
+  background: #000;
+  aspect-ratio: 4 / 3;
+}
+.w-photo-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.w-photo-remove-btn {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.72);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.w-cam-timer-tag {
+  font-size: 11.5px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+.w-cam-countdown-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+.w-cam-countdown-num {
+  font-size: 86px;
+  font-weight: 900;
+  color: #ffffff;
+  line-height: 1;
+  text-shadow: 0 6px 24px rgba(0, 0, 0, 0.6);
+}
+.m-review-photo-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 
+/* Task handover badge & action link */
+.w-handover-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 4px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #0369a1;
+  background: #e0f2fe;
+  padding: 3px 9px;
+  border-radius: 8px;
+}
+.w-handover-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--w-muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+.w-handover-link-btn:hover {
+  color: var(--w-ink);
+}
+
+/* Leave request cards & status rows */
+.m-leave-card {
+  padding: 15px 16px;
+}
+.m-leave-reason {
+  margin-top: 8px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: #f8fafc;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--w-ink);
+}
+.m-leave-reject-note {
+  margin-top: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #b91c1c;
+}
+.w-leave-status-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: #f8fafc;
+}

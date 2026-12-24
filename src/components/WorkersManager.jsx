@@ -16,6 +16,7 @@ import {
   CalendarClock,
   Timer,
   History,
+  ArrowRightLeft,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase.js';
 import { createWorker, todayKey } from '../lib/api.js';
@@ -58,6 +59,14 @@ import {
   SHIFT_CHANGED_EVENT,
 } from '../lib/shifts.js';
 import { formatDueTime } from '../lib/dueTime.js';
+import {
+  getWorkerCanHandover,
+  saveWorkerCanHandover,
+  deleteWorkerHandoverFallback,
+  createTaskHandover,
+  HANDOVERS_CHANGED_EVENT,
+} from '../lib/handovers.js';
+import { isWorkerOnApprovedLeave } from '../lib/leaves.js';
 import InAppSelect from './InAppSelect.jsx';
 import StaffDetailsModal from './StaffDetailsModal.jsx';
 
@@ -115,6 +124,9 @@ export default function WorkersManager({
   sops = [],
   completions = [],
   attendanceLogs = [],
+  leaves = [],
+  restaurantId,
+  managerId,
   outlets = [],
   activeOutletId = 'all',
   onOpenAttendanceQr,
@@ -142,6 +154,12 @@ export default function WorkersManager({
   const [editOrigin, setEditOrigin] = useState(null);
   const [editClosing, setEditClosing] = useState(false);
 
+  const [handoverWorker, setHandoverWorker] = useState(null);
+  const [handoverTargets, setHandoverTargets] = useState([]);
+  const [handoverBusy, setHandoverBusy] = useState(false);
+  const [handoverErr, setHandoverErr] = useState('');
+  const [handoverTick, setHandoverTick] = useState(0);
+
   const [form, setForm] = useState({
     name: '',
     phone: '',
@@ -150,6 +168,7 @@ export default function WorkersManager({
     department: 'Kitchen',
     outletId: '',
     workHours: '',
+    canHandover: false,
     shift: { ...EMPTY_SHIFT_FIELDS },
     lunch: { ...EMPTY_LUNCH_FIELDS },
   });
@@ -179,13 +198,16 @@ export default function WorkersManager({
       setShiftTick((t) => t + 1);
       setNowTick(Date.now());
     };
+    const onHandover = () => setHandoverTick((t) => t + 1);
     window.addEventListener(LUNCH_CHANGED_EVENT, onLunch);
     window.addEventListener(SHIFT_CHANGED_EVENT, onShift);
+    window.addEventListener(HANDOVERS_CHANGED_EVENT, onHandover);
     window.addEventListener('storage', onLunch);
     window.addEventListener('storage', onShift);
     return () => {
       window.removeEventListener(LUNCH_CHANGED_EVENT, onLunch);
       window.removeEventListener(SHIFT_CHANGED_EVENT, onShift);
+      window.removeEventListener(HANDOVERS_CHANGED_EVENT, onHandover);
       window.removeEventListener('storage', onLunch);
       window.removeEventListener('storage', onShift);
     };
@@ -425,6 +447,7 @@ export default function WorkersManager({
       department: selectedDept !== 'All' ? selectedDept : 'Kitchen',
       outletId: activeOutletId !== 'all' ? activeOutletId : outlets[0]?.id || '',
       workHours: '',
+      canHandover: false,
       shift: { ...EMPTY_SHIFT_FIELDS },
       lunch: { ...EMPTY_LUNCH_FIELDS },
     });
@@ -477,6 +500,7 @@ export default function WorkersManager({
       department: getWorkerDepartment(worker),
       outlet_id: getEntityOutletId('worker', worker, outlets[0]?.id || ''),
       work_hours: existingHours ? String(existingHours) : '',
+      can_handover: getWorkerCanHandover(worker),
       shift: existingShift
         ? {
             startTime: existingShift.startTime || '',
@@ -560,6 +584,9 @@ export default function WorkersManager({
     if (newId && normalizedLunch) {
       await saveWorkerLunchSchedule(newId, normalizedLunch);
     }
+    if (newId) {
+      await saveWorkerCanHandover(newId, Boolean(form.canHandover));
+    }
     closeAdd();
     onChange();
   };
@@ -615,6 +642,7 @@ export default function WorkersManager({
     saveWorkerWorkHoursFallback(updated.id, parsedHours);
     await saveWorkerShift(updated.id, normalizedShift);
     await saveWorkerLunchSchedule(updated.id, normalizedLunch);
+    await saveWorkerCanHandover(updated.id, Boolean(updated.can_handover));
     closeEdit();
     onChange();
   };
@@ -632,10 +660,45 @@ export default function WorkersManager({
     deleteWorkerWorkHoursFallback(id);
     deleteWorkerShiftFallback(id);
     deleteWorkerLunchScheduleFallback(id);
+    deleteWorkerHandoverFallback(id);
     saveEntityOutletFallback('worker', id, null);
     closeEdit();
     onChange();
   };
+
+  const handleManagerHandover = async () => {
+    if (!handoverWorker) return;
+    if (handoverTargets.length === 0) {
+      setHandoverErr('Select at least one staff member to cover tasks.');
+      return;
+    }
+    const assignedSops = sops.filter((s) => (s.assigned_to || []).includes(handoverWorker.id));
+    if (assignedSops.length === 0) {
+      setHandoverErr('This staff member has no assigned tasks today.');
+      return;
+    }
+    setHandoverBusy(true);
+    setHandoverErr('');
+    const restId = restaurantId || handoverWorker.restaurant_id;
+    for (let i = 0; i < assignedSops.length; i += 1) {
+      const targetId = handoverTargets[i % handoverTargets.length];
+      await createTaskHandover({
+        restaurantId: restId,
+        sopId: assignedSops[i].id,
+        fromWorkerId: handoverWorker.id,
+        toWorkerId: targetId,
+        startDate: todayStr,
+        endDate: todayStr,
+        reason: `Absent cover assigned by manager`,
+        source: 'manager',
+        createdBy: managerId || null,
+      });
+    }
+    setHandoverBusy(false);
+    setHandoverWorker(null);
+    setHandoverTargets([]);
+  };
+  void handoverTick;
 
   return (
     <div>
@@ -977,8 +1040,29 @@ export default function WorkersManager({
                             <span>OT +{shiftEval.overtimeLabel}</span>
                           </span>
                         )}
+                        {isWorkerOnApprovedLeave(leaves, w.id, todayStr) && (
+                          <span className="m-status-tag is-lunch">On leave</span>
+                        )}
                       </div>
                     </div>
+                    {(liveStatus === 'absent' || isWorkerOnApprovedLeave(leaves, w.id, todayStr)) &&
+                      sops.some((s) => (s.assigned_to || []).includes(w.id)) && (
+                      <button
+                        type="button"
+                        className="w-btn w-btn-subtle w-btn-sm"
+                        style={{ padding: '0 10px' }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setHandoverWorker(w);
+                          setHandoverTargets([]);
+                          setHandoverErr('');
+                        }}
+                        aria-label={`Hand over tasks from ${w.full_name}`}
+                        title="Hand over tasks"
+                      >
+                        <ArrowRightLeft size={14} />
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="w-btn w-btn-subtle w-btn-sm"
@@ -1056,6 +1140,74 @@ export default function WorkersManager({
           onDelete={remove}
           onClose={closeEdit}
         />
+      )}
+
+      {/* Manager Handover Modal for Absent / On-leave Staff */}
+      {handoverWorker && (
+        <div
+          className="w-modal-backdrop"
+          onClick={() => setHandoverWorker(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Hand over tasks"
+        >
+          <div className="w-modal-sheet" style={{ maxWidth: 440 }} onClick={(e) => e.stopPropagation()}>
+            <div className="w-modal-head">
+              <div>
+                <h2 className="w-modal-title">Hand over tasks</h2>
+                <div className="w-modal-sub">Cover {handoverWorker.full_name}&apos;s tasks for today</div>
+              </div>
+              <button type="button" className="w-icon-btn" onClick={() => setHandoverWorker(null)} aria-label="Close">
+                <X size={22} />
+              </button>
+            </div>
+
+            <div className="w-label" style={{ marginBottom: 8 }}>Select colleague(s)</div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              {workers
+                .filter((ow) => ow.id !== handoverWorker.id)
+                .map((ow) => {
+                  const active = handoverTargets.includes(ow.id);
+                  return (
+                    <button
+                      key={ow.id}
+                      type="button"
+                      className={`m-chip-btn ${active ? 'active' : ''}`}
+                      onClick={() =>
+                        setHandoverTargets((prev) =>
+                          prev.includes(ow.id) ? prev.filter((id) => id !== ow.id) : [...prev, ow.id]
+                        )
+                      }
+                    >
+                      {active ? '✓ ' : ''}
+                      {ow.full_name}
+                    </button>
+                  );
+                })}
+            </div>
+
+            {handoverErr && (
+              <div style={{ color: 'var(--w-red)', fontSize: 13, fontWeight: 700, marginTop: 10 }}>
+                {handoverErr}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', gap: 8, marginTop: 18, justifyContent: 'flex-end' }}>
+              <button type="button" className="w-btn w-btn-subtle w-btn-sm" onClick={() => setHandoverWorker(null)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="w-btn w-btn-primary w-btn-sm"
+                disabled={handoverBusy}
+                onClick={handleManagerHandover}
+              >
+                <ArrowRightLeft size={15} />
+                <span>{handoverBusy ? 'Assigning...' : 'Hand over today'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
@@ -1205,6 +1357,27 @@ function AddStaffModal({ form, setForm, departments, onAddCustomDept, outlets = 
           value={form.lunch || EMPTY_LUNCH_FIELDS}
           onChange={(lunch) => setForm({ ...form, lunch })}
         />
+
+        <div style={{ height: 12 }} />
+        <div className="w-lunch-editor">
+          <div className="w-lunch-editor-top">
+            <div>
+              <div className="w-label" style={{ marginBottom: 1 }}>Allow task handover</div>
+              <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--w-muted)' }}>
+                Lets this staff member hand over their assigned tasks to a teammate
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={Boolean(form.canHandover)}
+              className={`w-lunch-toggle ${form.canHandover ? 'is-on' : ''}`}
+              onClick={() => setForm({ ...form, canHandover: !form.canHandover })}
+            >
+              <span className="w-lunch-toggle-knob" />
+            </button>
+          </div>
+        </div>
 
         {error && (
           <div style={{ color: 'var(--w-red)', fontSize: 13.5, fontWeight: 700, marginTop: 10 }}>
@@ -1372,6 +1545,27 @@ function EditStaffModal({
           value={worker.lunch || EMPTY_LUNCH_FIELDS}
           onChange={(lunch) => setWorker({ ...worker, lunch })}
         />
+
+        <div style={{ height: 12 }} />
+        <div className="w-lunch-editor">
+          <div className="w-lunch-editor-top">
+            <div>
+              <div className="w-label" style={{ marginBottom: 1 }}>Allow task handover</div>
+              <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--w-muted)' }}>
+                Lets this staff member hand over their assigned tasks to a teammate
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={Boolean(worker.can_handover)}
+              className={`w-lunch-toggle ${worker.can_handover ? 'is-on' : ''}`}
+              onClick={() => setWorker({ ...worker, can_handover: !worker.can_handover })}
+            >
+              <span className="w-lunch-toggle-knob" />
+            </button>
+          </div>
+        </div>
 
         {error && (
           <div style={{ color: 'var(--w-red)', fontSize: 13.5, fontWeight: 700, marginTop: 10 }}>

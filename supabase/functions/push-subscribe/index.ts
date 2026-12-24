@@ -769,11 +769,112 @@ Deno.serve(async (req) => {
         }
       };
 
+      const getLocalMinutes = (tz: string) => {
+        try {
+          const parts = new Intl.DateTimeFormat("en-CA", {
+            timeZone: tz,
+            hour: "2-digit",
+            minute: "2-digit",
+            hourCycle: "h23",
+          }).formatToParts(eventDate);
+          const h = Number(parts.find((p) => p.type === "hour")?.value || 0) % 24;
+          const m = Number(parts.find((p) => p.type === "minute")?.value || 0);
+          return h * 60 + m;
+        } catch {
+          return eventDate.getUTCHours() * 60 + eventDate.getUTCMinutes();
+        }
+      };
+
+      const parseShiftMin = (hhmm: unknown): number | null => {
+        if (typeof hhmm !== "string") return null;
+        const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(hhmm.trim());
+        if (!m) return null;
+        return Number(m[1]) * 60 + Number(m[2]);
+      };
+
+      const formatShift12h = (hhmm: string): string => {
+        const [hS, mS] = hhmm.split(":");
+        const h = Number(hS);
+        const m = Number(mS);
+        const suf = h >= 12 ? "PM" : "AM";
+        const h12 = h % 12 === 0 ? 12 : h % 12;
+        return `${h12}:${String(m).padStart(2, "0")} ${suf}`;
+      };
+
+      const formatDur = (mins: number): string => {
+        const safe = Math.max(0, Math.round(mins));
+        const h = Math.floor(safe / 60);
+        const m = safe % 60;
+        if (h === 0) return `${m}m`;
+        if (m === 0) return `${h}h`;
+        return `${h}h ${m}m`;
+      };
+
+      // Read optional shift times safely (works even if columns are not yet migrated)
+      let shiftStartTime: string | null = null;
+      let shiftEndTime: string | null = null;
+      const shiftRes = await adminClient
+        .from("profiles")
+        .select("shift_start_time, shift_end_time")
+        .eq("id", caller.id)
+        .maybeSingle();
+      if (!shiftRes.error && shiftRes.data) {
+        if (parseShiftMin(shiftRes.data.shift_start_time) !== null) {
+          shiftStartTime = String(shiftRes.data.shift_start_time).trim();
+        }
+        if (parseShiftMin(shiftRes.data.shift_end_time) !== null) {
+          shiftEndTime = String(shiftRes.data.shift_end_time).trim();
+        }
+      }
+
       const workerName = String(caller.full_name || "A team member").trim();
       const kind = eventType === "checkout" ? "attendance_checkout" : "attendance_checkin";
-      const title = eventType === "checkout" ? "Staff checked out" : "Staff checked in";
-      const verb = eventType === "checkout" ? "checked out" : "checked in";
-      const placeSuffix = outletName ? ` (${outletName})` : "";
+      const placeSuffix = outletName ? ` · ${outletName}` : "";
+
+      const buildCopyForTz = (tz: string) => {
+        const timeText = formatExactTime(tz);
+        const eventMin = getLocalMinutes(tz);
+        const startMin = parseShiftMin(shiftStartTime);
+        const endMin = parseShiftMin(shiftEndTime);
+
+        if (eventType !== "checkout") {
+          if (startMin !== null && shiftStartTime) {
+            const lateMins = eventMin - startMin;
+            if (lateMins >= 1 && lateMins < 720) {
+              return {
+                title: "Late check-in",
+                msg: `${workerName} checked in at ${timeText} (shift ${formatShift12h(shiftStartTime)} · ${formatDur(lateMins)} late)${placeSuffix}`,
+              };
+            }
+          }
+          return {
+            title: "Staff checked in",
+            msg: `${workerName} checked in at ${timeText}${placeSuffix}`,
+          };
+        }
+
+        if (endMin !== null && shiftEndTime) {
+          let diff = eventMin - endMin;
+          if (diff < -720) diff += 1440;
+          if (diff > 720) diff -= 1440;
+          if (diff <= -1) {
+            return {
+              title: "Early check-out",
+              msg: `${workerName} checked out at ${timeText} (shift ends ${formatShift12h(shiftEndTime)} · ${formatDur(Math.abs(diff))} early)${placeSuffix}`,
+            };
+          }
+          if (diff >= 1) {
+            return {
+              title: "Overtime check-out",
+              msg: `${workerName} checked out at ${timeText} (shift ends ${formatShift12h(shiftEndTime)} · +${formatDur(diff)} OT)${placeSuffix}`,
+            };
+          }
+        }
+        return {
+          title: "Staff checked out",
+          msg: `${workerName} checked out at ${timeText}${placeSuffix}`,
+        };
+      };
 
       let delivered = 0;
       let failed = 0;
@@ -790,8 +891,7 @@ Deno.serve(async (req) => {
       });
 
       for (const [tz, group] of byTz.entries()) {
-        const timeText = formatExactTime(tz);
-        const msg = `${workerName} ${verb} at ${timeText}${placeSuffix}.`;
+        const { title, msg } = buildCopyForTz(tz);
         const res = await sendPushToSubscriptions(group, {
           title,
           body: msg,
@@ -809,7 +909,7 @@ Deno.serve(async (req) => {
         await adminClient.from("push_subscriptions").delete().in("id", goneIds);
       }
 
-      const fallbackTimeText = formatExactTime(fallbackTz);
+      const fallbackCopy = buildCopyForTz(fallbackTz);
       await adminClient
         .from("notification_dispatch_log")
         .insert({
@@ -818,8 +918,8 @@ Deno.serve(async (req) => {
           kind,
           day_key: eventDate.toISOString().slice(0, 10),
           dedupe_key: `${kind}:${caller.id}:${eventDate.toISOString().slice(0, 10)}`,
-          title,
-          body: `${workerName} ${verb} at ${fallbackTimeText}${placeSuffix}.`,
+          title: fallbackCopy.title,
+          body: fallbackCopy.msg,
           delivered_count: delivered,
           failed_count: failed,
         })

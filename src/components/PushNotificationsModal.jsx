@@ -18,6 +18,7 @@ import {
 } from '../lib/pushNotifications.js';
 
 const REMINDER_OPTIONS = [10, 15, 30, 60];
+const OVERDUE_REPEAT_OPTIONS = [15, 30, 60];
 
 export default function PushNotificationsModal({ open, onClose, userId, restaurantId, role = 'worker' }) {
   const [loading, setLoading] = useState(true);
@@ -301,11 +302,43 @@ export default function PushNotificationsModal({ open, onClose, userId, restaura
               )}
 
               <ToggleRow
-                label="Overdue task alerts"
-                desc={isManager ? 'Alert when a staff task passes due time' : 'Alert when your task is past due'}
+                label="Delayed task alerts"
+                desc={isManager ? 'Alert when a staff task passes due time' : 'Keep reminding when your task is delayed'}
                 checked={prefs.overdue_alerts !== false}
                 onChange={(val) => updatePref({ overdue_alerts: val })}
               />
+
+              {prefs.overdue_alerts !== false && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    paddingLeft: 4,
+                  }}
+                >
+                  <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--w-muted)' }}>
+                    Repeat delayed alert every
+                  </span>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    {OVERDUE_REPEAT_OPTIONS.map((mins) => {
+                      const active = Number(prefs.overdue_repeat_minutes || 30) === mins;
+                      return (
+                        <button
+                          key={mins}
+                          type="button"
+                          className={`m-chip-btn w-num ${active ? 'active' : ''}`}
+                          style={{ minHeight: 30, padding: '0 9px', fontSize: 12 }}
+                          onClick={() => updatePref({ overdue_repeat_minutes: mins })}
+                        >
+                          {mins}m
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {!isManager && (
                 <ToggleRow

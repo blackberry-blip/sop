@@ -178,8 +178,26 @@ export default function ManagerInbox({ queries, workers, managerId, onChange }) 
 
                 {isReplying ? (
                   <div style={{ marginTop: 12 }}>
+                    {isOverdueAlert && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+                        {(isLunchAlert
+                          ? ['Scan outlet QR now', 'Please return from lunch ASAP']
+                          : ['Finish this task ASAP', 'Please complete within 15 min', 'Let me know once done']
+                        ).map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            className="m-chip-btn"
+                            style={{ minHeight: 28, padding: '0 10px', fontSize: 12 }}
+                            onClick={() => setReplyText(preset)}
+                          >
+                            {preset}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     <label className="w-label" htmlFor={`reply-${q.id}`}>
-                      Reply
+                      {isOverdueAlert ? 'Send reminder to staff' : 'Reply'}
                     </label>
                     <textarea
                       id={`reply-${q.id}`}
@@ -187,7 +205,7 @@ export default function ManagerInbox({ queries, workers, managerId, onChange }) 
                       rows={2}
                       value={replyText}
                       onChange={(e) => setReplyText(e.target.value)}
-                      placeholder="Write a quick reply..."
+                      placeholder={isOverdueAlert ? 'Write a custom reminder or tap a quick message above...' : 'Write a quick reply...'}
                     />
                     {error && (
                       <div style={{ color: 'var(--w-red)', fontSize: 13, fontWeight: 700, marginTop: 6 }}>

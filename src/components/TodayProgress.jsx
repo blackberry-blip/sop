@@ -40,6 +40,8 @@ import {
   evaluateTemperature,
   evaluateExpiry,
 } from '../lib/stepLogs.js';
+import { getSopMeta, getStepPhotos } from '../lib/sopEngine.js';
+import { isHandoverActiveOnDate } from '../lib/handovers.js';
 
 function getOriginFromEvent(e) {
   const rect = e?.currentTarget?.getBoundingClientRect?.();
@@ -53,6 +55,7 @@ export default function TodayProgress({
   completions,
   queries = [],
   notices = [],
+  handovers = [],
   managerName,
   restaurantId,
   managerId,
@@ -132,69 +135,123 @@ export default function TodayProgress({
     }, 220);
   };
 
-  // Build per-row status list (sop x assigned worker)
+  // Build per-row status list (honoring shared "any one completes" mode and active task handovers)
   const rows = useMemo(() => {
     const out = [];
-    sops.forEach((sop) => {
-      const department = getSopDepartment(sop);
-      (sop.assigned_to || []).forEach((workerId) => {
-        const worker = workers.find((w) => w.id === workerId);
-        if (!worker) return;
-        const dKey = dayKeyFor(sop.type);
-        const completion =
-          completions.find(
-            (c) => c.sop_id === sop.id && c.worker_id === workerId && c.day_key === dKey
-          ) ||
-          (sop.type === 'onetime'
-            ? completions.find(
-                (c) => c.sop_id === sop.id && c.worker_id === workerId && c.completed_at
-              )
-            : undefined);
+    const buildRow = (sop, worker, department, dKey, handedOverFrom = null, isShared = false, sharedTeamSize = 0) => {
+      const workerId = worker.id;
+      const completion =
+        completions.find(
+          (c) => c.sop_id === sop.id && c.worker_id === workerId && c.day_key === dKey
+        ) ||
+        (sop.type === 'onetime'
+          ? completions.find(
+              (c) => c.sop_id === sop.id && c.worker_id === workerId && c.completed_at
+            )
+          : undefined);
 
-        const review = getCompletionReview(completion);
+      const review = getCompletionReview(completion);
 
-        if (sop.type === 'onetime' && completion?.completed_at) {
-          out.push({
-            id: `${sop.id}-${workerId}`,
-            sop,
-            worker,
-            department,
-            status: review.status === 'approved' ? 'approved' : 'done-prior',
-            review,
-            completion,
-            prog: { done: sop.steps.length, total: sop.steps.length, pct: 100 },
-            dueTime: getSopDueTime(sop),
-            overdue: false,
-          });
-          return;
-        }
-
-        const prog = computeProgress(sop, completion);
-        const dueTime = getSopDueTime(sop);
-        const overdue = isTaskOverdue(sop, completion);
-        let status;
-        if (completion?.completed_at && review.status === 'approved') status = 'approved';
-        else if (completion?.completed_at) status = 'done';
-        else if (review.status === 'rejected') status = 'rejected';
-        else if (prog.done > 0) status = 'in-progress';
-        else status = 'not-started';
-
-        out.push({
+      if (sop.type === 'onetime' && completion?.completed_at) {
+        return {
           id: `${sop.id}-${workerId}`,
           sop,
           worker,
           department,
-          status,
+          status: review.status === 'approved' ? 'approved' : 'done-prior',
           review,
           completion,
-          prog,
-          dueTime,
-          overdue,
+          prog: { done: sop.steps.length, total: sop.steps.length, pct: 100 },
+          dueTime: getSopDueTime(sop),
+          overdue: false,
+          handedOverFrom,
+          isShared,
+          sharedTeamSize,
+        };
+      }
+
+      const prog = computeProgress(sop, completion);
+      const dueTime = getSopDueTime(sop);
+      const overdue = isTaskOverdue(sop, completion);
+      let status;
+      if (completion?.completed_at && review.status === 'approved') status = 'approved';
+      else if (completion?.completed_at) status = 'done';
+      else if (review.status === 'rejected') status = 'rejected';
+      else if (prog.done > 0) status = 'in-progress';
+      else status = 'not-started';
+
+      return {
+        id: `${sop.id}-${workerId}`,
+        sop,
+        worker,
+        department,
+        status,
+        review,
+        completion,
+        prog,
+        dueTime,
+        overdue,
+        handedOverFrom,
+        isShared,
+        sharedTeamSize,
+      };
+    };
+
+    sops.forEach((sop) => {
+      const department = getSopDepartment(sop);
+      const dKey = dayKeyFor(sop.type);
+      const meta = getSopMeta(sop);
+      const isAnyOne = meta.completion_mode === 'any_one' && (sop.assigned_to || []).length >= 2;
+
+      // Map active handovers for this SOP today
+      const activeHandovers = handovers.filter(
+        (h) => h.sop_id === sop.id && isHandoverActiveOnDate(h, today)
+      );
+      const handedOutIds = new Set(activeHandovers.map((h) => h.from_worker_id));
+      const effectiveEntries = [];
+      const seenWorkerIds = new Set();
+
+      (sop.assigned_to || []).forEach((workerId) => {
+        if (handedOutIds.has(workerId)) return;
+        const worker = workers.find((w) => w.id === workerId);
+        if (!worker || seenWorkerIds.has(workerId)) return;
+        seenWorkerIds.add(workerId);
+        effectiveEntries.push({ worker, handedOverFrom: null });
+      });
+
+      activeHandovers.forEach((h) => {
+        const toWorker = workers.find((w) => w.id === h.to_worker_id);
+        const fromWorker = workers.find((w) => w.id === h.from_worker_id);
+        if (!toWorker || seenWorkerIds.has(toWorker.id)) return;
+        seenWorkerIds.add(toWorker.id);
+        effectiveEntries.push({
+          worker: toWorker,
+          handedOverFrom: fromWorker?.full_name || 'Teammate',
         });
+      });
+
+      if (isAnyOne && effectiveEntries.length >= 2) {
+        const candidates = effectiveEntries.map((entry) =>
+          buildRow(sop, entry.worker, department, dKey, entry.handedOverFrom, true, effectiveEntries.length)
+        );
+        const winner =
+          candidates.find((c) => c.status === 'approved') ||
+          candidates.find((c) => c.status === 'done' || c.status === 'done-prior') ||
+          candidates.find((c) => c.status === 'rejected') ||
+          candidates.find((c) => c.status === 'in-progress') ||
+          candidates[0];
+        if (winner) out.push(winner);
+        return;
+      }
+
+      effectiveEntries.forEach((entry) => {
+        out.push(
+          buildRow(sop, entry.worker, department, dKey, entry.handedOverFrom, isAnyOne, effectiveEntries.length)
+        );
       });
     });
     return out;
-  }, [sops, workers, completions, today]);
+  }, [sops, workers, completions, handovers, today]);
 
   useEffect(() => {
     if (!initialReviewTarget || rows.length === 0) return;
@@ -727,7 +784,11 @@ export default function TodayProgress({
                     {r.sop.title}
                   </div>
                   <div className="m-meta-line w-num">
-                    {r.department} · {r.worker.full_name} · {r.sop.type === 'onetime' ? 'One-time' : 'Daily'}
+                    {r.department} · {r.worker.full_name}
+                    {r.isShared && !r.completion ? ` (any of ${r.sharedTeamSize})` : r.isShared ? ' (shared)' : ''}
+                    {r.handedOverFrom ? ` · Handed over from ${r.handedOverFrom}` : ''}
+                    {' · '}
+                    {r.sop.type === 'onetime' ? 'One-time' : 'Daily'}
                   </div>
 
                   {isRejected && (
@@ -1511,23 +1572,30 @@ function CompletionViewer({
                       Completed {new Date(s.ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
                     </div>
                   )}
-                  {s?.photo_url && (
-                    <div style={{ marginTop: 8 }}>
-                      <img
-                        src={s.photo_url}
-                        alt="Proof"
-                        style={{
-                          width: 140,
-                          height: 110,
-                          objectFit: 'cover',
-                          borderRadius: 12,
-                          cursor: 'zoom-in',
-                          display: 'block',
-                        }}
-                        onClick={() => onOpenPhoto(s.photo_url)}
-                      />
-                    </div>
-                  )}
+                  {(() => {
+                    const stepPhotos = getStepPhotos(s);
+                    if (stepPhotos.length === 0) return null;
+                    return (
+                      <div className="m-review-photo-grid" style={{ marginTop: 8 }}>
+                        {stepPhotos.map((photo, pIdx) => (
+                          <img
+                            key={`${photo.url}-${pIdx}`}
+                            src={photo.url}
+                            alt={`Proof ${pIdx + 1}`}
+                            style={{
+                              width: stepPhotos.length === 1 ? 140 : 108,
+                              height: stepPhotos.length === 1 ? 110 : 88,
+                              objectFit: 'cover',
+                              borderRadius: 12,
+                              cursor: 'zoom-in',
+                              display: 'block',
+                            }}
+                            onClick={() => onOpenPhoto(photo.url)}
+                          />
+                        ))}
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             );

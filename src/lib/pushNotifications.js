@@ -6,6 +6,7 @@ export const DEFAULT_NOTIFICATION_PREFS = {
   push_enabled: true,
   task_reminders: true,
   overdue_alerts: true,
+  overdue_repeat_minutes: 30,
   notice_alerts: true,
   reminder_minutes_before: 15,
   timezone: detectDeviceTimezone(),
@@ -206,6 +207,10 @@ export async function saveNotificationPreferences(userId, restaurantId, updates)
       5,
       Math.min(180, Number(updates.reminder_minutes_before ?? current.reminder_minutes_before) || 15)
     ),
+    overdue_repeat_minutes: Math.max(
+      10,
+      Math.min(120, Number(updates.overdue_repeat_minutes ?? current.overdue_repeat_minutes) || 30)
+    ),
     timezone: updates.timezone || current.timezone || detectDeviceTimezone(),
     updated_at: new Date().toISOString(),
   };
@@ -214,20 +219,26 @@ export async function saveNotificationPreferences(userId, restaurantId, updates)
 
   if (isMockSupabase) return { data: next, error: null };
 
-  const { error } = await supabase.from('notification_preferences').upsert(
-    {
-      user_id: userId,
-      restaurant_id: restaurantId,
-      push_enabled: Boolean(next.push_enabled),
-      task_reminders: Boolean(next.task_reminders),
-      overdue_alerts: Boolean(next.overdue_alerts),
-      notice_alerts: Boolean(next.notice_alerts),
-      reminder_minutes_before: next.reminder_minutes_before,
-      timezone: next.timezone,
-      updated_at: next.updated_at,
-    },
+  const basePayload = {
+    user_id: userId,
+    restaurant_id: restaurantId,
+    push_enabled: Boolean(next.push_enabled),
+    task_reminders: Boolean(next.task_reminders),
+    overdue_alerts: Boolean(next.overdue_alerts),
+    notice_alerts: Boolean(next.notice_alerts),
+    reminder_minutes_before: next.reminder_minutes_before,
+    timezone: next.timezone,
+    updated_at: next.updated_at,
+  };
+
+  let { error } = await supabase.from('notification_preferences').upsert(
+    { ...basePayload, overdue_repeat_minutes: next.overdue_repeat_minutes },
     { onConflict: 'user_id' }
   );
+
+  if (error && /overdue_repeat_minutes|PGRST204|42703/i.test(`${error.code || ''} ${error.message || ''}`)) {
+    ({ error } = await supabase.from('notification_preferences').upsert(basePayload, { onConflict: 'user_id' }));
+  }
 
   if (error) {
     const msg = String(error.message || '');

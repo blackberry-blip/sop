@@ -249,6 +249,13 @@ export function normalizeSopStep(s) {
     clean.repeatIntervalMin = Math.max(5, Math.round(Number(s.repeatIntervalMin)));
   }
 
+  if (clean.requirePhoto || stepType === 'photo') {
+    const rawMax = Math.round(Number(s.maxPhotos) || 1);
+    clean.maxPhotos = Math.max(1, Math.min(5, rawMax));
+    const rawTimer = Math.round(Number(s.photoTimerSec) || 0);
+    clean.photoTimerSec = [0, 3, 5, 10].includes(rawTimer) ? rawTimer : 0;
+  }
+
   if (stepType === 'inventory' || stepType === 'number') {
     if (s.unit?.trim()) clean.unit = s.unit.trim();
     if (s.minVal !== '' && s.minVal !== undefined && s.minVal !== null) clean.minVal = Number(s.minVal);
@@ -283,10 +290,33 @@ export function normalizeSopStep(s) {
   return clean;
 }
 
+/** Normalize attached photos for a step (supports legacy single photo_url and multi-photo arrays). */
+export function getStepPhotos(entry = {}) {
+  if (!entry || typeof entry !== 'object') return [];
+  if (Array.isArray(entry.photos) && entry.photos.length > 0) {
+    return entry.photos
+      .filter((p) => p && (p.url || typeof p === 'string'))
+      .map((p) => (typeof p === 'string' ? { url: p, path: '' } : { url: p.url, path: p.path || '', ts: p.ts || null }));
+  }
+  if (Array.isArray(entry.photo_urls) && entry.photo_urls.length > 0) {
+    return entry.photo_urls
+      .filter(Boolean)
+      .map((url, idx) => ({
+        url,
+        path: Array.isArray(entry.photo_paths) ? entry.photo_paths[idx] || '' : '',
+      }));
+  }
+  if (entry.photo_url) {
+    return [{ url: entry.photo_url, path: entry.photo_path || '', ts: entry.ts || null }];
+  }
+  return [];
+}
+
 /** Validate whether a step entry has all required input/evidence data populated */
 export function isDynamicStepReady(step, entry = {}) {
   const type = step?.stepType || 'check';
-  const reqPhotoOk = !step?.requirePhoto || Boolean(entry.photo_url || entry.evidence_url);
+  const hasPhoto = getStepPhotos(entry).length > 0 || Boolean(entry.evidence_url);
+  const reqPhotoOk = !step?.requirePhoto || hasPhoto;
 
   switch (type) {
     case 'check':
@@ -311,7 +341,7 @@ export function isDynamicStepReady(step, entry = {}) {
       return arr.length > 0 && reqPhotoOk;
     }
     case 'photo':
-      return Boolean(entry.photo_url || entry.evidence_url);
+      return hasPhoto;
     case 'video':
       return Boolean(entry.video_url || entry.evidence_url) && reqPhotoOk;
     case 'file':
@@ -359,7 +389,7 @@ export function isDynamicStepReady(step, entry = {}) {
 
 export function getStepValidationMessage(step, entry = {}) {
   const type = step?.stepType || 'check';
-  if (step?.requirePhoto && type !== 'photo' && !entry.photo_url) {
+  if (step?.requirePhoto && type !== 'photo' && getStepPhotos(entry).length === 0) {
     return 'Photo proof is required for this step.';
   }
   switch (type) {
@@ -536,6 +566,7 @@ export function getSopMeta(sop) {
     priority: sop?.priority || local.priority || 'normal',
     schedule_trigger: sop?.schedule_trigger || local.schedule_trigger || fallbackTrigger,
     schedule_config: sop?.schedule_config || local.schedule_config || {},
+    completion_mode: sop?.completion_mode || local.completion_mode || 'all',
     current_version: Number(sop?.current_version || local.current_version || 1),
   };
 }

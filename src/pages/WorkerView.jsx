@@ -15,6 +15,9 @@ import {
   QrCode,
   ShieldCheck,
   Bell,
+  ArrowRightLeft,
+  CalendarPlus,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
 import { supabase } from '../lib/supabase.js';
@@ -62,10 +65,25 @@ import {
   isTaskOverdue,
   reportOverdueIfNeeded,
 } from '../lib/dueTime.js';
+import { loadNotificationPreferences } from '../lib/pushNotifications.js';
 import { listOutlets, OUTLETS_CHANGED_EVENT } from '../lib/outlets.js';
 import { listAttendanceLogs, ATTENDANCE_CHANGED_EVENT } from '../lib/attendance.js';
 import { getCompletionReview, REVIEW_CHANGED_EVENT } from '../lib/reviews.js';
-import { getDueRecurringSteps } from '../lib/sopEngine.js';
+import { getDueRecurringSteps, getSopMeta } from '../lib/sopEngine.js';
+import {
+  listTaskHandovers,
+  createTaskHandover,
+  getWorkerCanHandover,
+  getIncomingHandoversForWorker,
+  getOutgoingHandoverForSop,
+  formatDateRangeShort,
+  HANDOVERS_CHANGED_EVENT,
+} from '../lib/handovers.js';
+import {
+  listLeaveRequests,
+  createLeaveRequest,
+  LEAVES_CHANGED_EVENT,
+} from '../lib/leaves.js';
 import { emitInAppAlert } from '../lib/pushNotifications.js';
 import { applyThemeColor, TAB_THEME_COLORS } from '../lib/themeColor.js';
 import WorkerSopRunner from '../components/WorkerSopRunner.jsx';
@@ -83,7 +101,12 @@ export default function WorkerView() {
   const [slideDir, setSlideDir] = useState(''); // '' | 'slide-left' | 'slide-right'
   const [restaurant, setRestaurant] = useState(null);
   const [sops, setSops] = useState([]);
+  const [allSops, setAllSops] = useState([]);
+  const [teammates, setTeammates] = useState([]);
   const [completions, setCompletions] = useState([]);
+  const [sharedCompletions, setSharedCompletions] = useState([]);
+  const [handovers, setHandovers] = useState([]);
+  const [leaves, setLeaves] = useState([]);
   const [queries, setQueries] = useState([]);
   const [queryAckMap, setQueryAckMap] = useState(() => readQueryAckMap(profile.id));
   const [unreadNotices, setUnreadNotices] = useState([]);
@@ -109,6 +132,20 @@ export default function WorkerView() {
   const [sopOrigin, setSopOrigin] = useState(null);
   const [sopClosing, setSopClosing] = useState(false);
   const [showAlerts, setShowAlerts] = useState(false);
+  const [handoverSop, setHandoverSop] = useState(null);
+  const [handoverTargetId, setHandoverTargetId] = useState('');
+  const [handoverStartDate, setHandoverStartDate] = useState(() => todayKey());
+  const [handoverEndDate, setHandoverEndDate] = useState(() => todayKey());
+  const [handoverReason, setHandoverReason] = useState('');
+  const [handoverBusy, setHandoverBusy] = useState(false);
+  const [handoverErr, setHandoverErr] = useState('');
+  const [showLeaveModal, setShowLeaveModal] = useState(false);
+  const [leaveStartDate, setLeaveStartDate] = useState(() => todayKey());
+  const [leaveEndDate, setLeaveEndDate] = useState(() => todayKey());
+  const [leaveReason, setLeaveReason] = useState('');
+  const [leaveHandoverIds, setLeaveHandoverIds] = useState([]);
+  const [leaveBusy, setLeaveBusy] = useState(false);
+  const [leaveErr, setLeaveErr] = useState('');
   const [loadingData, setLoadingData] = useState(true);
 
   // Brief opening animation with the staff member's real name (plays once on mount)
@@ -251,6 +288,53 @@ export default function WorkerView() {
       }
     }
   }, [profile.restaurant_id, profile.id]);
+
+  const loadTeammates = useCallback(async () => {
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('id, full_name, worker_role, role')
+      .eq('restaurant_id', profile.restaurant_id)
+      .eq('role', 'worker')
+      .order('full_name', { ascending: true });
+    if (!error && Array.isArray(data)) {
+      setTeammates(data);
+    }
+  }, [profile.restaurant_id]);
+
+  const loadAllRestaurantSops = useCallback(async () => {
+    const { data, error } = await supabase
+      .from('sops')
+      .select('*')
+      .eq('restaurant_id', profile.restaurant_id)
+      .eq('archived', false);
+    if (!error && Array.isArray(data)) {
+      setAllSops(data);
+    }
+  }, [profile.restaurant_id]);
+
+  const loadHandovers = useCallback(async () => {
+    const { data } = await listTaskHandovers({ restaurantId: profile.restaurant_id });
+    setHandovers(data || []);
+  }, [profile.restaurant_id]);
+
+  const loadLeaves = useCallback(async () => {
+    const { data } = await listLeaveRequests({
+      restaurantId: profile.restaurant_id,
+      workerId: profile.id,
+    });
+    setLeaves(data || []);
+  }, [profile.restaurant_id, profile.id]);
+
+  const loadSharedCompletions = useCallback(async () => {
+    const { data, error } = await supabase
+      .from('completions')
+      .select('id, sop_id, worker_id, day_key, completed_at, review_status, step_completions')
+      .eq('day_key', todayKey())
+      .not('completed_at', 'is', null);
+    if (!error && Array.isArray(data)) {
+      setSharedCompletions(data);
+    }
+  }, []);
 
   const loadCompletions = useCallback(async () => {
     const { data, error } = await supabase
@@ -421,14 +505,19 @@ export default function WorkerView() {
 
   useEffect(() => {
     loadSops();
+    loadAllRestaurantSops();
+    loadTeammates();
     loadCompletions();
+    loadSharedCompletions();
+    loadHandovers();
+    loadLeaves();
     loadQueries();
     loadNotices();
     loadHolidays();
     loadOutlets();
     loadTodayAttendance();
     loadLiveProfile();
-  }, [loadSops, loadCompletions, loadQueries, loadNotices, loadHolidays, loadOutlets, loadTodayAttendance, loadLiveProfile]);
+  }, [loadSops, loadAllRestaurantSops, loadTeammates, loadCompletions, loadSharedCompletions, loadHandovers, loadLeaves, loadQueries, loadNotices, loadHolidays, loadOutlets, loadTodayAttendance, loadLiveProfile]);
 
   const lunchSchedule = useMemo(
     () => getWorkerLunchSchedule(liveProfile),
@@ -524,11 +613,24 @@ export default function WorkerView() {
     });
   }, [lunchSchedule, lunchStatus.phase, lunchReturnedAt, profile.id, profile.restaurant_id, queries, loadQueries]);
 
-  // Automatic overdue task check & report to manager inbox (deduplicated per task+worker+day)
+  // Automatic delayed-task check, manager inbox report, and repeating staff reminders at configured interval
   useEffect(() => {
     if (!sops.length) return;
+    const REPEAT_KEY = 'sop_fast_delayed_repeat_ts_v1';
     const checkOverdue = async () => {
       let reportedAny = false;
+      const prefs = await loadNotificationPreferences(profile.id).catch(() => null);
+      const repeatEnabled = prefs?.push_enabled !== false && prefs?.overdue_alerts !== false;
+      const repeatMs = Math.max(10, Math.min(120, Number(prefs?.overdue_repeat_minutes) || 30)) * 60000;
+      let lastAlertMap = {};
+      try {
+        lastAlertMap = JSON.parse(localStorage.getItem(REPEAT_KEY) || '{}') || {};
+      } catch {
+        lastAlertMap = {};
+      }
+      const nowMs = Date.now();
+      let mapChanged = false;
+
       for (const sop of sops) {
         const dKey = dayKeyFor(sop.type);
         const completion = completions.find((c) => c.sop_id === sop.id && c.day_key === dKey);
@@ -541,6 +643,32 @@ export default function WorkerView() {
             existingQueries: queries,
           });
           if (didReport) reportedAny = true;
+
+          if (repeatEnabled) {
+            const alertKey = `${dKey}:${sop.id}`;
+            const prevTs = Number(lastAlertMap[alertKey] || 0);
+            if (!prevTs || nowMs - prevTs >= repeatMs) {
+              lastAlertMap[alertKey] = nowMs;
+              mapChanged = true;
+              const dueTime = getSopDueTime(sop);
+              emitInAppAlert({
+                kind: 'task_overdue',
+                dedupeKey: `delayed-${alertKey}-${Math.floor(nowMs / repeatMs)}`,
+                title: `Delayed work: ${sop.title}`,
+                body: dueTime
+                  ? `Was due at ${formatDueTime(dueTime)}. Please complete this task.`
+                  : 'This task is delayed. Please complete it.',
+                url: `/?tab=tasks&sop=${encodeURIComponent(sop.id)}`,
+              });
+            }
+          }
+        }
+      }
+      if (mapChanged) {
+        try {
+          localStorage.setItem(REPEAT_KEY, JSON.stringify(lastAlertMap));
+        } catch {
+          // ignore storage errors
         }
       }
       if (reportedAny) loadQueries();
@@ -579,6 +707,14 @@ export default function WorkerView() {
     };
     const onLocalNotices = () => loadNotices();
     const onLocalHolidays = () => loadHolidays();
+    const onLocalHandovers = () => {
+      loadHandovers();
+      loadAllRestaurantSops();
+    };
+    const onLocalLeaves = () => {
+      loadLeaves();
+      loadHandovers();
+    };
     const onLocalOutlets = () => loadOutlets();
     const onLocalAttendance = () => loadTodayAttendance();
     const onLocalReviews = () => loadCompletions();
@@ -590,7 +726,11 @@ export default function WorkerView() {
     const onVisible = () => {
       if (document.visibilityState === 'visible') {
         loadSops();
+        loadAllRestaurantSops();
         loadCompletions();
+        loadSharedCompletions();
+        loadHandovers();
+        loadLeaves();
         loadNotices();
         loadQueries();
         loadHolidays();
@@ -602,6 +742,9 @@ export default function WorkerView() {
       if (document.visibilityState === 'visible') {
         loadSops();
         loadCompletions();
+        loadSharedCompletions();
+        loadHandovers();
+        loadLeaves();
         loadNotices();
         loadQueries();
         loadLiveProfile();
@@ -610,6 +753,8 @@ export default function WorkerView() {
     window.addEventListener(QUERIES_CHANGED_EVENT, onLocalQueries);
     window.addEventListener(NOTICES_CHANGED_EVENT, onLocalNotices);
     window.addEventListener(HOLIDAYS_CHANGED_EVENT, onLocalHolidays);
+    window.addEventListener(HANDOVERS_CHANGED_EVENT, onLocalHandovers);
+    window.addEventListener(LEAVES_CHANGED_EVENT, onLocalLeaves);
     window.addEventListener(OUTLETS_CHANGED_EVENT, onLocalOutlets);
     window.addEventListener(ATTENDANCE_CHANGED_EVENT, onLocalAttendance);
     window.addEventListener(REVIEW_CHANGED_EVENT, onLocalReviews);
@@ -617,6 +762,8 @@ export default function WorkerView() {
     window.addEventListener('storage', onLocalQueries);
     window.addEventListener('storage', onLocalNotices);
     window.addEventListener('storage', onLocalHolidays);
+    window.addEventListener('storage', onLocalHandovers);
+    window.addEventListener('storage', onLocalLeaves);
     window.addEventListener('storage', onLocalAttendance);
     window.addEventListener('storage', onLocalReviews);
     window.addEventListener('storage', onLocalLunch);
@@ -628,6 +775,8 @@ export default function WorkerView() {
       window.removeEventListener(QUERIES_CHANGED_EVENT, onLocalQueries);
       window.removeEventListener(NOTICES_CHANGED_EVENT, onLocalNotices);
       window.removeEventListener(HOLIDAYS_CHANGED_EVENT, onLocalHolidays);
+      window.removeEventListener(HANDOVERS_CHANGED_EVENT, onLocalHandovers);
+      window.removeEventListener(LEAVES_CHANGED_EVENT, onLocalLeaves);
       window.removeEventListener(OUTLETS_CHANGED_EVENT, onLocalOutlets);
       window.removeEventListener(ATTENDANCE_CHANGED_EVENT, onLocalAttendance);
       window.removeEventListener(REVIEW_CHANGED_EVENT, onLocalReviews);
@@ -635,13 +784,15 @@ export default function WorkerView() {
       window.removeEventListener('storage', onLocalQueries);
       window.removeEventListener('storage', onLocalNotices);
       window.removeEventListener('storage', onLocalHolidays);
+      window.removeEventListener('storage', onLocalHandovers);
+      window.removeEventListener('storage', onLocalLeaves);
       window.removeEventListener('storage', onLocalAttendance);
       window.removeEventListener('storage', onLocalReviews);
       window.removeEventListener('storage', onLocalLunch);
       window.removeEventListener('focus', onVisible);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [profile.id, loadSops, loadQueries, loadNotices, loadHolidays, loadOutlets, loadTodayAttendance, loadCompletions, loadLiveProfile]);
+  }, [profile.id, loadSops, loadAllRestaurantSops, loadQueries, loadNotices, loadHolidays, loadHandovers, loadLeaves, loadSharedCompletions, loadOutlets, loadTodayAttendance, loadCompletions, loadLiveProfile]);
 
   useEffect(() => {
     return () => {
@@ -843,14 +994,67 @@ export default function WorkerView() {
     [sops, completions, profile]
   );
 
+  const canHandover = getWorkerCanHandover(liveProfile);
+  const teammateMap = useMemo(() => {
+    const m = new Map();
+    teammates.forEach((t) => m.set(t.id, t));
+    return m;
+  }, [teammates]);
+
+  const effectiveTaskEntries = useMemo(() => {
+    const today = todayKey();
+    const map = new Map();
+    sops.forEach((sop) => {
+      const outgoing = getOutgoingHandoverForSop({
+        handovers,
+        sopId: sop.id,
+        workerId: profile.id,
+        dayKey: today,
+      });
+      if (outgoing) return; // Handed over to a teammate for today
+      map.set(sop.id, { sop, handedOverFrom: null, handoverNote: '' });
+    });
+
+    const incomingList = getIncomingHandoversForWorker({
+      handovers,
+      workerId: profile.id,
+      dayKey: today,
+    });
+    incomingList.forEach((h) => {
+      const foundSop = allSops.find((s) => s.id === h.sop_id) || sops.find((s) => s.id === h.sop_id);
+      if (!foundSop) return;
+      const fromName = teammateMap.get(h.from_worker_id)?.full_name || 'Teammate';
+      if (!map.has(foundSop.id)) {
+        map.set(foundSop.id, {
+          sop: foundSop,
+          handedOverFrom: fromName,
+          handoverNote: h.reason || '',
+        });
+      }
+    });
+    return Array.from(map.values());
+  }, [sops, allSops, handovers, profile.id, teammateMap]);
+
   const taskItems = useMemo(() => {
-    return sops.map((sop) => {
+    return effectiveTaskEntries.map(({ sop, handedOverFrom, handoverNote }) => {
       const dKey = dayKeyFor(sop.type);
       const completion = completions.find((c) => c.sop_id === sop.id && c.day_key === dKey);
-      const isDone =
+      const meta = getSopMeta(sop);
+      const isSharedAnyOne = meta.completion_mode === 'any_one';
+      const teammateDone = isSharedAnyOne
+        ? sharedCompletions.find(
+            (c) => c.sop_id === sop.id && c.day_key === dKey && c.worker_id !== profile.id && c.completed_at
+          )
+        : null;
+      const completedByTeammate = teammateDone
+        ? teammateMap.get(teammateDone.worker_id)?.full_name || 'Teammate'
+        : null;
+
+      const selfDone =
         sop.type === 'onetime'
           ? Boolean(completions.find((c) => c.sop_id === sop.id && c.completed_at))
           : Boolean(completion?.completed_at);
+      const isDone = selfDone || Boolean(completedByTeammate);
       const prog = isDone
         ? { done: sop.steps?.length || 0, total: sop.steps?.length || 0, pct: 100 }
         : computeProgress(sop, completion);
@@ -860,9 +1064,77 @@ export default function WorkerView() {
       const isOverdue = !isDone && isTaskOverdue(sop, completion);
       const review = getCompletionReview(completion);
       const dueRepeatCount = getDueRecurringSteps(sop, completion, nowTick).length;
-      return { sop, completion, prog, isDone, isInProgress, photoCount, dueTime, isOverdue, review, dueRepeatCount };
+      return {
+        sop,
+        completion,
+        prog,
+        isDone,
+        isInProgress,
+        photoCount,
+        dueTime,
+        isOverdue,
+        review,
+        dueRepeatCount,
+        handedOverFrom,
+        handoverNote,
+        isSharedAnyOne,
+        completedByTeammate,
+      };
     });
-  }, [sops, completions, nowTick]);
+  }, [effectiveTaskEntries, completions, sharedCompletions, profile.id, teammateMap, nowTick]);
+
+  const handleSubmitHandover = async (e) => {
+    e.preventDefault();
+    if (!handoverSop || !handoverTargetId) {
+      setHandoverErr('Choose a teammate to hand over this task.');
+      return;
+    }
+    setHandoverBusy(true);
+    setHandoverErr('');
+    const { error } = await createTaskHandover({
+      restaurantId: profile.restaurant_id,
+      sopId: handoverSop.id,
+      fromWorkerId: profile.id,
+      toWorkerId: handoverTargetId,
+      startDate: handoverStartDate || todayKey(),
+      endDate: handoverEndDate || handoverStartDate || todayKey(),
+      reason: handoverReason,
+      source: 'manual',
+      createdBy: profile.id,
+    });
+    setHandoverBusy(false);
+    if (error) {
+      setHandoverErr(error.message || 'Could not hand over task.');
+      return;
+    }
+    setHandoverSop(null);
+    setHandoverTargetId('');
+    setHandoverReason('');
+    loadHandovers();
+  };
+
+  const handleSubmitLeave = async (e) => {
+    e.preventDefault();
+    setLeaveBusy(true);
+    setLeaveErr('');
+    const { error } = await createLeaveRequest({
+      restaurantId: profile.restaurant_id,
+      workerId: profile.id,
+      startDate: leaveStartDate,
+      endDate: leaveEndDate || leaveStartDate,
+      reason: leaveReason,
+      handoverToWorkerIds: leaveHandoverIds,
+    });
+    setLeaveBusy(false);
+    if (error) {
+      setLeaveErr(error.message || 'Could not send leave request.');
+      return;
+    }
+    setShowLeaveModal(false);
+    setLeaveReason('');
+    setLeaveHandoverIds([]);
+    loadLeaves();
+  };
 
   const openTasks = taskItems
     .filter((i) => !i.isDone)
@@ -1176,7 +1448,7 @@ export default function WorkerView() {
                       {taskFilter === 'active' ? (
                         openTasks.length > 0 ? (
                           <div className="w-task-list">
-                            {openTasks.map(({ sop, prog, isInProgress, photoCount, dueTime, isOverdue, review }) => {
+                            {openTasks.map(({ sop, prog, isInProgress, photoCount, dueTime, isOverdue, review, handedOverFrom, handoverNote, isSharedAnyOne }) => {
                               const isRejected = review?.status === 'rejected';
                               return (
                                 <div
@@ -1197,6 +1469,15 @@ export default function WorkerView() {
                                       {isRejected && <span className="w-redo-badge">Redo</span>}
                                       {sop.title}
                                     </div>
+                                    {handedOverFrom && (
+                                      <div className="w-handover-badge">
+                                        <ArrowRightLeft size={12} />
+                                        <span>
+                                          Handed over from {handedOverFrom}
+                                          {handoverNote ? ` · ${handoverNote}` : ''}
+                                        </span>
+                                      </div>
+                                    )}
                                     <div
                                       className="w-num"
                                       style={{
@@ -1206,7 +1487,10 @@ export default function WorkerView() {
                                         marginTop: 3,
                                       }}
                                     >
-                                      {sop.type === 'onetime' ? 'One-time' : 'Daily'} · {prog.done}/{prog.total} steps
+                                      {sop.type === 'onetime' ? 'One-time' : 'Daily'}
+                                      {isSharedAnyOne ? ' · Shared' : ''}
+                                      {' · '}
+                                      {prog.done}/{prog.total} steps
                                       {photoCount > 0 ? ' · Photo' : ''}
                                     </div>
                                     {isRejected && (
@@ -1233,7 +1517,7 @@ export default function WorkerView() {
                                         {isOverdue ? <AlertTriangle size={14} /> : <Clock size={14} />}
                                         <span>
                                           {isOverdue
-                                            ? `Overdue · Due ${formatDueTime(dueTime)}`
+                                            ? `Delayed · Due ${formatDueTime(dueTime)}`
                                             : `Due by ${formatDueTime(dueTime)}`}
                                         </span>
                                       </div>
@@ -1245,16 +1529,36 @@ export default function WorkerView() {
                                     )}
                                   </div>
 
-                                  <button
-                                    type="button"
-                                    className={`w-btn w-btn-sm ${isRejected ? 'w-btn-danger' : isInProgress ? 'w-btn-green' : 'w-btn-primary'}`}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      openTask(sop, e);
-                                    }}
-                                  >
-                                    {isRejected ? 'Redo' : isInProgress ? 'Continue' : 'Start'}
-                                  </button>
+                                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6, flexShrink: 0 }}>
+                                    <button
+                                      type="button"
+                                      className={`w-btn w-btn-sm ${isRejected ? 'w-btn-danger' : isInProgress ? 'w-btn-green' : 'w-btn-primary'}`}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        openTask(sop, e);
+                                      }}
+                                    >
+                                      {isRejected ? 'Redo' : isInProgress ? 'Continue' : 'Start'}
+                                    </button>
+                                    {canHandover && !handedOverFrom && (
+                                      <button
+                                        type="button"
+                                        className="w-handover-link-btn"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setHandoverSop(sop);
+                                          setHandoverTargetId('');
+                                          setHandoverStartDate(todayKey());
+                                          setHandoverEndDate(todayKey());
+                                          setHandoverReason('');
+                                          setHandoverErr('');
+                                        }}
+                                      >
+                                        <ArrowRightLeft size={12} />
+                                        <span>Hand over</span>
+                                      </button>
+                                    )}
+                                  </div>
                                 </div>
                               );
                             })}
@@ -1284,17 +1588,18 @@ export default function WorkerView() {
                         )
                       ) : doneTasks.length > 0 ? (
                         <div className="w-task-list">
-                          {doneTasks.map(({ sop, prog, review, dueRepeatCount }) => {
+                          {doneTasks.map(({ sop, prog, review, dueRepeatCount, completedByTeammate }) => {
                             const isApproved = review?.status === 'approved';
+                            const isDoneByMate = Boolean(completedByTeammate);
                             return (
                               <div
                                 key={sop.id}
                                 className="w-task-card is-done"
-                                role="button"
-                                tabIndex={0}
-                                onClick={(e) => openTask(sop, e, true)}
+                                role={isDoneByMate ? undefined : 'button'}
+                                tabIndex={isDoneByMate ? undefined : 0}
+                                onClick={(e) => !isDoneByMate && openTask(sop, e, true)}
                                 onKeyDown={(e) => {
-                                  if (e.key === 'Enter' || e.key === ' ') {
+                                  if (!isDoneByMate && (e.key === 'Enter' || e.key === ' ')) {
                                     e.preventDefault();
                                     openTask(sop, e, true);
                                   }
@@ -1309,41 +1614,51 @@ export default function WorkerView() {
                                     style={{
                                       fontSize: 13.5,
                                       fontWeight: 800,
-                                      color: dueRepeatCount > 0 ? '#dc2626' : isApproved ? '#065f46' : 'var(--w-tab-accent)',
+                                      color: isDoneByMate
+                                        ? '#065f46'
+                                        : dueRepeatCount > 0
+                                        ? '#dc2626'
+                                        : isApproved
+                                        ? '#065f46'
+                                        : 'var(--w-tab-accent)',
                                       marginTop: 2,
                                     }}
                                   >
-                                    {dueRepeatCount > 0
+                                    {isDoneByMate
+                                      ? `Completed by ${completedByTeammate}`
+                                      : dueRepeatCount > 0
                                       ? `Next check due (${dueRepeatCount} repeating step${dueRepeatCount === 1 ? '' : 's'})`
                                       : isApproved
                                       ? 'Approved by manager'
                                       : `${prog.total}/${prog.total} submitted · awaiting review`}
                                   </div>
                                 </div>
-                                <button
-                                  type="button"
-                                  className="w-btn w-btn-sm w-btn-subtle"
-                                  style={
-                                    dueRepeatCount > 0
-                                      ? { color: '#dc2626' }
-                                      : isApproved
-                                      ? { color: '#ffffff', background: '#16a34a', borderColor: '#16a34a' }
-                                      : undefined
-                                  }
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    openTask(sop, e, true);
-                                  }}
-                                >
-                                  {dueRepeatCount > 0 ? (
-                                    <Clock size={15} />
-                                  ) : isApproved ? (
-                                    <ShieldCheck size={15} strokeWidth={2.6} />
-                                  ) : (
-                                    <Check size={15} strokeWidth={3} />
-                                  )}
-                                  <span>{dueRepeatCount > 0 ? 'Log check' : isApproved ? 'Approved' : 'Submitted'}</span>
-                                </button>
+                                {!isDoneByMate && (
+                                  <button
+                                    type="button"
+                                    className="w-btn w-btn-sm w-btn-subtle"
+                                    style={
+                                      dueRepeatCount > 0
+                                        ? { color: '#dc2626' }
+                                        : isApproved
+                                        ? { color: '#ffffff', background: '#16a34a', borderColor: '#16a34a' }
+                                        : undefined
+                                    }
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openTask(sop, e, true);
+                                    }}
+                                  >
+                                    {dueRepeatCount > 0 ? (
+                                      <Clock size={15} />
+                                    ) : isApproved ? (
+                                      <ShieldCheck size={15} strokeWidth={2.6} />
+                                    ) : (
+                                      <Check size={15} strokeWidth={3} />
+                                    )}
+                                    <span>{dueRepeatCount > 0 ? 'Log check' : isApproved ? 'Approved' : 'Submitted'}</span>
+                                  </button>
+                                )}
                               </div>
                             );
                           })}
@@ -1560,6 +1875,89 @@ export default function WorkerView() {
                     </div>
                     <ChevronRight size={18} color="var(--w-muted)" />
                   </button>
+
+                  {/* Ask Leave Button + Recent Requests */}
+                  <button
+                    type="button"
+                    className="w-card w-week-card"
+                    style={{
+                      padding: '16px 20px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 12,
+                      textAlign: 'left',
+                    }}
+                    onClick={() => {
+                      setLeaveStartDate(todayKey());
+                      setLeaveEndDate(todayKey());
+                      setLeaveReason('');
+                      setLeaveHandoverIds([]);
+                      setLeaveErr('');
+                      setShowLeaveModal(true);
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+                      <div
+                        style={{
+                          width: 40,
+                          height: 40,
+                          borderRadius: 12,
+                          background: 'var(--w-tab-soft)',
+                          color: 'var(--w-tab-accent)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flexShrink: 0,
+                        }}
+                      >
+                        <CalendarPlus size={20} />
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: 15.5, fontWeight: 800, color: 'var(--w-ink)' }}>
+                          Ask leave
+                        </div>
+                        <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--w-muted)' }}>
+                          Request days off &amp; hand over tasks
+                        </div>
+                      </div>
+                    </div>
+                    <ChevronRight size={18} color="var(--w-muted)" />
+                  </button>
+
+                  {leaves.length > 0 && (
+                    <div className="w-card" style={{ padding: '14px 16px' }}>
+                      <div style={{ fontSize: 13.5, fontWeight: 900, color: 'var(--w-ink)', marginBottom: 10 }}>
+                        My leave requests
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        {leaves.slice(0, 5).map((lv) => (
+                          <div key={lv.id} className="w-leave-status-row">
+                            <div style={{ minWidth: 0, flex: 1 }}>
+                              <div className="w-num" style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--w-ink)' }}>
+                                {formatDateRangeShort(lv.start_date, lv.end_date)}
+                              </div>
+                              <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--w-muted)' }}>
+                                {lv.reason}
+                              </div>
+                              {lv.status === 'rejected' && lv.manager_reason && (
+                                <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--w-red)', marginTop: 2 }}>
+                                  Rejected: {lv.manager_reason}
+                                </div>
+                              )}
+                            </div>
+                            <span
+                              className={`m-status-tag ${
+                                lv.status === 'approved' ? 'is-duty' : lv.status === 'pending' ? 'is-lunch' : 'is-absent'
+                              }`}
+                            >
+                              {lv.status === 'approved' ? 'Approved' : lv.status === 'pending' ? 'Pending' : 'Rejected'}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -1631,6 +2029,218 @@ export default function WorkerView() {
         restaurantId={profile.restaurant_id}
         role="worker"
       />
+
+      {/* Staff Handover Modal */}
+      {handoverSop && (
+        <div
+          className="w-modal-backdrop"
+          onClick={() => setHandoverSop(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Hand over task"
+        >
+          <form
+            className="w-modal-sheet"
+            style={{ maxWidth: 440 }}
+            onSubmit={handleSubmitHandover}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-modal-head">
+              <div>
+                <h2 className="w-modal-title">Hand over task</h2>
+                <div className="w-modal-sub">{handoverSop.title}</div>
+              </div>
+              <button type="button" className="w-icon-btn" onClick={() => setHandoverSop(null)} aria-label="Close">
+                <X size={22} />
+              </button>
+            </div>
+
+            <div className="w-label" style={{ marginBottom: 8 }}>Select teammate</div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              {teammates
+                .filter((t) => t.id !== profile.id)
+                .map((t) => {
+                  const active = handoverTargetId === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      className={`m-chip-btn ${active ? 'active' : ''}`}
+                      onClick={() => setHandoverTargetId(t.id)}
+                    >
+                      {active ? '✓ ' : ''}
+                      {t.full_name}
+                    </button>
+                  );
+                })}
+            </div>
+
+            <div style={{ height: 12 }} />
+            <div className="m-grid-2">
+              <div>
+                <label className="w-label" htmlFor="ho-start">From</label>
+                <input
+                  id="ho-start"
+                  type="date"
+                  className="w-input w-num"
+                  value={handoverStartDate}
+                  onChange={(e) => setHandoverStartDate(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="w-label" htmlFor="ho-end">Until</label>
+                <input
+                  id="ho-end"
+                  type="date"
+                  className="w-input w-num"
+                  value={handoverEndDate}
+                  min={handoverStartDate}
+                  onChange={(e) => setHandoverEndDate(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div style={{ height: 12 }} />
+            <label className="w-label" htmlFor="ho-reason">Note (optional)</label>
+            <input
+              id="ho-reason"
+              className="w-input"
+              value={handoverReason}
+              onChange={(e) => setHandoverReason(e.target.value)}
+              placeholder="e.g. On leave tomorrow"
+            />
+
+            {handoverErr && (
+              <div style={{ color: 'var(--w-red)', fontSize: 13, fontWeight: 700, marginTop: 10 }}>
+                {handoverErr}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', gap: 8, marginTop: 18, justifyContent: 'flex-end' }}>
+              <button type="button" className="w-btn w-btn-subtle w-btn-sm" onClick={() => setHandoverSop(null)}>
+                Cancel
+              </button>
+              <button type="submit" className="w-btn w-btn-primary w-btn-sm" disabled={handoverBusy}>
+                <ArrowRightLeft size={15} />
+                <span>{handoverBusy ? 'Saving...' : 'Confirm handover'}</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Ask Leave Modal */}
+      {showLeaveModal && (
+        <div
+          className="w-modal-backdrop"
+          onClick={() => setShowLeaveModal(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Ask leave"
+        >
+          <form
+            className="w-modal-sheet"
+            style={{ maxWidth: 460 }}
+            onSubmit={handleSubmitLeave}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-modal-head">
+              <div>
+                <h2 className="w-modal-title">Ask leave</h2>
+                <div className="w-modal-sub">Manager will approve or reply with a reason</div>
+              </div>
+              <button type="button" className="w-icon-btn" onClick={() => setShowLeaveModal(false)} aria-label="Close">
+                <X size={22} />
+              </button>
+            </div>
+
+            <div className="m-grid-2">
+              <div>
+                <label className="w-label" htmlFor="lv-start">From date</label>
+                <input
+                  id="lv-start"
+                  type="date"
+                  className="w-input w-num"
+                  value={leaveStartDate}
+                  onChange={(e) => {
+                    setLeaveStartDate(e.target.value);
+                    if (leaveEndDate < e.target.value) setLeaveEndDate(e.target.value);
+                  }}
+                />
+              </div>
+              <div>
+                <label className="w-label" htmlFor="lv-end">To date</label>
+                <input
+                  id="lv-end"
+                  type="date"
+                  className="w-input w-num"
+                  value={leaveEndDate}
+                  min={leaveStartDate}
+                  onChange={(e) => setLeaveEndDate(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div style={{ height: 12 }} />
+            <label className="w-label" htmlFor="lv-reason">Reason</label>
+            <textarea
+              id="lv-reason"
+              className="w-textarea"
+              rows={2}
+              value={leaveReason}
+              onChange={(e) => setLeaveReason(e.target.value)}
+              placeholder="Write reason for leave..."
+            />
+
+            {teammates.filter((t) => t.id !== profile.id).length > 0 && (
+              <>
+                <div style={{ height: 12 }} />
+                <div className="w-label" style={{ marginBottom: 6 }}>
+                  Hand over my tasks during leave to (optional)
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                  {teammates
+                    .filter((t) => t.id !== profile.id)
+                    .map((t) => {
+                      const active = leaveHandoverIds.includes(t.id);
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          className={`m-chip-btn ${active ? 'active' : ''}`}
+                          style={{ fontSize: 12.5, padding: '5px 11px' }}
+                          onClick={() =>
+                            setLeaveHandoverIds((prev) =>
+                              prev.includes(t.id) ? prev.filter((id) => id !== t.id) : [...prev, t.id]
+                            )
+                          }
+                        >
+                          {active ? '✓ ' : ''}
+                          {t.full_name}
+                        </button>
+                      );
+                    })}
+                </div>
+              </>
+            )}
+
+            {leaveErr && (
+              <div style={{ color: 'var(--w-red)', fontSize: 13, fontWeight: 700, marginTop: 10 }}>
+                {leaveErr}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', gap: 8, marginTop: 18, justifyContent: 'flex-end' }}>
+              <button type="button" className="w-btn w-btn-subtle w-btn-sm" onClick={() => setShowLeaveModal(false)}>
+                Cancel
+              </button>
+              <button type="submit" className="w-btn w-btn-primary w-btn-sm" disabled={leaveBusy}>
+                <span>{leaveBusy ? 'Sending...' : 'Send request'}</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

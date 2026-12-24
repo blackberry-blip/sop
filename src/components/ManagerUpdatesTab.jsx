@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Bell } from 'lucide-react';
 import ManagerInbox from './ManagerInbox.jsx';
 import { NoticesSection, HolidaysSection } from './ManagerNotices.jsx';
+import LeaveRequestsSection from './LeaveRequestsSection.jsx';
 import PushNotificationsModal from './PushNotificationsModal.jsx';
 
 export default function ManagerUpdatesTab({
@@ -9,16 +10,20 @@ export default function ManagerUpdatesTab({
   notices,
   acks,
   holidays,
+  leaves = [],
+  sops = [],
   workers,
   restaurantId,
   managerId,
   onQueriesChange,
   onNoticesChange,
   onHolidaysChange,
+  onLeavesChange,
 }) {
-  const [section, setSection] = useState('queries'); // 'queries' | 'notices' | 'holidays'
+  const [section, setSection] = useState('queries'); // 'queries' | 'leave' | 'notices' | 'holidays'
   const [showAlerts, setShowAlerts] = useState(false);
   const openQueryCount = queries.filter((q) => q.status === 'open').length;
+  const pendingLeaveCount = leaves.filter((l) => l.status === 'pending').length;
 
   return (
     <div>
@@ -37,7 +42,7 @@ export default function ManagerUpdatesTab({
             Inbox & Notices
           </h1>
           <div className="m-meta-line w-num">
-            {openQueryCount} open {openQueryCount === 1 ? 'query' : 'queries'} · {notices.length}{' '}
+            {openQueryCount} open {openQueryCount === 1 ? 'query' : 'queries'} · {pendingLeaveCount} leave · {notices.length}{' '}
             {notices.length === 1 ? 'notice' : 'notices'} · {holidays.length}{' '}
             {holidays.length === 1 ? 'holiday' : 'holidays'}
           </div>
@@ -68,6 +73,15 @@ export default function ManagerUpdatesTab({
         <button
           type="button"
           role="tab"
+          aria-selected={section === 'leave'}
+          className={`w-filter-btn w-num ${section === 'leave' ? 'active' : ''}`}
+          onClick={() => setSection('leave')}
+        >
+          Leave ({pendingLeaveCount})
+        </button>
+        <button
+          type="button"
+          role="tab"
           aria-selected={section === 'notices'}
           className={`w-filter-btn w-num ${section === 'notices' ? 'active' : ''}`}
           onClick={() => setSection('notices')}
@@ -92,6 +106,15 @@ export default function ManagerUpdatesTab({
             workers={workers}
             managerId={managerId}
             onChange={onQueriesChange}
+          />
+        )}
+        {section === 'leave' && (
+          <LeaveRequestsSection
+            leaves={leaves}
+            workers={workers}
+            sops={sops}
+            managerId={managerId}
+            onChange={onLeavesChange}
           />
         )}
         {section === 'notices' && (

@@ -15,7 +15,11 @@ import {
   OUTLETS_CHANGED_EVENT,
 } from '../lib/outlets.js';
 import { REVIEW_CHANGED_EVENT, syncUnsyncedLocalReviews } from '../lib/reviews.js';
+import { Check } from 'lucide-react';
 import { listAttendanceLogs, ATTENDANCE_CHANGED_EVENT } from '../lib/attendance.js';
+import { getWorkerShift, buildAttendanceAlertCopy } from '../lib/shifts.js';
+import { listTaskHandovers, HANDOVERS_CHANGED_EVENT } from '../lib/handovers.js';
+import { listLeaveRequests, LEAVES_CHANGED_EVENT } from '../lib/leaves.js';
 import { emitInAppAlert } from '../lib/pushNotifications.js';
 import { applyThemeColor, TAB_THEME_COLORS } from '../lib/themeColor.js';
 import TodayProgress from '../components/TodayProgress.jsx';
@@ -24,7 +28,6 @@ import WorkersManager from '../components/WorkersManager.jsx';
 import ManagerUpdatesTab from '../components/ManagerUpdatesTab.jsx';
 import OutletsModal from '../components/OutletsModal.jsx';
 import AttendanceQrModal from '../components/AttendanceQrModal.jsx';
-import OpeningSplash from '../components/OpeningSplash.jsx';
 import ReportsPage from '../components/ReportsPage.jsx';
 import StaffLogsPage from '../components/StaffLogsPage.jsx';
 
@@ -42,10 +45,13 @@ export default function ManagerView() {
   const [notices, setNotices] = useState([]);
   const [noticeAcks, setNoticeAcks] = useState([]);
   const [holidays, setHolidays] = useState([]);
+  const [handovers, setHandovers] = useState([]);
+  const [leaves, setLeaves] = useState([]);
   const [outlets, setOutlets] = useState([]);
   const [attendanceLogs, setAttendanceLogs] = useState([]);
   const [activeOutletId, setActiveOutletId] = useState(() => getActiveOutletId(profile.restaurant_id));
   const [showOutlets, setShowOutlets] = useState(false);
+  const [showOutletMenu, setShowOutletMenu] = useState(false);
   const [outletsOrigin, setOutletsOrigin] = useState(null);
   const [showQr, setShowQr] = useState(false);
   const [qrOrigin, setQrOrigin] = useState(null);
@@ -60,7 +66,9 @@ export default function ManagerView() {
   const seenAttendanceKeysRef = useRef(new Set());
   const workersRef = useRef([]);
   const sopsRef = useRef([]);
+  const outletsRef = useRef([]);
   const touchStartRef = useRef(null);
+  const outletMenuRef = useRef(null);
 
   const parseDeepLink = useCallback((rawUrl) => {
     try {
@@ -226,6 +234,30 @@ export default function ManagerView() {
     sopsRef.current = sops;
   }, [sops]);
 
+  useEffect(() => {
+    outletsRef.current = outlets;
+  }, [outlets]);
+
+  useEffect(() => {
+    if (!showOutletMenu) return undefined;
+    const onPointerDown = (e) => {
+      if (outletMenuRef.current && !outletMenuRef.current.contains(e.target)) {
+        setShowOutletMenu(false);
+      }
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') setShowOutletMenu(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('touchstart', onPointerDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('touchstart', onPointerDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [showOutletMenu]);
+
   // Load completions
   const loadCompletions = useCallback(async () => {
     const { data, error } = await supabase
@@ -320,14 +352,19 @@ export default function ManagerView() {
       });
       if (newestOpen) {
         const w = workersRef.current.find((x) => x.id === newestOpen.worker_id);
-        const isOverdue = String(newestOpen.message || '').startsWith('Overdue task:');
+        const msgText = String(newestOpen.message || '');
+        const isOverdue = msgText.startsWith('Overdue task:');
+        const isLunchLate = msgText.startsWith('Lunch break overdue:');
+        const title = isLunchLate
+          ? `Lunch late: ${w?.full_name || 'Staff'}`
+          : isOverdue
+          ? `Delayed work: ${w?.full_name || 'Staff'}`
+          : `New query from ${w?.full_name || 'Staff'}`;
         emitInAppAlert({
-          kind: isOverdue ? 'manager_overdue' : 'query_created',
+          kind: isOverdue || isLunchLate ? 'manager_overdue' : 'query_created',
           dedupeKey: `query-${newestOpen.id}`,
-          title: isOverdue
-            ? 'Delayed task alert'
-            : `New query from ${w?.full_name || 'Staff member'}`,
-          body: String(newestOpen.message || '').slice(0, 180),
+          title,
+          body: msgText.replace(/^Overdue task:\s*/i, '').slice(0, 180),
           url: '/?tab=inbox',
         });
       }
@@ -345,6 +382,18 @@ export default function ManagerView() {
   const loadHolidays = useCallback(async () => {
     const { data } = await listHolidays(profile.restaurant_id);
     setHolidays(data || []);
+  }, [profile.restaurant_id]);
+
+  // Load task handovers
+  const loadHandovers = useCallback(async () => {
+    const { data } = await listTaskHandovers({ restaurantId: profile.restaurant_id });
+    setHandovers(data || []);
+  }, [profile.restaurant_id]);
+
+  // Load leave requests
+  const loadLeaves = useCallback(async () => {
+    const { data } = await listLeaveRequests({ restaurantId: profile.restaurant_id });
+    setLeaves(data || []);
   }, [profile.restaurant_id]);
 
   // Load outlets
@@ -393,17 +442,26 @@ export default function ManagerView() {
       });
       if (latestEvt) {
         const w = workersRef.current.find((x) => x.id === latestEvt.log.worker_id);
-        const timeStr = new Date(latestEvt.iso).toLocaleTimeString([], {
-          hour: 'numeric',
-          minute: '2-digit',
-        });
+        const outletObj = latestEvt.log.outlet_id
+          ? outletsRef.current.find((o) => o.id === latestEvt.log.outlet_id)
+          : null;
         const isOut = latestEvt.type === 'checkout';
         const kind = isOut ? 'attendance_checkout' : 'attendance_checkin';
+        const dayKey =
+          latestEvt.log.day_key || new Date(latestEvt.iso).toISOString().slice(0, 10);
+        const alertCopy = buildAttendanceAlertCopy({
+          workerName: w?.full_name || 'A team member',
+          eventType: latestEvt.type,
+          eventIso: latestEvt.iso,
+          shift: w ? getWorkerShift(w) : null,
+          dayKey,
+          outletName: outletObj?.name || '',
+        });
         emitInAppAlert({
           kind,
-          dedupeKey: `attendance-${kind}-${latestEvt.log.worker_id}-${latestEvt.log.day_key || new Date(latestEvt.iso).toISOString().slice(0, 10)}`,
-          title: isOut ? 'Staff checked out' : 'Staff checked in',
-          body: `${w?.full_name || 'A team member'} ${isOut ? 'checked out' : 'checked in'} at ${timeStr}.`,
+          dedupeKey: `attendance-${kind}-${latestEvt.log.worker_id}-${dayKey}`,
+          title: alertCopy.title,
+          body: alertCopy.body,
           url: '/?tab=team',
         });
       }
@@ -417,9 +475,11 @@ export default function ManagerView() {
     loadQueries();
     loadNotices();
     loadHolidays();
+    loadHandovers();
+    loadLeaves();
     loadOutlets();
     loadAttendanceLogs();
-  }, [loadWorkers, loadSops, loadCompletions, loadQueries, loadNotices, loadHolidays, loadOutlets, loadAttendanceLogs]);
+  }, [loadWorkers, loadSops, loadCompletions, loadQueries, loadNotices, loadHolidays, loadHandovers, loadLeaves, loadOutlets, loadAttendanceLogs]);
 
   // Periodically prune queries older than 6 hours even while the dashboard stays open
   useEffect(() => {
@@ -489,6 +549,11 @@ export default function ManagerView() {
     const onLocalQueries = () => loadQueries();
     const onLocalNotices = () => loadNotices();
     const onLocalHolidays = () => loadHolidays();
+    const onLocalHandovers = () => loadHandovers();
+    const onLocalLeaves = () => {
+      loadLeaves();
+      loadHandovers();
+    };
     const onLocalOutlets = () => {
       loadOutlets();
       setActiveOutletId(getActiveOutletId(profile.restaurant_id));
@@ -503,6 +568,8 @@ export default function ManagerView() {
         loadCompletions();
         loadQueries();
         loadAttendanceLogs();
+        loadHandovers();
+        loadLeaves();
       }
     };
     const pollTimer = window.setInterval(() => {
@@ -510,17 +577,22 @@ export default function ManagerView() {
         loadCompletions();
         loadQueries();
         loadAttendanceLogs();
+        loadLeaves();
       }
     }, 20000);
     window.addEventListener(QUERIES_CHANGED_EVENT, onLocalQueries);
     window.addEventListener(NOTICES_CHANGED_EVENT, onLocalNotices);
     window.addEventListener(HOLIDAYS_CHANGED_EVENT, onLocalHolidays);
+    window.addEventListener(HANDOVERS_CHANGED_EVENT, onLocalHandovers);
+    window.addEventListener(LEAVES_CHANGED_EVENT, onLocalLeaves);
     window.addEventListener(OUTLETS_CHANGED_EVENT, onLocalOutlets);
     window.addEventListener(REVIEW_CHANGED_EVENT, onLocalReviews);
     window.addEventListener(ATTENDANCE_CHANGED_EVENT, onLocalAttendance);
     window.addEventListener('storage', onLocalQueries);
     window.addEventListener('storage', onLocalNotices);
     window.addEventListener('storage', onLocalHolidays);
+    window.addEventListener('storage', onLocalHandovers);
+    window.addEventListener('storage', onLocalLeaves);
     window.addEventListener('storage', onLocalReviews);
     window.addEventListener('storage', onLocalAttendance);
     window.addEventListener('focus', onVisible);
@@ -532,18 +604,22 @@ export default function ManagerView() {
       window.removeEventListener(QUERIES_CHANGED_EVENT, onLocalQueries);
       window.removeEventListener(NOTICES_CHANGED_EVENT, onLocalNotices);
       window.removeEventListener(HOLIDAYS_CHANGED_EVENT, onLocalHolidays);
+      window.removeEventListener(HANDOVERS_CHANGED_EVENT, onLocalHandovers);
+      window.removeEventListener(LEAVES_CHANGED_EVENT, onLocalLeaves);
       window.removeEventListener(OUTLETS_CHANGED_EVENT, onLocalOutlets);
       window.removeEventListener(REVIEW_CHANGED_EVENT, onLocalReviews);
       window.removeEventListener(ATTENDANCE_CHANGED_EVENT, onLocalAttendance);
       window.removeEventListener('storage', onLocalQueries);
       window.removeEventListener('storage', onLocalNotices);
       window.removeEventListener('storage', onLocalHolidays);
+      window.removeEventListener('storage', onLocalHandovers);
+      window.removeEventListener('storage', onLocalLeaves);
       window.removeEventListener('storage', onLocalReviews);
       window.removeEventListener('storage', onLocalAttendance);
       window.removeEventListener('focus', onVisible);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [profile.restaurant_id, loadCompletions, loadQueries, loadNotices, loadHolidays, loadOutlets, loadWorkers, loadAttendanceLogs]);
+  }, [profile.restaurant_id, loadCompletions, loadQueries, loadNotices, loadHolidays, loadHandovers, loadLeaves, loadOutlets, loadWorkers, loadAttendanceLogs]);
 
   const primaryOutletId = outlets[0]?.id || null;
   const activeOutlet = useMemo(
@@ -572,17 +648,17 @@ export default function ManagerView() {
   };
 
   const openQueryCount = queries.filter((q) => q.status === 'open').length;
+  const pendingLeaveCount = leaves.filter((l) => l.status === 'pending').length;
 
   const navItems = [
     { id: 'today', label: 'Today', icon: BarChart3 },
     { id: 'sops', label: 'SOPs', icon: ClipboardList },
-    { id: 'inbox', label: 'Inbox', icon: Inbox, badge: openQueryCount },
+    { id: 'inbox', label: 'Inbox', icon: Inbox, badge: openQueryCount + pendingLeaveCount },
     { id: 'team', label: 'Team', icon: Users },
   ];
 
   return (
     <div className={`w-app w-theme-${tab}`}>
-      <OpeningSplash brandName={restaurant?.name || 'Churmuri Task'} scope="manager" />
       <div className="w-shell is-manager">
         {/* Desktop Floating Glass Left Rail */}
         <aside className="w-sidebar is-manager" aria-label="Manager navigation">
@@ -613,31 +689,86 @@ export default function ManagerView() {
           <header className="w-topbar m-topbar">
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
               <span className="w-brand">{restaurant?.name || 'Churmuri Task'}</span>
-              <button
-                type="button"
-                className="m-chip-btn"
-                style={{
-                  minHeight: 32,
-                  padding: '0 10px',
-                  fontSize: 12.5,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 4,
-                  background: 'rgba(255,255,255,0.68)',
-                  borderColor: 'rgba(15, 28, 24, 0.1)',
-                }}
-                onClick={(e) => {
-                  setOutletsOrigin(getOrigin(e));
-                  setShowOutlets(true);
-                }}
-                aria-label="Switch outlet"
-              >
-                <Building2 size={13} />
-                <span style={{ maxWidth: 110, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {activeOutletId === 'all' ? 'All outlets' : activeOutlet?.name || 'Outlet'}
-                </span>
-                <ChevronDown size={13} />
-              </button>
+              <div className="m-outlet-menu-wrap" ref={outletMenuRef}>
+                <button
+                  type="button"
+                  className="m-chip-btn"
+                  style={{
+                    minHeight: 32,
+                    padding: '0 10px',
+                    fontSize: 12.5,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    background: 'rgba(255,255,255,0.72)',
+                    borderColor: showOutletMenu ? 'rgba(15, 28, 24, 0.35)' : 'rgba(15, 28, 24, 0.1)',
+                  }}
+                  onClick={() => setShowOutletMenu((v) => !v)}
+                  aria-haspopup="menu"
+                  aria-expanded={showOutletMenu}
+                  aria-label="Switch outlet"
+                >
+                  <Building2 size={13} />
+                  <span style={{ maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {activeOutletId === 'all' ? 'All outlets' : activeOutlet?.name || 'Outlet'}
+                  </span>
+                  <ChevronDown size={13} style={{ transform: showOutletMenu ? 'rotate(180deg)' : undefined, transition: 'transform 150ms ease' }} />
+                </button>
+
+                {showOutletMenu && (
+                  <div className="m-outlet-dropdown" role="menu" aria-label="Available outlets">
+                    <button
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={activeOutletId === 'all'}
+                      className={`m-outlet-option ${activeOutletId === 'all' ? 'active' : ''}`}
+                      onClick={() => {
+                        handleSelectOutlet('all');
+                        setShowOutletMenu(false);
+                      }}
+                    >
+                      <span>All outlets</span>
+                      {activeOutletId === 'all' && <Check size={15} strokeWidth={2.6} />}
+                    </button>
+
+                    {outlets.map((o) => {
+                      const active = activeOutletId === o.id;
+                      return (
+                        <button
+                          key={o.id}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={active}
+                          className={`m-outlet-option ${active ? 'active' : ''}`}
+                          onClick={() => {
+                            handleSelectOutlet(o.id);
+                            setShowOutletMenu(false);
+                          }}
+                        >
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {o.name}
+                          </span>
+                          {active && <Check size={15} strokeWidth={2.6} />}
+                        </button>
+                      );
+                    })}
+
+                    <div className="m-outlet-divider" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="m-outlet-option is-manage"
+                      onClick={(e) => {
+                        setShowOutletMenu(false);
+                        setOutletsOrigin(getOrigin(e));
+                        setShowOutlets(true);
+                      }}
+                    >
+                      <span>Manage outlets</span>
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
             {tab === 'team' && (
               <button
@@ -679,6 +810,8 @@ export default function ManagerView() {
                   completions={completions}
                   queries={queries}
                   notices={notices}
+                  handovers={handovers}
+                  leaves={leaves}
                   managerName={profile.full_name}
                   restaurantId={profile.restaurant_id}
                   managerId={profile.id}
@@ -720,12 +853,18 @@ export default function ManagerView() {
                   notices={notices}
                   acks={noticeAcks}
                   holidays={holidays}
+                  leaves={leaves}
+                  sops={visibleSops}
                   workers={visibleWorkers}
                   restaurantId={profile.restaurant_id}
                   managerId={profile.id}
                   onQueriesChange={loadQueries}
                   onNoticesChange={loadNotices}
                   onHolidaysChange={loadHolidays}
+                  onLeavesChange={() => {
+                    loadLeaves();
+                    loadHandovers();
+                  }}
                 />
               )}
               {tab === 'team' && showTeamLogs && (
@@ -746,6 +885,9 @@ export default function ManagerView() {
                   sops={visibleSops}
                   completions={completions}
                   attendanceLogs={attendanceLogs}
+                  leaves={leaves}
+                  restaurantId={profile.restaurant_id}
+                  managerId={profile.id}
                   outlets={outlets}
                   activeOutletId={activeOutletId}
                   onOpenAttendanceQr={(e) => {

@@ -178,6 +178,7 @@ Deno.serve(async (req) => {
       push_enabled?: boolean;
       task_reminders?: boolean;
       overdue_alerts?: boolean;
+      overdue_repeat_minutes?: number;
       reminder_minutes_before?: number;
       timezone?: string;
     }>();
@@ -299,11 +300,28 @@ Deno.serve(async (req) => {
           }
         }
 
-        // 2. Overdue alert (worker + managers + inbox entry)
+        // 2. Delayed task repeating alerts (worker + managers + deduplicated inbox entry)
         if (isOverdueWindow) {
-          const workerOverdueKey = `overdue:${clock.dayKey}:${sop.id}:${workerId}`;
-          const workerTitle = `Overdue: ${sop.title}`;
-          const workerBody = `Was due by ${dueLabel}. Please complete this task now.`;
+          const minutesLate = Math.max(0, clock.minutesOfDay - dueMin);
+          const lateH = Math.floor(minutesLate / 60);
+          const lateM = minutesLate % 60;
+          const lateLabel =
+            minutesLate === 0
+              ? "now overdue"
+              : lateH === 0
+              ? `${lateM}m late`
+              : lateM === 0
+              ? `${lateH}h late`
+              : `${lateH}h ${lateM}m late`;
+
+          const workerRepeatEvery = Math.max(
+            10,
+            Math.min(120, Number(wPrefs.overdue_repeat_minutes) || 30),
+          );
+          const workerBucket = Math.floor(minutesLate / workerRepeatEvery);
+          const workerOverdueKey = `overdue:${clock.dayKey}:${sop.id}:${workerId}:r${workerBucket}`;
+          const workerTitle = `Delayed work: ${sop.title}`;
+          const workerBody = `Due at ${dueLabel} (${lateLabel}). Please complete this task.`;
 
           if (
             wPrefs.push_enabled !== false &&
@@ -325,8 +343,8 @@ Deno.serve(async (req) => {
               const res = await sendPushToSubscriptions(subsByUser.get(workerId) || [], {
                 title: workerTitle,
                 body: workerBody,
-                url: "/",
-                tag: workerOverdueKey,
+                url: `/?tab=tasks&sop=${encodeURIComponent(sop.id)}`,
+                tag: `delayed-${clock.dayKey}-${sop.id}-${workerId}`,
                 renotify: true,
               });
               res.goneIds.forEach((id) => goneSubIds.add(id));
@@ -335,16 +353,21 @@ Deno.serve(async (req) => {
             }
           }
 
-          // Alert each manager/owner in the same restaurant
+          // Alert each manager/owner in the same restaurant at their repeat interval
           for (const mgrId of restaurantManagers) {
             const mPrefs = prefsMap.get(mgrId) || {};
             if (mPrefs.push_enabled === false || mPrefs.overdue_alerts === false) continue;
             const mgrSubs = subsByUser.get(mgrId) || [];
             if (mgrSubs.length === 0 || !vapid.configured) continue;
 
-            const mgrKey = `mgr-overdue:${clock.dayKey}:${sop.id}:${workerId}:${mgrId}`;
-            const mgrTitle = `Overdue task: ${sop.title}`;
-            const mgrBody = `${worker.full_name || "Staff"} has not completed this task (due ${dueLabel}).`;
+            const mgrRepeatEvery = Math.max(
+              15,
+              Math.min(120, Number(mPrefs.overdue_repeat_minutes) || 30),
+            );
+            const mgrBucket = Math.floor(minutesLate / mgrRepeatEvery);
+            const mgrKey = `mgr-overdue:${clock.dayKey}:${sop.id}:${workerId}:${mgrId}:r${mgrBucket}`;
+            const mgrTitle = `Delayed work: ${sop.title}`;
+            const mgrBody = `${worker.full_name || "Staff"} hasn't finished yet (due ${dueLabel} · ${lateLabel}).`;
 
             const claimed = await claimDedupeKey({
               restaurant_id: sop.restaurant_id,
@@ -360,8 +383,8 @@ Deno.serve(async (req) => {
               const res = await sendPushToSubscriptions(mgrSubs, {
                 title: mgrTitle,
                 body: mgrBody,
-                url: "/",
-                tag: mgrKey,
+                url: "/?tab=inbox",
+                tag: `mgr-delayed-${clock.dayKey}-${sop.id}-${workerId}`,
                 renotify: true,
               });
               res.goneIds.forEach((id) => goneSubIds.add(id));

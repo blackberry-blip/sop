@@ -18,6 +18,7 @@ import {
   ExternalLink,
   RotateCw,
   Info,
+  SwitchCamera,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
 import { supabase } from '../lib/supabase.js';
@@ -39,6 +40,7 @@ import {
   getSopMeta,
   getStepRepeatState,
   formatIntervalMinutes,
+  getStepPhotos,
 } from '../lib/sopEngine.js';
 import { getCompletionReview, clearReviewOnResubmit, stripReviewMeta } from '../lib/reviews.js';
 import {
@@ -63,6 +65,8 @@ export default function WorkerSopRunner({
   const [busy, setBusy] = useState(false);
   const [uploadingStepId, setUploadingStepId] = useState(null);
   const [cameraStepId, setCameraStepId] = useState(null);
+  const [cameraFacing, setCameraFacing] = useState('environment');
+  const [cameraCountdown, setCameraCountdown] = useState(0);
   const [stepError, setStepError] = useState(null);
   const [finishError, setFinishError] = useState('');
   const [nowTick, setNowTick] = useState(() => Date.now());
@@ -72,6 +76,7 @@ export default function WorkerSopRunner({
   const saveChainRef = useRef(Promise.resolve());
   const debounceTimerRef = useRef(null);
   const dirtyRemoteRef = useRef(false);
+  const countdownTimerRef = useRef(null);
   const cameraRefs = useRef({});
   const videoInputRefs = useRef({});
   const fileInputRefs = useRef({});
@@ -116,6 +121,10 @@ export default function WorkerSopRunner({
             .catch(() => {});
         }
       }
+      if (countdownTimerRef.current) {
+        window.clearInterval(countdownTimerRef.current);
+        countdownTimerRef.current = null;
+      }
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((track) => track.stop());
       }
@@ -126,56 +135,113 @@ export default function WorkerSopRunner({
     if (cameraStepId && streamRef.current && videoRef.current) {
       videoRef.current.srcObject = streamRef.current;
     }
-  }, [cameraStepId]);
+  }, [cameraStepId, cameraFacing]);
 
-  const startCamera = async (stepId) => {
-    setStepError((prev) => (prev?.stepId === stepId ? null : prev));
-    if (!navigator.mediaDevices?.getUserMedia) {
-      cameraRefs.current[stepId]?.click();
-      return;
+  const clearCountdown = () => {
+    if (countdownTimerRef.current) {
+      window.clearInterval(countdownTimerRef.current);
+      countdownTimerRef.current = null;
     }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' } },
-        audio: false,
-      });
-      streamRef.current = stream;
-      setCameraStepId(stepId);
-    } catch (err) {
-      console.warn('getUserMedia camera stream failed, falling back to native picker:', err);
-      cameraRefs.current[stepId]?.click();
-    }
+    setCameraCountdown(0);
   };
 
-  const closeCamera = () => {
+  const stopCameraStream = () => {
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
     }
+  };
+
+  const startCamera = async (stepId, facingOverride = null) => {
+    const facing = facingOverride || cameraFacing || 'environment';
+    setStepError((prev) => (prev?.stepId === stepId ? null : prev));
+    clearCountdown();
+    if (!navigator.mediaDevices?.getUserMedia) {
+      cameraRefs.current[stepId]?.click();
+      return;
+    }
+    stopCameraStream();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: facing } },
+        audio: false,
+      });
+      streamRef.current = stream;
+      setCameraFacing(facing);
+      setCameraStepId(stepId);
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+      }
+    } catch (err) {
+      console.warn('getUserMedia camera stream failed, falling back to native picker:', err);
+      if (!facingOverride) {
+        cameraRefs.current[stepId]?.click();
+      }
+    }
+  };
+
+  const switchCameraFacing = () => {
+    if (!cameraStepId) return;
+    const nextFacing = cameraFacing === 'environment' ? 'user' : 'environment';
+    startCamera(cameraStepId, nextFacing);
+  };
+
+  const closeCamera = () => {
+    clearCountdown();
+    stopCameraStream();
     setCameraStepId(null);
   };
 
-  const snapPhoto = () => {
-    if (!videoRef.current || !cameraStepId) return;
+  const captureFrameNow = (targetStepId) => {
+    if (!videoRef.current || !targetStepId) return;
     const video = videoRef.current;
     const canvas = document.createElement('canvas');
     canvas.width = video.videoWidth || 640;
     canvas.height = video.videoHeight || 480;
     const ctx = canvas.getContext('2d');
+    if (cameraFacing === 'user') {
+      ctx.translate(canvas.width, 0);
+      ctx.scale(-1, 1);
+    }
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
 
     canvas.toBlob(
       (blob) => {
         if (blob) {
           const file = new File([blob], `photo-${Date.now()}.jpg`, { type: 'image/jpeg' });
-          const targetId = cameraStepId;
           closeCamera();
-          handlePhoto(targetId, file);
+          handlePhoto(targetStepId, file);
         }
       },
       'image/jpeg',
       0.88
     );
+  };
+
+  const snapPhoto = () => {
+    if (!cameraStepId) return;
+    if (cameraCountdown > 0) {
+      clearCountdown();
+      return;
+    }
+    const activeStep = steps.find((s) => s.id === cameraStepId);
+    const timerSec = [3, 5, 10].includes(Number(activeStep?.photoTimerSec)) ? Number(activeStep.photoTimerSec) : 0;
+    if (timerSec <= 0) {
+      captureFrameNow(cameraStepId);
+      return;
+    }
+    const targetId = cameraStepId;
+    let remaining = timerSec;
+    setCameraCountdown(remaining);
+    countdownTimerRef.current = window.setInterval(() => {
+      remaining -= 1;
+      if (remaining <= 0) {
+        clearCountdown();
+        captureFrameNow(targetId);
+      } else {
+        setCameraCountdown(remaining);
+      }
+    }, 1000);
   };
 
   const ensureCompletionRemote = async () => {
@@ -326,16 +392,57 @@ export default function WorkerSopRunner({
       return;
     }
 
-    const cs = stepCs[step.id] || {};
+    const cs = (completionRef.current?.step_completions || {})[step.id] || {};
     let patch = {};
     if (kind === 'photo') {
-      patch = { photo_url: url, photo_path: path };
+      const maxPhotos = Math.max(1, Math.min(5, Number(step.maxPhotos) || 1));
+      const existing = getVisiblePhotos(cs);
+      const nextPhotos = [...existing, { url, path, ts: Date.now() }].slice(-maxPhotos);
+      patch = {
+        photos: nextPhotos,
+        photo_urls: nextPhotos.map((p) => p.url),
+        photo_paths: nextPhotos.map((p) => p.path || ''),
+        photo_url: nextPhotos[0]?.url || '',
+        photo_path: nextPhotos[0]?.path || '',
+      };
     } else if (kind === 'video') {
       patch = { video_url: url, video_path: path, file_name: fileName || file.name, mime_type: mimeType || file.type };
     } else {
       patch = { file_url: url, file_path: path, file_name: fileName || file.name, mime_type: mimeType || file.type };
     }
 
+    const merged = { ...cs, ...patch };
+    const ready = isDynamicStepReady(step, merged);
+    updateStep(step.id, { ...patch, done: ready });
+  };
+
+  /** Filter out stale photos taken before a manager redo rejection so redo tasks always require fresh captures. */
+  const getVisiblePhotos = (entry = {}) => {
+    const raw = getStepPhotos(entry);
+    if (!alreadyDone && review?.status === 'rejected' && review?.reviewedAt) {
+      const rejectMs = new Date(review.reviewedAt).getTime();
+      if (Number.isFinite(rejectMs)) {
+        return raw.filter((p) => {
+          const pts = Number(p.ts || 0);
+          return pts > rejectMs;
+        });
+      }
+      return [];
+    }
+    return raw;
+  };
+
+  const removePhoto = (step, photoIdx) => {
+    const cs = (completionRef.current?.step_completions || {})[step.id] || {};
+    const existing = getVisiblePhotos(cs);
+    const nextPhotos = existing.filter((_, idx) => idx !== photoIdx);
+    const patch = {
+      photos: nextPhotos,
+      photo_urls: nextPhotos.map((p) => p.url),
+      photo_paths: nextPhotos.map((p) => p.path || ''),
+      photo_url: nextPhotos[0]?.url || '',
+      photo_path: nextPhotos[0]?.path || '',
+    };
     const merged = { ...cs, ...patch };
     const ready = isDynamicStepReady(step, merged);
     updateStep(step.id, { ...patch, done: ready });
@@ -1370,60 +1477,88 @@ export default function WorkerSopRunner({
                     );
                   })()}
 
-                  {(step.requirePhoto || stepType === 'photo') && (
-                    <div style={{ marginTop: 10 }}>
-                      {cs.photo_url ? (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                          <img
-                            src={cs.photo_url}
-                            alt="Proof"
-                            style={{
-                              width: '100%',
-                              maxHeight: 200,
-                              objectFit: 'cover',
-                              borderRadius: 12,
-                              border: '1px solid var(--w-line)',
-                            }}
-                          />
-                          {!stepReadOnly && (
-                            <button
-                              type="button"
-                              className="w-btn w-btn-subtle w-btn-sm w-btn-full"
-                              onClick={() => startCamera(step.id)}
-                              disabled={busy}
-                            >
-                              <Camera size={14} />
-                              <span>{uploadingStepId === step.id ? 'Uploading...' : 'Retake photo'}</span>
-                            </button>
-                          )}
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          className="w-btn w-btn-primary w-btn-sm w-btn-full"
-                          onClick={() => startCamera(step.id)}
-                          disabled={busy}
-                        >
-                          <Camera size={15} />
-                          <span>{uploadingStepId === step.id ? 'Uploading...' : 'Take photo'}</span>
-                        </button>
-                      )}
+                  {(step.requirePhoto || stepType === 'photo') && (() => {
+                    const maxPhotos = Math.max(1, Math.min(5, Number(step.maxPhotos) || 1));
+                    const timerSec = [3, 5, 10].includes(Number(step.photoTimerSec)) ? Number(step.photoTimerSec) : 0;
+                    const visiblePhotos = getVisiblePhotos(cs);
+                    const canAddMore = !stepReadOnly && visiblePhotos.length < maxPhotos;
+                    const isRedoPrompt = !alreadyDone && review?.status === 'rejected' && visiblePhotos.length === 0;
+                    return (
+                      <div style={{ marginTop: 10 }}>
+                        {visiblePhotos.length > 0 && (
+                          <div className="w-photo-grid">
+                            {visiblePhotos.map((photo, pIdx) => (
+                              <div key={`${photo.url}-${pIdx}`} className="w-photo-thumb-wrap">
+                                <img
+                                  src={photo.url}
+                                  alt={`Proof ${pIdx + 1}`}
+                                  className="w-photo-thumb"
+                                />
+                                {!stepReadOnly && (
+                                  <button
+                                    type="button"
+                                    className="w-photo-remove-btn"
+                                    onClick={() => removePhoto(step, pIdx)}
+                                    aria-label={`Remove photo ${pIdx + 1}`}
+                                  >
+                                    <X size={13} />
+                                  </button>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
 
-                      <input
-                        ref={(el) => {
-                          cameraRefs.current[step.id] = el;
-                        }}
-                        type="file"
-                        accept="image/*"
-                        capture="environment"
-                        style={{ display: 'none' }}
-                        onChange={(e) => {
-                          if (e.target.files?.[0]) handlePhoto(step.id, e.target.files[0]);
-                          e.target.value = '';
-                        }}
-                      />
-                    </div>
-                  )}
+                        {canAddMore && (
+                          <button
+                            type="button"
+                            className={`w-btn ${visiblePhotos.length > 0 ? 'w-btn-subtle' : 'w-btn-primary'} w-btn-sm w-btn-full`}
+                            style={visiblePhotos.length > 0 ? { marginTop: 8 } : undefined}
+                            onClick={() => startCamera(step.id)}
+                            disabled={busy}
+                          >
+                            <Camera size={15} />
+                            <span>
+                              {uploadingStepId === step.id
+                                ? 'Uploading...'
+                                : isRedoPrompt
+                                ? `Take new photo${maxPhotos > 1 ? ` (0/${maxPhotos})` : ''}${timerSec > 0 ? ` · ${timerSec}s` : ''}`
+                                : visiblePhotos.length > 0
+                                ? `Add photo (${visiblePhotos.length}/${maxPhotos})${timerSec > 0 ? ` · ${timerSec}s` : ''}`
+                                : `Take photo${maxPhotos > 1 ? ` (0/${maxPhotos})` : ''}${timerSec > 0 ? ` · ${timerSec}s` : ''}`}
+                            </span>
+                          </button>
+                        )}
+
+                        {!stepReadOnly && visiblePhotos.length >= maxPhotos && maxPhotos === 1 && (
+                          <button
+                            type="button"
+                            className="w-btn w-btn-subtle w-btn-sm w-btn-full"
+                            style={{ marginTop: 8 }}
+                            onClick={() => startCamera(step.id)}
+                            disabled={busy}
+                          >
+                            <Camera size={14} />
+                            <span>{uploadingStepId === step.id ? 'Uploading...' : `Retake photo${timerSec > 0 ? ` · ${timerSec}s` : ''}`}</span>
+                          </button>
+                        )}
+
+                        <input
+                          ref={(el) => {
+                            cameraRefs.current[step.id] = el;
+                          }}
+                          type="file"
+                          accept="image/*"
+                          capture={cameraFacing === 'user' ? 'user' : 'environment'}
+                          style={{ display: 'none' }}
+                          onChange={(e) => {
+                            if (e.target.files?.[0]) handlePhoto(step.id, e.target.files[0]);
+                            e.target.value = '';
+                          }}
+                        />
+                      </div>
+                    );
+                  })()}
 
                   {/* Recurring Interval Step Status & History Log */}
                   {repeatState.isRecurring && (
@@ -1545,66 +1680,116 @@ export default function WorkerSopRunner({
         </div>
       </div>
 
-      {/* Live In-App Camera Viewfinder */}
-      {cameraStepId && (
-        <div className="modal-backdrop" style={{ zIndex: 9999, background: 'rgba(0,0,0,0.9)' }}>
-          <div
-            style={{
-              width: '100%',
-              maxWidth: 460,
-              padding: 16,
-              background: '#111827',
-              color: '#fff',
-              borderRadius: 20,
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <div style={{ fontWeight: 800, fontSize: 15, display: 'flex', alignItems: 'center', gap: 6 }}>
-                <Camera size={18} /> Camera
+      {/* Live In-App Camera Viewfinder with Front/Back Switch & Timer Countdown */}
+      {cameraStepId && (() => {
+        const activeStep = steps.find((s) => s.id === cameraStepId);
+        const timerSec = [3, 5, 10].includes(Number(activeStep?.photoTimerSec)) ? Number(activeStep.photoTimerSec) : 0;
+        return (
+          <div className="modal-backdrop" style={{ zIndex: 9999, background: 'rgba(0,0,0,0.9)' }}>
+            <div
+              style={{
+                width: '100%',
+                maxWidth: 460,
+                padding: 16,
+                background: '#111827',
+                color: '#fff',
+                borderRadius: 20,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                <div style={{ fontWeight: 800, fontSize: 15, display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <Camera size={18} />
+                  <span>{cameraFacing === 'user' ? 'Front camera' : 'Back camera'}</span>
+                  {timerSec > 0 && (
+                    <span className="w-cam-timer-tag w-num">{timerSec}s timer</span>
+                  )}
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <button
+                    type="button"
+                    onClick={switchCameraFacing}
+                    style={{
+                      background: 'rgba(255,255,255,0.14)',
+                      border: 'none',
+                      color: '#fff',
+                      cursor: 'pointer',
+                      height: 36,
+                      padding: '0 10px',
+                      borderRadius: 10,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 5,
+                      fontSize: 12.5,
+                      fontWeight: 700,
+                    }}
+                    aria-label="Switch camera"
+                    title="Switch front/back camera"
+                  >
+                    <SwitchCamera size={16} />
+                    <span>Flip</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={closeCamera}
+                    style={{
+                      background: 'rgba(255,255,255,0.12)',
+                      border: 'none',
+                      color: '#fff',
+                      cursor: 'pointer',
+                      width: 36,
+                      height: 36,
+                      borderRadius: 10,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                    aria-label="Close camera"
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
               </div>
-              <button
-                type="button"
-                onClick={closeCamera}
-                style={{
-                  background: 'rgba(255,255,255,0.12)',
-                  border: 'none',
-                  color: '#fff',
-                  cursor: 'pointer',
-                  width: 36,
-                  height: 36,
-                  borderRadius: 10,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-                aria-label="Close camera"
-              >
-                <X size={18} />
-              </button>
-            </div>
 
-            <div style={{ borderRadius: 14, overflow: 'hidden', background: '#000', minHeight: 280 }}>
-              <video
-                ref={videoRef}
-                autoPlay
-                playsInline
-                muted
-                style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-              />
-            </div>
+              <div style={{ position: 'relative', borderRadius: 14, overflow: 'hidden', background: '#000', minHeight: 280 }}>
+                <video
+                  ref={videoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'cover',
+                    display: 'block',
+                    transform: cameraFacing === 'user' ? 'scaleX(-1)' : undefined,
+                  }}
+                />
+                {cameraCountdown > 0 && (
+                  <div className="w-cam-countdown-overlay" aria-live="assertive">
+                    <span className="w-cam-countdown-num w-num">{cameraCountdown}</span>
+                  </div>
+                )}
+              </div>
 
-            <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
-              <button type="button" className="w-btn w-btn-subtle" onClick={closeCamera} style={{ flex: 1 }}>
-                Cancel
-              </button>
-              <button type="button" className="w-btn w-btn-green" onClick={snapPhoto} style={{ flex: 2 }}>
-                <Camera size={16} />
-                <span>Snap photo</span>
-              </button>
+              <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
+                <button type="button" className="w-btn w-btn-subtle" onClick={closeCamera} style={{ flex: 1 }}>
+                  Cancel
+                </button>
+                <button type="button" className="w-btn w-btn-green" onClick={snapPhoto} style={{ flex: 2 }}>
+                  <Camera size={16} />
+                  <span>
+                    {cameraCountdown > 0
+                      ? 'Stop timer'
+                      : timerSec > 0
+                      ? `Capture (${timerSec}s)`
+                      : 'Snap photo'}
+                  </span>
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

@@ -193,8 +193,24 @@ export async function rejectCompletion({ completion, sop, managerId, restaurantI
     reviewed_at: nowIso,
   };
 
+  const rawSteps = { ...(completion.step_completions || {}) };
+  const sopSteps = Array.isArray(sop?.steps) ? sop.steps : [];
+  sopSteps.forEach((step) => {
+    const needsPhoto = Boolean(step?.requirePhoto || step?.stepType === 'photo');
+    if (needsPhoto && rawSteps[step.id] && typeof rawSteps[step.id] === 'object') {
+      const cleaned = { ...rawSteps[step.id] };
+      delete cleaned.photo_url;
+      delete cleaned.photo_path;
+      delete cleaned.photo_urls;
+      delete cleaned.photo_paths;
+      delete cleaned.photos;
+      cleaned.done = false;
+      rawSteps[step.id] = cleaned;
+    }
+  });
+
   const mergedSteps = {
-    ...(completion.step_completions || {}),
+    ...rawSteps,
     _review: reviewPatch,
   };
 

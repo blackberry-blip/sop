@@ -274,3 +274,81 @@ export function evaluateShiftAttendance({
     workedLabel: workedMinutes > 0 ? formatDurationMinutes(workedMinutes) : '0m',
   };
 }
+
+/**
+ * Formats a concise, detailed attendance notification for managers/owners:
+ * - Late check-in (when shift start time is set and passed)
+ * - Early check-out (when shift end time is set and left early)
+ * - Overtime check-out (when shift end time is set and left after)
+ * - Normal check-in / check-out otherwise
+ */
+export function buildAttendanceAlertCopy({
+  workerName = 'A team member',
+  eventType = 'checkin',
+  eventIso,
+  shift = null,
+  dayKey,
+  outletName = '',
+}) {
+  const safeName = String(workerName || 'A team member').trim();
+  const isOut = eventType === 'checkout';
+  const d = eventIso ? new Date(eventIso) : new Date();
+  const eventMs = Number.isNaN(d.getTime()) ? Date.now() : d.getTime();
+  const timeStr = new Date(eventMs).toLocaleTimeString([], {
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+  const placeSuffix = outletName ? ` · ${outletName}` : '';
+  const resolvedDayKey =
+    dayKey && /^\d{4}-\d{2}-\d{2}$/.test(dayKey)
+      ? dayKey
+      : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+          d.getDate()
+        ).padStart(2, '0')}`;
+
+  const { startMs, endMs } = getShiftBoundsMs(resolvedDayKey, shift);
+
+  if (!isOut) {
+    if (startMs !== null) {
+      const lateMins = Math.floor((eventMs - startMs) / 60000);
+      if (lateMins >= 1) {
+        return {
+          title: 'Late check-in',
+          body: `${safeName} checked in at ${timeStr} (shift ${formatDueTime(shift.startTime)} · ${formatDurationMinutes(lateMins)} late)${placeSuffix}`,
+          flag: 'late_checkin',
+        };
+      }
+    }
+    return {
+      title: 'Staff checked in',
+      body: `${safeName} checked in at ${timeStr}${placeSuffix}`,
+      flag: 'checkin',
+    };
+  }
+
+  if (endMs !== null) {
+    const earlyMins = Math.floor((endMs - eventMs) / 60000);
+    if (earlyMins >= 1) {
+      return {
+        title: 'Early check-out',
+        body: `${safeName} checked out at ${timeStr} (shift ends ${formatDueTime(shift.endTime)} · ${formatDurationMinutes(earlyMins)} early)${placeSuffix}`,
+        flag: 'early_checkout',
+      };
+    }
+    const otMins = Math.floor((eventMs - endMs) / 60000);
+    if (otMins >= 1) {
+      return {
+        title: 'Overtime check-out',
+        body: `${safeName} checked out at ${timeStr} (shift ends ${formatDueTime(shift.endTime)} · +${formatDurationMinutes(otMins)} OT)${placeSuffix}`,
+        flag: 'overtime_checkout',
+      };
+    }
+  }
+
+  return {
+    title: 'Staff checked out',
+    body: `${safeName} checked out at ${timeStr}${placeSuffix}`,
+    flag: 'checkout',
+  };
+}
+
