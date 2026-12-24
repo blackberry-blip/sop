@@ -47,6 +47,7 @@ export default function ManagerView() {
   const [holidays, setHolidays] = useState([]);
   const [handovers, setHandovers] = useState([]);
   const [leaves, setLeaves] = useState([]);
+  const [leavesSyncNotice, setLeavesSyncNotice] = useState('');
   const [outlets, setOutlets] = useState([]);
   const [attendanceLogs, setAttendanceLogs] = useState([]);
   const [activeOutletId, setActiveOutletId] = useState(() => getActiveOutletId(profile.restaurant_id));
@@ -392,8 +393,15 @@ export default function ManagerView() {
 
   // Load leave requests
   const loadLeaves = useCallback(async () => {
-    const { data } = await listLeaveRequests({ restaurantId: profile.restaurant_id });
+    const { data, error, localOnly } = await listLeaveRequests({ restaurantId: profile.restaurant_id });
     setLeaves(data || []);
+    if (localOnly) {
+      setLeavesSyncNotice('Leave sync table missing in Supabase — run the leave_requests SQL migration so staff requests appear here across devices.');
+    } else if (error) {
+      setLeavesSyncNotice(`Could not sync leave requests: ${error.message || 'database error'}`);
+    } else {
+      setLeavesSyncNotice('');
+    }
   }, [profile.restaurant_id]);
 
   // Load outlets
@@ -544,6 +552,13 @@ export default function ManagerView() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'attendance_logs' }, () =>
         loadAttendanceLogs()
       )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'leave_requests' }, () => {
+        loadLeaves();
+        loadHandovers();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'task_handovers' }, () =>
+        loadHandovers()
+      )
       .subscribe();
 
     const onLocalQueries = () => loadQueries();
@@ -577,6 +592,7 @@ export default function ManagerView() {
         loadCompletions();
         loadQueries();
         loadAttendanceLogs();
+        loadHandovers();
         loadLeaves();
       }
     }, 20000);
@@ -796,17 +812,20 @@ export default function ManagerView() {
                   restaurant={restaurant}
                   outlet={activeOutlet}
                   workers={visibleWorkers}
+                  allWorkers={workers}
                   sops={visibleSops}
                   completions={completions}
                   attendanceLogs={attendanceLogs}
                   queries={queries}
                   notices={notices}
+                  handovers={handovers}
                 />
               )}
               {tab === 'today' && !showReports && (
                 <TodayProgress
                   sops={visibleSops}
                   workers={visibleWorkers}
+                  allWorkers={workers}
                   completions={completions}
                   queries={queries}
                   notices={notices}
@@ -854,10 +873,11 @@ export default function ManagerView() {
                   acks={noticeAcks}
                   holidays={holidays}
                   leaves={leaves}
-                  sops={visibleSops}
-                  workers={visibleWorkers}
+                  sops={sops}
+                  workers={workers}
                   restaurantId={profile.restaurant_id}
                   managerId={profile.id}
+                  leavesSyncNotice={leavesSyncNotice}
                   onQueriesChange={loadQueries}
                   onNoticesChange={loadNotices}
                   onHolidaysChange={loadHolidays}
@@ -870,13 +890,15 @@ export default function ManagerView() {
               {tab === 'team' && showTeamLogs && (
                 <StaffLogsPage
                   onBack={() => setShowTeamLogs(false)}
-                  workers={visibleWorkers}
-                  sops={visibleSops}
+                  workers={workers}
+                  sops={sops}
                   completions={completions}
                   attendanceLogs={attendanceLogs}
                   queries={queries}
                   notices={notices}
                   noticeAcks={noticeAcks}
+                  handovers={handovers}
+                  leaves={leaves}
                 />
               )}
               {tab === 'team' && !showTeamLogs && (

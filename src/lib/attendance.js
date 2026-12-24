@@ -48,11 +48,15 @@ function readCheckOutMap() {
   }
 }
 
-function saveCheckOutFallback(workerId, dayKey, checkedOutAt) {
-  if (!workerId || !dayKey) return;
+function saveCheckOutFallback(workerId, dayKey, checkedOutAt, logId = null) {
+  if (!workerId && !logId) return;
   try {
     const map = readCheckOutMap();
-    map[`${workerId}:${dayKey}`] = checkedOutAt;
+    if (logId) {
+      map[`id:${logId}`] = checkedOutAt;
+    } else if (workerId && dayKey) {
+      map[`${workerId}:${dayKey}`] = checkedOutAt;
+    }
     localStorage.setItem(CHECKOUT_LOCAL_KEY, JSON.stringify(map));
   } catch {
     // ignore storage errors
@@ -62,12 +66,42 @@ function saveCheckOutFallback(workerId, dayKey, checkedOutAt) {
   }
 }
 
+function clearCheckOutFallback(workerId, dayKey, logId = null) {
+  try {
+    const map = readCheckOutMap();
+    let changed = false;
+    if (logId && map[`id:${logId}`]) {
+      delete map[`id:${logId}`];
+      changed = true;
+    }
+    const legacyKey = workerId && dayKey ? `${workerId}:${dayKey}` : null;
+    if (legacyKey && map[legacyKey]) {
+      delete map[legacyKey];
+      changed = true;
+    }
+    if (changed) {
+      localStorage.setItem(CHECKOUT_LOCAL_KEY, JSON.stringify(map));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function mergeCheckOuts(rows = []) {
   const map = readCheckOutMap();
   return rows.map((row) => {
     if (row.checked_out_at) return row;
+    const byId = row.id ? map[`id:${row.id}`] : null;
+    if (byId) return { ...row, checked_out_at: byId };
     const localOut = map[`${row.worker_id}:${row.day_key}`];
-    return localOut ? { ...row, checked_out_at: localOut } : row;
+    if (localOut) {
+      const inMs = row.checked_in_at ? new Date(row.checked_in_at).getTime() : 0;
+      const outMs = new Date(localOut).getTime();
+      if (!Number.isFinite(inMs) || !Number.isFinite(outMs) || outMs >= inMs) {
+        return { ...row, checked_out_at: localOut };
+      }
+    }
+    return row;
   });
 }
 
@@ -211,15 +245,20 @@ export async function listAttendanceLogs({ restaurantId, workerId, dayKey } = {}
   if (dayKey) query = query.eq('day_key', dayKey);
 
   const { data, error } = await query;
-  if (!error) return { data: mergeCheckOuts(data || []), error: null };
+  if (!error) {
+    const merged = mergeCheckOuts(data || []);
+    merged.sort((a, b) => String(b.checked_in_at || '').localeCompare(String(a.checked_in_at || '')));
+    return { data: merged, error: null };
+  }
   if (!isMissingAttendanceTableError(error)) return { data: [], error };
 
   let rows = readLocal();
   if (restaurantId) rows = rows.filter((r) => r.restaurant_id === restaurantId);
   if (workerId) rows = rows.filter((r) => r.worker_id === workerId);
   if (dayKey) rows = rows.filter((r) => r.day_key === dayKey);
-  rows.sort((a, b) => String(b.checked_in_at || '').localeCompare(String(a.checked_in_at || '')));
-  return { data: mergeCheckOuts(rows), error: null };
+  const merged = mergeCheckOuts(rows);
+  merged.sort((a, b) => String(b.checked_in_at || '').localeCompare(String(a.checked_in_at || '')));
+  return { data: merged, error: null };
 }
 
 export async function recordAttendanceCheckIn({
@@ -246,6 +285,7 @@ export async function recordAttendanceCheckIn({
 
   const { data, error } = await supabase.from('attendance_logs').insert(payload).select().single();
   if (!error) {
+    clearCheckOutFallback(workerId, dayKey, data?.id);
     if (typeof window !== 'undefined') window.dispatchEvent(new Event(ATTENDANCE_CHANGED_EVENT));
     notifyAttendancePush({
       eventType: 'checkin',
@@ -255,19 +295,77 @@ export async function recordAttendanceCheckIn({
     return { data, error: null };
   }
   if (!isMissingAttendanceTableError(error)) {
-    // Already checked in today
+    // Legacy UNIQUE(worker_id, day_key) constraint: reopen shift for today by updating the existing row
     if (/duplicate|unique/i.test(String(error.message || ''))) {
-      return { data: payload, error: null };
+      const updatePayload = {
+        outlet_id: payload.outlet_id,
+        checked_in_at: payload.checked_in_at,
+        checked_out_at: null,
+        lat: payload.lat,
+        lng: payload.lng,
+        distance_meters: payload.distance_meters,
+        method: payload.method,
+      };
+      let { data: updated, error: updateErr } = await supabase
+        .from('attendance_logs')
+        .update(updatePayload)
+        .eq('worker_id', workerId)
+        .eq('day_key', dayKey)
+        .select()
+        .single();
+
+      if (updateErr && isMissingCheckOutColumnError(updateErr)) {
+        const { checked_out_at: _omit, ...withoutCheckout } = updatePayload;
+        const retry = await supabase
+          .from('attendance_logs')
+          .update(withoutCheckout)
+          .eq('worker_id', workerId)
+          .eq('day_key', dayKey)
+          .select()
+          .single();
+        updated = retry.data;
+        updateErr = retry.error;
+      }
+
+      if (!updateErr && updated) {
+        clearCheckOutFallback(workerId, dayKey, updated.id);
+        if (typeof window !== 'undefined') window.dispatchEvent(new Event(ATTENDANCE_CHANGED_EVENT));
+        notifyAttendancePush({
+          eventType: 'checkin',
+          eventTime: updated.checked_in_at || payload.checked_in_at,
+          outletId: updated.outlet_id || outletId || null,
+        });
+        return { data: { ...updated, checked_out_at: null }, error: null };
+      }
+
+      // Soft fallback if RLS prevents updating the existing unique row
+      clearCheckOutFallback(workerId, dayKey, updated?.id);
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event(ATTENDANCE_CHANGED_EVENT));
+      notifyAttendancePush({
+        eventType: 'checkin',
+        eventTime: payload.checked_in_at,
+        outletId: outletId || null,
+      });
+      return { data: { ...payload, checked_out_at: null }, error: null };
     }
     return { data: null, error };
   }
 
   const rows = readLocal();
-  const existing = rows.find((r) => r.worker_id === workerId && r.day_key === dayKey);
-  if (existing) return { data: existing, error: null };
+  const merged = mergeCheckOuts(rows);
+  const active = merged.find(
+    (r) => r.worker_id === workerId && r.day_key === dayKey && !r.checked_out_at
+  );
+  if (active) return { data: active, error: null };
 
-  const newRow = { id: makeId(), ...payload };
+  clearCheckOutFallback(workerId, dayKey, null);
+  const newRow = { id: makeId(), ...payload, checked_out_at: null };
   writeLocal([newRow, ...rows]);
+  notifyAttendancePush({
+    eventType: 'checkin',
+    eventTime: newRow.checked_in_at,
+    outletId: newRow.outlet_id || outletId || null,
+  });
   return { data: newRow, error: null };
 }
 
@@ -285,7 +383,7 @@ export async function recordAttendanceCheckOut({ log, workerId, dayKey = todayKe
       .select()
       .single();
     if (!error && data) {
-      saveCheckOutFallback(targetWorkerId, targetDayKey, data.checked_out_at || checkedOutAt);
+      saveCheckOutFallback(targetWorkerId, targetDayKey, data.checked_out_at || checkedOutAt, log.id);
       notifyAttendancePush({
         eventType: 'checkout',
         eventTime: data.checked_out_at || checkedOutAt,
@@ -295,7 +393,7 @@ export async function recordAttendanceCheckOut({ log, workerId, dayKey = todayKe
     }
     if (error && !isMissingAttendanceTableError(error) && !isMissingCheckOutColumnError(error)) {
       // RLS might block update before migration — store locally and return soft success
-      saveCheckOutFallback(targetWorkerId, targetDayKey, checkedOutAt);
+      saveCheckOutFallback(targetWorkerId, targetDayKey, checkedOutAt, log.id);
       notifyAttendancePush({
         eventType: 'checkout',
         eventTime: checkedOutAt,
@@ -305,15 +403,33 @@ export async function recordAttendanceCheckOut({ log, workerId, dayKey = todayKe
     }
   }
 
-  saveCheckOutFallback(targetWorkerId, targetDayKey, checkedOutAt);
+  saveCheckOutFallback(targetWorkerId, targetDayKey, checkedOutAt, log?.id || null);
   const rows = readLocal();
-  const nextRows = rows.map((r) =>
-    r.worker_id === targetWorkerId && r.day_key === targetDayKey
-      ? { ...r, checked_out_at: checkedOutAt }
-      : r
-  );
+  let updatedLocal = false;
+  const nextRows = rows.map((r) => {
+    if (log?.id) {
+      if (r.id === log.id) {
+        updatedLocal = true;
+        return { ...r, checked_out_at: checkedOutAt };
+      }
+      return r;
+    }
+    if (
+      !updatedLocal &&
+      r.worker_id === targetWorkerId &&
+      r.day_key === targetDayKey &&
+      !r.checked_out_at
+    ) {
+      updatedLocal = true;
+      return { ...r, checked_out_at: checkedOutAt };
+    }
+    return r;
+  });
   writeLocal(nextRows);
-  return { data: { ...(log || { worker_id: targetWorkerId, day_key: targetDayKey }), checked_out_at: checkedOutAt }, error: null };
+  return {
+    data: { ...(log || { worker_id: targetWorkerId, day_key: targetDayKey }), checked_out_at: checkedOutAt },
+    error: null,
+  };
 }
 
 export function isMissingWorkHoursColumnError(error) {

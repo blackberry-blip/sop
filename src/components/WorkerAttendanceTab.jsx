@@ -236,7 +236,7 @@ export default function WorkerAttendanceTab({
             </div>
           </div>
 
-          {attendanceLoaded && !todayCheckIn && onCheckIn && (
+          {attendanceLoaded && !isActiveCheckedIn && onCheckIn && (
             <button
               type="button"
               className="w-btn w-btn-primary w-btn-sm"
@@ -244,7 +244,7 @@ export default function WorkerAttendanceTab({
               onClick={onCheckIn}
             >
               <QrCode size={15} />
-              <span>Check in</span>
+              <span>{isCheckedOutToday ? 'Check in again' : 'Check in'}</span>
             </button>
           )}
           {isActiveCheckedIn && onCheckOut && (

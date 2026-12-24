@@ -25,6 +25,7 @@ import {
   MessageSquare,
   Hash,
   ListChecks,
+  ArrowRightLeft,
 } from 'lucide-react';
 import { todayKey, dayKeyFor, computeProgress } from '../lib/api.js';
 import { formatDueTime, getSopDueTime, isTaskOverdue } from '../lib/dueTime.js';
@@ -52,6 +53,7 @@ function getOriginFromEvent(e) {
 export default function TodayProgress({
   sops,
   workers,
+  allWorkers = null,
   completions,
   queries = [],
   notices = [],
@@ -65,6 +67,7 @@ export default function TodayProgress({
   initialReviewTarget = null,
   onConsumeReviewTarget,
 }) {
+  const lookupWorkers = allWorkers && allWorkers.length > 0 ? allWorkers : workers;
   const [taskFilter, setTaskFilter] = useState('pending'); // 'pending' | 'completed' | 'approved'
   const [viewing, setViewing] = useState(null);
   const [viewOrigin, setViewOrigin] = useState(null);
@@ -220,8 +223,8 @@ export default function TodayProgress({
       });
 
       activeHandovers.forEach((h) => {
-        const toWorker = workers.find((w) => w.id === h.to_worker_id);
-        const fromWorker = workers.find((w) => w.id === h.from_worker_id);
+        const toWorker = lookupWorkers.find((w) => w.id === h.to_worker_id);
+        const fromWorker = lookupWorkers.find((w) => w.id === h.from_worker_id);
         if (!toWorker || seenWorkerIds.has(toWorker.id)) return;
         seenWorkerIds.add(toWorker.id);
         effectiveEntries.push({
@@ -239,6 +242,7 @@ export default function TodayProgress({
           candidates.find((c) => c.status === 'done' || c.status === 'done-prior') ||
           candidates.find((c) => c.status === 'rejected') ||
           candidates.find((c) => c.status === 'in-progress') ||
+          candidates.find((c) => Boolean(c.handedOverFrom)) ||
           candidates[0];
         if (winner) out.push(winner);
         return;
@@ -251,7 +255,7 @@ export default function TodayProgress({
       });
     });
     return out;
-  }, [sops, workers, completions, handovers, today]);
+  }, [sops, workers, lookupWorkers, completions, handovers, today]);
 
   useEffect(() => {
     if (!initialReviewTarget || rows.length === 0) return;
@@ -783,12 +787,28 @@ export default function TodayProgress({
                     {isRejected && <span className="w-redo-badge">Redo</span>}
                     {r.sop.title}
                   </div>
-                  <div className="m-meta-line w-num">
-                    {r.department} · {r.worker.full_name}
-                    {r.isShared && !r.completion ? ` (any of ${r.sharedTeamSize})` : r.isShared ? ' (shared)' : ''}
-                    {r.handedOverFrom ? ` · Handed over from ${r.handedOverFrom}` : ''}
-                    {' · '}
-                    {r.sop.type === 'onetime' ? 'One-time' : 'Daily'}
+                  <div className="m-meta-line w-num" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 5 }}>
+                    <span>{r.department}</span>
+                    {r.handedOverFrom ? (
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 3,
+                          fontWeight: 800,
+                          color: '#4338ca',
+                        }}
+                      >
+                        <ArrowRightLeft size={12} />
+                        <span>Handed to {r.worker.full_name}</span>
+                      </span>
+                    ) : (
+                      <span>
+                        · {r.worker.full_name}
+                        {r.isShared && !r.completion ? ` (any of ${r.sharedTeamSize})` : r.isShared ? ' (shared)' : ''}
+                      </span>
+                    )}
+                    <span>· {r.sop.type === 'onetime' ? 'One-time' : 'Daily'}</span>
                   </div>
 
                   {isRejected && (
@@ -1006,7 +1026,10 @@ function CompletionViewer({
         <div className="w-modal-head">
           <div>
             <div className="w-modal-sub">
-              {department} · {worker.full_name}
+              {department} ·{' '}
+              {viewing.handedOverFrom
+                ? `Handed to ${worker.full_name} (from ${viewing.handedOverFrom})`
+                : worker.full_name}
             </div>
             <h2 className="w-modal-title">{sop.title}</h2>
           </div>

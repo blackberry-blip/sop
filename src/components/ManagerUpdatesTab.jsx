@@ -15,6 +15,7 @@ export default function ManagerUpdatesTab({
   workers,
   restaurantId,
   managerId,
+  leavesSyncNotice = '',
   onQueriesChange,
   onNoticesChange,
   onHolidaysChange,
@@ -114,6 +115,7 @@ export default function ManagerUpdatesTab({
             workers={workers}
             sops={sops}
             managerId={managerId}
+            syncNotice={leavesSyncNotice}
             onChange={onLeavesChange}
           />
         )}

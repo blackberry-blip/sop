@@ -10,12 +10,16 @@ import {
   Megaphone,
   AlertTriangle,
   SlidersHorizontal,
+  ArrowRightLeft,
+  CalendarOff,
 } from 'lucide-react';
 import { buildStaffActivityLogs } from '../lib/activityLogs.js';
 
 const CATEGORY_FILTERS = [
   { id: 'all', label: 'All' },
-  { id: 'issues', label: 'Late & issues' },
+  { id: 'issues', label: 'Late / Issues' },
+  { id: 'handover', label: 'Handovers' },
+  { id: 'leave', label: 'Leave' },
   { id: 'attendance', label: 'Attendance' },
   { id: 'lunch', label: 'Lunch' },
   { id: 'sop', label: 'SOPs' },
@@ -34,6 +38,8 @@ const CATEGORY_META = {
   attendance: { label: 'Attendance', icon: Clock },
   lunch: { label: 'Lunch', icon: UtensilsCrossed },
   sop: { label: 'SOP', icon: ClipboardCheck },
+  handover: { label: 'Handover', icon: ArrowRightLeft },
+  leave: { label: 'Leave', icon: CalendarOff },
   query: { label: 'Query', icon: MessageSquare },
   notice: { label: 'Notice', icon: Megaphone },
 };
@@ -77,6 +83,8 @@ export default function StaffLogsPage({
   queries = [],
   notices = [],
   noticeAcks = [],
+  handovers = [],
+  leaves = [],
 }) {
   const [search, setSearch] = useState('');
   const [selectedWorkerId, setSelectedWorkerId] = useState('all');
@@ -126,8 +134,10 @@ export default function StaffLogsPage({
         queries,
         notices,
         noticeAcks,
+        handovers,
+        leaves,
       }),
-    [workers, sops, completions, attendanceLogs, queries, notices, noticeAcks]
+    [workers, sops, completions, attendanceLogs, queries, notices, noticeAcks, handovers, leaves]
   );
 
   const filteredLogs = useMemo(() => {
@@ -151,6 +161,7 @@ export default function StaffLogsPage({
       if (q) {
         const hay = [
           entry.workerName,
+          entry.searchExtra,
           entry.phone,
           entry.department,
           entry.category,
@@ -212,8 +223,8 @@ export default function StaffLogsPage({
           <div style={{ minWidth: 0 }}>
             <h1 className="rpt-title">Activity logs</h1>
             <div className="rpt-sub w-num">
-              {rangeLabel} · {filteredLogs.length} {filteredLogs.length === 1 ? 'event' : 'events'}
-              {issueCount > 0 ? ` · ${issueCount} late or flagged` : ''}
+              {rangeLabel} · {filteredLogs.length} logs
+              {issueCount > 0 ? ` · ${issueCount} late/issues` : ''}
             </div>
           </div>
         </div>
@@ -352,19 +363,25 @@ export default function StaffLogsPage({
 
       {/* Category Filter Strip */}
       <div className="logs-chips" role="tablist" aria-label="Log category filter">
-        {CATEGORY_FILTERS.map((cat) => (
-          <button
-            key={cat.id}
-            type="button"
-            role="tab"
-            aria-selected={category === cat.id}
-            className={`logs-chip ${category === cat.id ? 'active' : ''}`}
-            onClick={() => setCategory(cat.id)}
-          >
-            {cat.id === 'issues' && <AlertTriangle size={12} strokeWidth={2.5} />}
-            <span>{cat.label}</span>
-          </button>
-        ))}
+        {CATEGORY_FILTERS.map((cat) => {
+          const CatIcon =
+            cat.id === 'issues'
+              ? AlertTriangle
+              : CATEGORY_META[cat.id]?.icon || null;
+          return (
+            <button
+              key={cat.id}
+              type="button"
+              role="tab"
+              aria-selected={category === cat.id}
+              className={`logs-chip ${category === cat.id ? 'active' : ''}`}
+              onClick={() => setCategory(cat.id)}
+            >
+              {CatIcon && <CatIcon size={12} strokeWidth={2.4} />}
+              <span>{cat.label}</span>
+            </button>
+          );
+        })}
       </div>
 
       {/* Grouped Timeline */}
@@ -400,7 +417,8 @@ export default function StaffLogsPage({
                           <span className="logs-time w-num">{formatLogTime(entry.timestamp)}</span>
                         </div>
                         <div className="logs-meta">
-                          <strong>{entry.workerName}</strong> · {entry.department}
+                          <strong>{entry.workerName}</strong> · {meta.label}
+                          {entry.department ? ` · ${entry.department}` : ''}
                         </div>
                         {entry.reason && <div className="logs-reason">{entry.reason}</div>}
                       </div>

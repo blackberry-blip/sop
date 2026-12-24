@@ -700,6 +700,14 @@ export default function WorkerView() {
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'profiles', filter: `id=eq.${profile.id}` }, () => {
         loadLiveProfile();
       })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'leave_requests' }, () => {
+        loadLeaves();
+        loadHandovers();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'task_handovers' }, () => {
+        loadHandovers();
+        loadAllRestaurantSops();
+      })
       .subscribe();
     const onLocalQueries = () => {
       setQueryAckMap(readQueryAckMap(profile.id));
@@ -1117,7 +1125,7 @@ export default function WorkerView() {
     e.preventDefault();
     setLeaveBusy(true);
     setLeaveErr('');
-    const { error } = await createLeaveRequest({
+    const { error, localOnly } = await createLeaveRequest({
       restaurantId: profile.restaurant_id,
       workerId: profile.id,
       startDate: leaveStartDate,
@@ -1128,6 +1136,11 @@ export default function WorkerView() {
     setLeaveBusy(false);
     if (error) {
       setLeaveErr(error.message || 'Could not send leave request.');
+      return;
+    }
+    if (localOnly) {
+      loadLeaves();
+      setLeaveErr('Saved on this device only — manager will not receive it until the leave_requests table is created in Supabase.');
       return;
     }
     setShowLeaveModal(false);
@@ -1337,9 +1350,13 @@ export default function WorkerView() {
                         </button>
                       </section>
 
-                      {attendanceLoaded && !todayCheckIn && (
+                      {attendanceLoaded && !isActiveCheckedIn && (
                         <div className="w-checkin-banner">
-                          <span className="w-checkin-banner-text">Check in to start today&apos;s tasks</span>
+                          <span className="w-checkin-banner-text">
+                            {isCheckedOutToday
+                              ? `Checked out at ${checkedOutTimeLabel}`
+                              : "Check in to start today's tasks"}
+                          </span>
                           <button
                             type="button"
                             className="w-checkin-banner-btn"
@@ -1350,7 +1367,7 @@ export default function WorkerView() {
                             }}
                           >
                             <QrCode size={16} />
-                            <span>Check in</span>
+                            <span>{isCheckedOutToday ? 'Check in again' : 'Check in'}</span>
                           </button>
                         </div>
                       )}
@@ -1384,7 +1401,7 @@ export default function WorkerView() {
                           ? `In since ${checkedInTimeLabel} · ${greetingNote}`
                           : greetingNote}
                       </p>
-                      {attendanceLoaded && !todayCheckIn && (
+                      {attendanceLoaded && !isActiveCheckedIn && (
                         <button
                           type="button"
                           className="w-greeting-checkin-btn"
@@ -1395,7 +1412,7 @@ export default function WorkerView() {
                           }}
                         >
                           <QrCode size={17} />
-                          <span>Check in</span>
+                          <span>{isCheckedOutToday ? 'Check in again' : 'Check in'}</span>
                         </button>
                       )}
                       {isActiveCheckedIn && (
@@ -2008,7 +2025,7 @@ export default function WorkerView() {
         workerId={profile.id}
         mode={showLunchReturnQr ? 'lunch_return' : showCheckOutQr ? 'checkout' : 'checkin'}
         existingLog={todayCheckIn}
-        alreadyCheckedIn={Boolean(todayCheckIn)}
+        alreadyCheckedIn={isActiveCheckedIn}
         onCheckedIn={loadTodayAttendance}
         onCheckedOut={(updated) => {
           if (updated) setTodayCheckIn(updated);
@@ -2195,8 +2212,11 @@ export default function WorkerView() {
             {teammates.filter((t) => t.id !== profile.id).length > 0 && (
               <>
                 <div style={{ height: 12 }} />
-                <div className="w-label" style={{ marginBottom: 6 }}>
-                  Hand over my tasks during leave to (optional)
+                <div className="w-label" style={{ marginBottom: 4 }}>
+                  Hand over my tasks if approved (optional)
+                </div>
+                <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--w-muted)', marginBottom: 7 }}>
+                  Tasks transfer only after manager approves your leave.
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                   {teammates

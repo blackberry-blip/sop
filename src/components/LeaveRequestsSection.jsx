@@ -8,6 +8,7 @@ export default function LeaveRequestsSection({
   workers = [],
   sops = [],
   managerId,
+  syncNotice = '',
   onChange,
 }) {
   const [rejectingId, setRejectingId] = useState(null);
@@ -90,10 +91,17 @@ export default function LeaveRequestsSection({
 
   if (sortedLeaves.length === 0) {
     return (
-      <div className="w-card" style={{ textAlign: 'center', padding: '40px 20px' }}>
-        <div style={{ fontSize: 17, fontWeight: 800, marginBottom: 4 }}>No leave requests</div>
-        <div style={{ fontSize: 14, color: 'var(--w-muted)', fontWeight: 600 }}>
-          Staff leave requests will appear here for approval and task handover.
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {syncNotice && (
+          <div className="w-card" style={{ padding: '10px 14px', borderColor: '#f59e0b', color: '#92400e', background: '#fffbeb', fontSize: 12.5, fontWeight: 700 }}>
+            {syncNotice}
+          </div>
+        )}
+        <div className="w-card" style={{ textAlign: 'center', padding: '40px 20px' }}>
+          <div style={{ fontSize: 17, fontWeight: 800, marginBottom: 4 }}>No leave requests</div>
+          <div style={{ fontSize: 14, color: 'var(--w-muted)', fontWeight: 600 }}>
+            Staff requests appear here for approval &amp; handover.
+          </div>
         </div>
       </div>
     );
@@ -101,6 +109,11 @@ export default function LeaveRequestsSection({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      {syncNotice && (
+        <div className="w-card" style={{ padding: '10px 14px', borderColor: '#f59e0b', color: '#92400e', background: '#fffbeb', fontSize: 12.5, fontWeight: 700 }}>
+          {syncNotice}
+        </div>
+      )}
       {errorMsg && (
         <div className="w-card" style={{ padding: '10px 14px', borderColor: '#dc2626', color: '#b91c1c', fontSize: 13, fontWeight: 700 }}>
           {errorMsg}

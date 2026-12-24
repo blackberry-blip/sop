@@ -14,12 +14,14 @@ import {
   Download,
   SlidersHorizontal,
   Award,
+  ArrowRightLeft,
   X,
 } from 'lucide-react';
 import { getWorkerDepartment, getSopDepartment } from '../lib/departments.js';
 import { formatDurationMinutes } from '../lib/attendance.js';
 import { computeWorkerMetrics } from '../lib/workerStats.js';
 import { buildMonthlyReportData, exportReportExcel, exportReportPdf } from '../lib/reports.js';
+import { formatDateRangeShort } from '../lib/handovers.js';
 
 function getOffsetPeriod(year, month, offset) {
   const d = new Date(year, month + offset, 1);
@@ -180,15 +182,17 @@ export default function ReportsPage({
   restaurant,
   outlet,
   workers = [],
+  allWorkers = null,
   sops = [],
   completions = [],
   attendanceLogs = [],
   queries = [],
+  handovers = [],
 }) {
   const now = new Date();
   const [period, setPeriod] = useState({ year: now.getFullYear(), month: now.getMonth() });
   const [departmentFilter, setDepartmentFilter] = useState('All');
-  const [detailView, setDetailView] = useState(null); // null | 'attendance' | 'ontime' | 'overtime' | 'sops' | 'ratings'
+  const [detailView, setDetailView] = useState(null); // null | 'attendance' | 'ontime' | 'overtime' | 'sops' | 'ratings' | 'handovers'
   const [showSubLog, setShowSubLog] = useState(false);
   const [exportNotice, setExportNotice] = useState(null);
 
@@ -353,6 +357,52 @@ export default function ReportsPage({
     return { activeCount: active.length, avgPct, good, warn, bad };
   }, [staffRatings]);
 
+  // Handed-over tasks overlapping the selected month
+  const monthHandovers = useMemo(() => {
+    const pad = (n) => String(n).padStart(2, '0');
+    const daysInMonth = new Date(period.year, period.month + 1, 0).getDate();
+    const monthStart = `${period.year}-${pad(period.month + 1)}-01`;
+    const monthEnd = `${period.year}-${pad(period.month + 1)}-${pad(daysInMonth)}`;
+    const lookupList = allWorkers && allWorkers.length > 0 ? allWorkers : workers;
+    const workerMap = new Map(lookupList.map((w) => [w.id, w]));
+    const sopMap = new Map(sops.map((s) => [s.id, s]));
+
+    return handovers
+      .filter((h) => {
+        if (!h || h.status === 'cancelled') return false;
+        const start = String(h.start_date || '');
+        const end = String(h.end_date || start);
+        if (!start) return false;
+        return start <= monthEnd && end >= monthStart;
+      })
+      .map((h) => {
+        const fromW = workerMap.get(h.from_worker_id);
+        const toW = workerMap.get(h.to_worker_id);
+        const sop = sopMap.get(h.sop_id);
+        const dept = sop ? getSopDepartment(sop) : fromW ? getWorkerDepartment(fromW) : 'General';
+        const isLeave = h.source === 'leave' || Boolean(h.leave_request_id);
+        return {
+          id: h.id,
+          fromName: fromW?.full_name || 'Staff',
+          toName: toW?.full_name || 'Staff',
+          taskTitle: sop?.title || 'Task',
+          department: dept,
+          dateRange: formatDateRangeShort(h.start_date, h.end_date),
+          startDate: h.start_date || '',
+          isLeave,
+          reason: h.reason && !/^Leave cover:/i.test(h.reason) ? String(h.reason) : '',
+        };
+      })
+      .filter((r) => departmentFilter === 'All' || r.department === departmentFilter)
+      .sort((a, b) => String(b.startDate).localeCompare(String(a.startDate)));
+  }, [handovers, workers, allWorkers, sops, period.year, period.month, departmentFilter]);
+
+  const handoverSummary = useMemo(() => {
+    const leaveCount = monthHandovers.filter((h) => h.isLeave).length;
+    const manualCount = monthHandovers.length - leaveCount;
+    return { total: monthHandovers.length, leaveCount, manualCount };
+  }, [monthHandovers]);
+
   // MoM trend calculations
   const prevTrackedDays = prevKpis.totalPresent + prevKpis.totalAbsent;
   const attendanceDelta = getPctDelta(kpis.attendancePct, prevKpis.attendancePct, prevTrackedDays > 0);
@@ -430,6 +480,7 @@ export default function ReportsPage({
     overtime: 'Overtime',
     sops: 'SOP on-time',
     ratings: 'Staff ratings',
+    handovers: 'Handed-over tasks',
   };
 
   const handleBack = () => {
@@ -781,6 +832,27 @@ export default function ReportsPage({
                 size={68}
                 strokeWidth={11}
               />
+            </div>
+            <ChevronRight size={17} className="rpt-wide-arrow" />
+          </button>
+
+          {/* Row 5: Handed-over tasks summary */}
+          <button
+            type="button"
+            className="rpt-metric-card rpt-ratings-card"
+            onClick={() => setDetailView('handovers')}
+          >
+            <div className="rpt-ratings-left">
+              <div className="rpt-metric-head">
+                <span className="rpt-metric-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <ArrowRightLeft size={15} />
+                  <span>Handed-over tasks</span>
+                </span>
+              </div>
+              <div className="rpt-metric-value w-num">{handoverSummary.total}</div>
+              <div className="rpt-metric-foot w-num" style={{ marginTop: 4 }}>
+                {handoverSummary.manualCount} manual · {handoverSummary.leaveCount} leave
+              </div>
             </div>
             <ChevronRight size={17} className="rpt-wide-arrow" />
           </button>
@@ -1286,6 +1358,57 @@ export default function ReportsPage({
                     <div className="rpt-clean-right w-num">
                       <span className={`rpt-badge ${ratingBadgeClass(r.ratingTone)}`}>
                         {r.ratingLabel}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================
+          DETAIL: HANDED-OVER TASKS
+          ================================================================ */}
+      {detailView === 'handovers' && (
+        <div className="rpt-detail-stack">
+          <div className="rpt-detail-hero">
+            <div className="rpt-detail-hero-main">
+              <div className="rpt-metric-value w-num">{handoverSummary.total}</div>
+              <div className="rpt-detail-stats w-num">
+                <span><strong>{handoverSummary.manualCount}</strong> manual</span>
+                <span><strong>{handoverSummary.leaveCount}</strong> leave cover</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="rpt-clean-panel">
+            <div className="rpt-panel-head">
+              <h2 className="rpt-panel-title">Handovers in {report.monthLabel}</h2>
+              <span className="rpt-panel-meta w-num">{monthHandovers.length} total</span>
+            </div>
+            {monthHandovers.length === 0 ? (
+              <div className="rpt-empty-clean">No handed-over tasks in {report.monthLabel}.</div>
+            ) : (
+              <div className="rpt-clean-list">
+                {monthHandovers.map((h) => (
+                  <div key={h.id} className="rpt-clean-row">
+                    <div style={{ minWidth: 0 }}>
+                      <div className="rpt-clean-name">{h.taskTitle}</div>
+                      <div className="rpt-clean-meta w-num">
+                        {h.fromName} → <strong>{h.toName}</strong> · {h.dateRange}
+                        {h.department ? ` · ${h.department}` : ''}
+                      </div>
+                      {h.reason && (
+                        <div className="rpt-clean-meta" style={{ marginTop: 2 }}>
+                          {h.reason}
+                        </div>
+                      )}
+                    </div>
+                    <div className="rpt-clean-right w-num">
+                      <span className={`rpt-badge ${h.isLeave ? 'is-amber' : 'is-ot'}`}>
+                        {h.isLeave ? 'Leave' : 'Manual'}
                       </span>
                     </div>
                   </div>

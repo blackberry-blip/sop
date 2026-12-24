@@ -5,11 +5,11 @@ import {
   getWorkerLunchSchedule,
   getTodayLunchReturn,
   evaluateLunchStatus,
-  formatLunchWindowLabel,
 } from './lunchBreak.js';
 import { getSopDueTime, formatDueTime } from './dueTime.js';
 import { getCompletionReview } from './reviews.js';
 import { isOverdueTaskQuery } from './queries.js';
+import { formatDateRangeShort } from './handovers.js';
 
 function toDayKeyFromDate(dt) {
   return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(
@@ -21,20 +21,30 @@ function getDueMsForDay(dayKey, dueTime) {
   if (!dayKey || dayKey === 'once' || !dueTime) return null;
   const [y, m, d] = String(dayKey).split('-').map(Number);
   const [hh, mm] = String(dueTime).split(':').map(Number);
-  if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d) || !Number.isFinite(hh) || !Number.isFinite(mm)) {
+  if (
+    !Number.isFinite(y) ||
+    !Number.isFinite(m) ||
+    !Number.isFinite(d) ||
+    !Number.isFinite(hh) ||
+    !Number.isFinite(mm)
+  ) {
     return null;
   }
   return new Date(y, m - 1, d, hh, mm, 0, 0).getTime();
 }
 
-function getEndMsForDay(dayKey, hhmm) {
-  return getDueMsForDay(dayKey, hhmm);
+function cleanQuerySnippet(msg) {
+  const s = String(msg || '').trim();
+  return s
+    .replace(/^Overdue task:\s*/i, '')
+    .replace(/^Lunch break overdue:\s*/i, '')
+    .slice(0, 120);
 }
 
 /**
- * Builds a single unified, chronologically sorted stream of staff activity logs
- * from attendance, lunch breaks, SOP completions/reviews, queries, and notice
- * acknowledgements.
+ * Builds a single unified, chronologically sorted stream of concise staff activity logs
+ * from attendance, lunch breaks, SOP completions/reviews, task handovers, leaves,
+ * queries, and notice acknowledgements.
  */
 export function buildStaffActivityLogs({
   workers = [],
@@ -44,6 +54,8 @@ export function buildStaffActivityLogs({
   queries = [],
   notices = [],
   noticeAcks = [],
+  handovers = [],
+  leaves = [],
   nowMs = Date.now(),
 }) {
   const workerMap = new Map(workers.map((w) => [w.id, w]));
@@ -57,7 +69,7 @@ export function buildStaffActivityLogs({
     return {
       worker: w,
       workerId: w.id,
-      workerName: w.full_name || 'Staff member',
+      workerName: w.full_name || 'Staff',
       phone: w.phone || '',
       department: getWorkerDepartment(w),
     };
@@ -70,7 +82,8 @@ export function buildStaffActivityLogs({
     const shift = getWorkerShift(meta.worker);
     const workHours = getWorkerWorkHours(meta.worker);
     const lunch = getWorkerLunchSchedule(meta.worker);
-    const dayKey = l.day_key || (l.checked_in_at ? toDayKeyFromDate(new Date(l.checked_in_at)) : '');
+    const dayKey =
+      l.day_key || (l.checked_in_at ? toDayKeyFromDate(new Date(l.checked_in_at)) : '');
     const shiftLabel = formatShiftLabel(shift);
     const evalRes = evaluateShiftAttendance({
       log: l,
@@ -95,13 +108,11 @@ export function buildStaffActivityLogs({
           severity: evalRes.isLateCheckIn ? 'warn' : 'ok',
           isIssue: evalRes.isLateCheckIn,
           title: evalRes.isLateCheckIn
-            ? `Late check-in (+${evalRes.lateCheckInLabel})`
-            : 'Checked in on time',
+            ? `Late in (+${evalRes.lateCheckInLabel})`
+            : 'Checked in',
           reason: evalRes.isLateCheckIn
-            ? `Scheduled check-in was ${formatDueTime(shift?.startTime)}`
-            : shiftLabel
-            ? `Shift ${shiftLabel}`
-            : 'Attendance QR scan',
+            ? `Shift ${formatDueTime(shift?.startTime)}`
+            : shiftLabel || 'QR scan',
         });
       }
     }
@@ -111,10 +122,9 @@ export function buildStaffActivityLogs({
       if (Number.isFinite(ts)) {
         const isOt = evalRes.isOvertime;
         const isEarly = evalRes.isEarlyCheckOut;
-        const reasonParts = [`Worked ${evalRes.workedLabel}`];
-        if (isOt) reasonParts.push(`Overtime +${evalRes.overtimeLabel}`);
-        if (isEarly) reasonParts.push(`Left ${evalRes.earlyCheckOutLabel} early`);
-        if (shiftLabel) reasonParts.push(`Shift ${shiftLabel}`);
+        const parts = [evalRes.workedLabel];
+        if (isOt) parts.push(`+${evalRes.overtimeLabel} OT`);
+        if (isEarly) parts.push(`${evalRes.earlyCheckOutLabel} early`);
 
         logs.push({
           id: `att-out-${l.id || `${meta.workerId}-${dayKey}`}`,
@@ -128,11 +138,11 @@ export function buildStaffActivityLogs({
           severity: isEarly ? 'warn' : isOt ? 'info' : 'neutral',
           isIssue: isEarly,
           title: isOt
-            ? `Checked out (+${evalRes.overtimeLabel} OT)`
+            ? `Overtime (+${evalRes.overtimeLabel})`
             : isEarly
-            ? `Early check-out (-${evalRes.earlyCheckOutLabel})`
+            ? `Early out (-${evalRes.earlyCheckOutLabel})`
             : 'Checked out',
-          reason: reasonParts.join(' · '),
+          reason: parts.join(' · '),
         });
       }
     }
@@ -140,8 +150,7 @@ export function buildStaffActivityLogs({
     // Lunch break return / late return
     if (lunch && dayKey) {
       const retIso = getTodayLunchReturn(meta.workerId, dayKey, l);
-      const windowLabel = formatLunchWindowLabel(lunch);
-      const endMs = getEndMsForDay(dayKey, lunch.endTime);
+      const endMs = getDueMsForDay(dayKey, lunch.endTime);
 
       if (retIso) {
         const retMs = new Date(retIso).getTime();
@@ -160,11 +169,9 @@ export function buildStaffActivityLogs({
             severity: isLate ? 'danger' : 'ok',
             isIssue: isLate,
             title: isLate
-              ? `Lunch return late (+${formatDurationMinutes(lateMins)})`
-              : 'Returned from lunch on time',
-            reason: isLate
-              ? `Lunch break window ended at ${formatDueTime(lunch.endTime)} (${windowLabel})`
-              : `Scanned QR back · ${windowLabel}`,
+              ? `Lunch late (+${formatDurationMinutes(lateMins)})`
+              : 'Lunch back',
+            reason: isLate ? `Ended ${formatDueTime(lunch.endTime)}` : 'On time',
           });
         }
       } else if (!l.checked_out_at) {
@@ -182,8 +189,8 @@ export function buildStaffActivityLogs({
             category: 'lunch',
             severity: 'danger',
             isIssue: true,
-            title: `Lunch break overdue (+${formatDurationMinutes(overdueMins)})`,
-            reason: `Has not scanned QR back yet · Window ${windowLabel}`,
+            title: `Lunch overdue (+${formatDurationMinutes(overdueMins)})`,
+            reason: `Ended ${formatDueTime(lunch.endTime)}`,
           });
         }
       }
@@ -219,13 +226,9 @@ export function buildStaffActivityLogs({
           severity: isLate ? 'warn' : 'ok',
           isIssue: isLate,
           title: isLate
-            ? `Task delayed: ${sop.title} (+${formatDurationMinutes(lateMins)})`
-            : `Completed: ${sop.title}`,
-          reason: dueTime
-            ? isLate
-              ? `Submitted late · Due ${formatDueTime(dueTime)}`
-              : `Submitted on time · Due ${formatDueTime(dueTime)}`
-            : 'Checklist submitted',
+            ? `Delayed (+${formatDurationMinutes(lateMins)}) · ${sop.title}`
+            : `Done · ${sop.title}`,
+          reason: dueTime ? `Due ${formatDueTime(dueTime)}` : '',
         });
       }
     }
@@ -248,8 +251,8 @@ export function buildStaffActivityLogs({
           category: 'sop',
           severity: 'danger',
           isIssue: true,
-          title: `Sent for redo: ${sop.title}`,
-          reason: rev.reason || 'Manager requested a redo',
+          title: `Redo · ${sop.title}`,
+          reason: rev.reason || 'Requested redo',
         });
       }
     } else if (rev.status === 'approved' && rev.reviewedAt) {
@@ -266,21 +269,105 @@ export function buildStaffActivityLogs({
           category: 'sop',
           severity: 'ok',
           isIssue: false,
-          title: `Approved: ${sop.title}`,
-          reason: 'Manager verified and approved this checklist',
+          title: `Approved · ${sop.title}`,
+          reason: '',
         });
       }
     }
   });
 
-  // 3. Query & overdue alert logs (note: queries auto-expire after 6h in queries.js)
+  // 3. Task handovers (manual & leave-approved)
+  handovers.forEach((h) => {
+    if (!h || h.status === 'cancelled') return;
+    const fromMeta = getWorkerMeta(h.from_worker_id);
+    const toMeta = getWorkerMeta(h.to_worker_id);
+    const sop = sopMap.get(h.sop_id);
+    const tsRaw = h.created_at || (h.start_date ? `${h.start_date}T09:00:00` : '');
+    const ts = tsRaw ? new Date(tsRaw).getTime() : NaN;
+    if (!Number.isFinite(ts)) return;
+
+    const fromName = fromMeta?.workerName || 'Staff';
+    const toName = toMeta?.workerName || 'Staff';
+    const taskTitle = sop?.title || 'Task';
+    const dateRange = formatDateRangeShort(h.start_date, h.end_date);
+    const isLeave = h.source === 'leave' || Boolean(h.leave_request_id);
+
+    const reasonParts = [];
+    if (isLeave) reasonParts.push('Leave handover');
+    if (dateRange) reasonParts.push(dateRange);
+    if (h.reason && !/^Leave cover:/i.test(h.reason)) reasonParts.push(String(h.reason).slice(0, 80));
+
+    logs.push({
+      id: `handover-${h.id}`,
+      timestamp: ts,
+      dayKey: toDayKeyFromDate(new Date(ts)),
+      workerId: fromMeta?.workerId || h.from_worker_id,
+      workerName: `${fromName} → ${toName}`,
+      searchExtra: `${fromName} ${toName} ${taskTitle} handover ${isLeave ? 'leave' : 'manual'}`,
+      phone: fromMeta?.phone || toMeta?.phone || '',
+      department: fromMeta?.department || toMeta?.department || 'General',
+      category: 'handover',
+      severity: 'info',
+      isIssue: false,
+      title: `${fromName} handed "${taskTitle}" to ${toName}`,
+      reason: reasonParts.join(' · '),
+    });
+  });
+
+  // 4. Leave requests & decisions
+  leaves.forEach((lv) => {
+    if (!lv) return;
+    const meta = getWorkerMeta(lv.worker_id);
+    const tsRaw = lv.reviewed_at || lv.created_at;
+    const ts = tsRaw ? new Date(tsRaw).getTime() : NaN;
+    if (!Number.isFinite(ts)) return;
+    const dateRange = formatDateRangeShort(lv.start_date, lv.end_date);
+    const coverNames = (lv.handover_to_worker_ids || [])
+      .map((id) => workerMap.get(id)?.full_name)
+      .filter(Boolean);
+
+    const status = lv.status || 'pending';
+    const parts = [];
+    if (lv.reason) parts.push(String(lv.reason).slice(0, 80));
+    if (status === 'approved' && coverNames.length > 0) {
+      parts.push(`Cover: ${coverNames.join(', ')}`);
+    }
+    if (status === 'rejected' && lv.manager_reason) {
+      parts.push(String(lv.manager_reason).slice(0, 80));
+    }
+
+    logs.push({
+      id: `leave-${lv.id}-${status}`,
+      timestamp: ts,
+      dayKey: toDayKeyFromDate(new Date(ts)),
+      workerId: meta?.workerId || lv.worker_id,
+      workerName: meta?.workerName || 'Staff',
+      searchExtra: `${coverNames.join(' ')} leave ${status}`,
+      phone: meta?.phone || '',
+      department: meta?.department || 'General',
+      category: 'leave',
+      severity: status === 'approved' ? 'ok' : status === 'rejected' ? 'danger' : 'warn',
+      isIssue: status === 'rejected',
+      title:
+        status === 'approved'
+          ? `Leave approved · ${dateRange}`
+          : status === 'rejected'
+          ? `Leave rejected · ${dateRange}`
+          : `Leave requested · ${dateRange}`,
+      reason: parts.join(' · '),
+    });
+  });
+
+  // 5. Query & overdue alert logs (note: queries auto-expire after 6h in queries.js)
   queries.forEach((q) => {
     const meta = getWorkerMeta(q?.worker_id);
     if (!meta || !q.created_at) return;
     const ts = new Date(q.created_at).getTime();
     if (!Number.isFinite(ts)) return;
     const isOverdueAlert = isOverdueTaskQuery(q);
+    const isLunchAlert = String(q.message || '').startsWith('Lunch break overdue:');
     const hasReply = q.status === 'replied' && Boolean(String(q.manager_reply || '').trim());
+    const cleaned = cleanQuerySnippet(q.message);
 
     logs.push({
       id: `query-${q.id}`,
@@ -291,24 +378,21 @@ export function buildStaffActivityLogs({
       phone: meta.phone,
       department: meta.department,
       category: 'query',
-      severity: isOverdueAlert ? 'danger' : 'info',
+      severity: isOverdueAlert || isLunchAlert ? 'danger' : 'info',
       isIssue: true,
-      title: isOverdueAlert ? 'Delayed task alert' : 'Query sent',
-      reason: hasReply
-        ? `${q.message} · Reply: ${q.manager_reply}`
-        : String(q.message || ''),
+      title: isLunchAlert ? 'Lunch overdue' : isOverdueAlert ? 'Delayed task' : 'Query',
+      reason: hasReply ? `${cleaned} · ↩ ${String(q.manager_reply).slice(0, 60)}` : cleaned,
     });
   });
 
-  // 4. Notice acknowledgements
+  // 6. Notice acknowledgements
   noticeAcks.forEach((ack) => {
     const meta = getWorkerMeta(ack?.worker_id);
     if (!meta || !ack.acknowledged_at) return;
     const ts = new Date(ack.acknowledged_at).getTime();
     if (!Number.isFinite(ts)) return;
     const notice = noticeMap.get(ack.notice_id);
-    const noticeTitle = notice?.title?.trim() || 'Team notice';
-    const snippet = notice?.message ? String(notice.message).slice(0, 120) : '';
+    const noticeTitle = notice?.title?.trim() || 'Notice';
 
     logs.push({
       id: `ack-${ack.id || `${ack.notice_id}-${ack.worker_id}`}`,
@@ -321,8 +405,8 @@ export function buildStaffActivityLogs({
       category: 'notice',
       severity: 'neutral',
       isIssue: false,
-      title: `Acknowledged: ${noticeTitle}`,
-      reason: snippet || 'Marked notice as read',
+      title: `Read · ${noticeTitle}`,
+      reason: notice?.message ? String(notice.message).slice(0, 80) : '',
     });
   });
 
