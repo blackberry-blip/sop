@@ -97,7 +97,7 @@ export async function reportOverdueIfNeeded({
   const dedupeKey = `${dayKey}:${sop.id}:${workerId}`;
   if (reported[dedupeKey]) return false;
 
-  const message = `Overdue task: "${sop.title}" was due by ${formatDueTime(due)} (${dayKey}) and has not been completed yet.`;
+  const message = `Overdue task: "${sop.title}" · Due ${formatDueTime(due)} (${dayKey})`;
   const alreadyInQueries = existingQueries.some(
     (q) => q.worker_id === workerId && String(q.message || '').includes(`"${sop.title}"`) && String(q.message || '').includes(`(${dayKey})`)
   );

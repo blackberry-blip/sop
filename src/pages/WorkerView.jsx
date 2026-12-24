@@ -306,7 +306,7 @@ export default function WorkerView() {
       .from('sops')
       .select('*')
       .eq('restaurant_id', profile.restaurant_id)
-      .eq('archived', false);
+      .neq('archived', true);
     if (!error && Array.isArray(data)) {
       setAllSops(data);
     }
@@ -749,6 +749,7 @@ export default function WorkerView() {
     const pollTimer = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         loadSops();
+        loadAllRestaurantSops();
         loadCompletions();
         loadSharedCompletions();
         loadHandovers();
@@ -1009,6 +1010,38 @@ export default function WorkerView() {
     return m;
   }, [teammates]);
 
+  // Ensure any SOP referenced by an active incoming handover is fetched even if allSops was stale
+  useEffect(() => {
+    const today = todayKey();
+    const incomingList = getIncomingHandoversForWorker({
+      handovers,
+      workerId: profile.id,
+      dayKey: today,
+    });
+    if (incomingList.length === 0) return;
+    const knownIds = new Set([...allSops.map((s) => s.id), ...sops.map((s) => s.id)]);
+    const missingIds = Array.from(
+      new Set(incomingList.map((h) => h.sop_id).filter((id) => id && !knownIds.has(id)))
+    );
+    if (missingIds.length === 0) return;
+    let cancelled = false;
+    supabase
+      .from('sops')
+      .select('*')
+      .in('id', missingIds)
+      .then(({ data, error }) => {
+        if (cancelled || error || !Array.isArray(data) || data.length === 0) return;
+        setAllSops((prev) => {
+          const prevIds = new Set(prev.map((p) => p.id));
+          const additions = data.filter((d) => d?.id && !prevIds.has(d.id));
+          return additions.length > 0 ? [...prev, ...additions] : prev;
+        });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [handovers, profile.id, allSops, sops]);
+
   const effectiveTaskEntries = useMemo(() => {
     const today = todayKey();
     const map = new Map();
@@ -1032,11 +1065,19 @@ export default function WorkerView() {
       const foundSop = allSops.find((s) => s.id === h.sop_id) || sops.find((s) => s.id === h.sop_id);
       if (!foundSop) return;
       const fromName = teammateMap.get(h.from_worker_id)?.full_name || 'Teammate';
-      if (!map.has(foundSop.id)) {
+      const existing = map.get(foundSop.id);
+      if (!existing) {
         map.set(foundSop.id, {
           sop: foundSop,
           handedOverFrom: fromName,
           handoverNote: h.reason || '',
+        });
+      } else if (!existing.handedOverFrom) {
+        // Also display handover badge if the receiver already had the task (e.g. shared/redo)
+        map.set(foundSop.id, {
+          ...existing,
+          handedOverFrom: fromName,
+          handoverNote: h.reason || existing.handoverNote || '',
         });
       }
     });
@@ -1099,20 +1140,36 @@ export default function WorkerView() {
     }
     setHandoverBusy(true);
     setHandoverErr('');
-    const { error } = await createTaskHandover({
+
+    // If this task is currently sent back for Redo, carry the Redo context to the teammate
+    const dKey = dayKeyFor(handoverSop.type);
+    const currentComp = completions.find((c) => c.sop_id === handoverSop.id && c.day_key === dKey);
+    const rev = getCompletionReview(currentComp);
+    const baseNote = String(handoverReason || '').trim();
+    const finalReason =
+      rev?.status === 'rejected'
+        ? `Redo: ${rev.reason || 'Please redo this task'}${baseNote ? ` · ${baseNote}` : ''}`
+        : baseNote;
+
+    const { error, localOnly } = await createTaskHandover({
       restaurantId: profile.restaurant_id,
       sopId: handoverSop.id,
       fromWorkerId: profile.id,
       toWorkerId: handoverTargetId,
       startDate: handoverStartDate || todayKey(),
       endDate: handoverEndDate || handoverStartDate || todayKey(),
-      reason: handoverReason,
+      reason: finalReason,
       source: 'manual',
       createdBy: profile.id,
     });
     setHandoverBusy(false);
     if (error) {
       setHandoverErr(error.message || 'Could not hand over task.');
+      return;
+    }
+    if (localOnly) {
+      loadHandovers();
+      setHandoverErr('Saved on this device only — run the task_handovers SQL migration in Supabase so teammates receive it.');
       return;
     }
     setHandoverSop(null);
@@ -1466,7 +1523,15 @@ export default function WorkerView() {
                         openTasks.length > 0 ? (
                           <div className="w-task-list">
                             {openTasks.map(({ sop, prog, isInProgress, photoCount, dueTime, isOverdue, review, handedOverFrom, handoverNote, isSharedAnyOne }) => {
-                              const isRejected = review?.status === 'rejected';
+                              const isRedoHandover = Boolean(handedOverFrom && /^Redo:/i.test(String(handoverNote || '')));
+                              const cleanHandoverNote = isRedoHandover
+                                ? String(handoverNote || '').replace(/^Redo:\s*/i, '').trim()
+                                : handoverNote;
+                              const isRejected = review?.status === 'rejected' || isRedoHandover;
+                              const redoReasonText =
+                                review?.status === 'rejected'
+                                  ? review.reason || 'Please review the instructions and redo this task.'
+                                  : cleanHandoverNote || 'Please review the instructions and redo this task.';
                               return (
                                 <div
                                   key={sop.id}
@@ -1491,7 +1556,7 @@ export default function WorkerView() {
                                         <ArrowRightLeft size={12} />
                                         <span>
                                           Handed over from {handedOverFrom}
-                                          {handoverNote ? ` · ${handoverNote}` : ''}
+                                          {!isRedoHandover && cleanHandoverNote ? ` · ${cleanHandoverNote}` : ''}
                                         </span>
                                       </div>
                                     )}
@@ -1514,7 +1579,7 @@ export default function WorkerView() {
                                       <div className="w-redo-reason-box">
                                         <AlertTriangle size={14} style={{ flexShrink: 0, marginTop: 2 }} />
                                         <span>
-                                          Reason: {review.reason || 'Please review the instructions and redo this task.'}
+                                          Reason: {redoReasonText}
                                         </span>
                                       </div>
                                     )}

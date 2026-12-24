@@ -12,6 +12,7 @@ export default function ManagerUpdatesTab({
   holidays,
   leaves = [],
   sops = [],
+  completions = [],
   workers,
   restaurantId,
   managerId,
@@ -105,6 +106,8 @@ export default function ManagerUpdatesTab({
           <ManagerInbox
             queries={queries}
             workers={workers}
+            sops={sops}
+            completions={completions}
             managerId={managerId}
             onChange={onQueriesChange}
           />

@@ -247,13 +247,13 @@ export async function rejectLeaveRequest({ leave, managerId, reason = '' }) {
 /** Check if a worker is on approved leave on a given YYYY-MM-DD dayKey. */
 export function isWorkerOnApprovedLeave(leaves = [], workerId, dayKey) {
   if (!workerId || !dayKey) return null;
+  const target = String(dayKey).slice(0, 10);
   return (
-    leaves.find(
-      (r) =>
-        r.worker_id === workerId &&
-        r.status === 'approved' &&
-        String(r.start_date || '') <= dayKey &&
-        dayKey <= String(r.end_date || r.start_date || '')
-    ) || null
+    leaves.find((r) => {
+      if (r.worker_id !== workerId || r.status !== 'approved') return false;
+      const start = String(r.start_date || '').slice(0, 10);
+      const end = String(r.end_date || start).slice(0, 10);
+      return Boolean(start) && start <= target && target <= end;
+    }) || null
   );
 }

@@ -819,6 +819,7 @@ export default function ManagerView() {
                   queries={queries}
                   notices={notices}
                   handovers={handovers}
+                  leaves={leaves}
                 />
               )}
               {tab === 'today' && !showReports && (
@@ -874,6 +875,7 @@ export default function ManagerView() {
                   holidays={holidays}
                   leaves={leaves}
                   sops={sops}
+                  completions={completions}
                   workers={workers}
                   restaurantId={profile.restaurant_id}
                   managerId={profile.id}

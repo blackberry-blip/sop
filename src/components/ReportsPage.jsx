@@ -188,12 +188,14 @@ export default function ReportsPage({
   attendanceLogs = [],
   queries = [],
   handovers = [],
+  leaves = [],
 }) {
   const now = new Date();
   const [period, setPeriod] = useState({ year: now.getFullYear(), month: now.getMonth() });
   const [departmentFilter, setDepartmentFilter] = useState('All');
   const [detailView, setDetailView] = useState(null); // null | 'attendance' | 'ontime' | 'overtime' | 'sops' | 'ratings' | 'handovers'
   const [showSubLog, setShowSubLog] = useState(false);
+  const [attSubTab, setAttSubTab] = useState('staff'); // 'staff' | 'daily' | 'leave'
   const [exportNotice, setExportNotice] = useState(null);
 
   const [showExportMenu, setShowExportMenu] = useState(false);
@@ -264,6 +266,7 @@ export default function ReportsPage({
         completions,
         attendanceLogs,
         queries,
+        leaves,
         departmentFilter,
       });
       return {
@@ -274,7 +277,7 @@ export default function ReportsPage({
         data,
       };
     });
-  }, [period.year, period.month, workers, sops, completions, attendanceLogs, queries, departmentFilter]);
+  }, [period.year, period.month, workers, sops, completions, attendanceLogs, queries, leaves, departmentFilter]);
 
   const report = monthlySeries[3].data;
   const prevReport = monthlySeries[2].data;
@@ -427,6 +430,9 @@ export default function ReportsPage({
   const attendancePieSegments = [
     { label: 'Present', value: kpis.totalPresent, color: '#16a34a' },
     { label: 'Absent', value: kpis.totalAbsent, color: '#ef4444' },
+    ...(kpis.totalLeaveDays > 0
+      ? [{ label: 'Leave', value: kpis.totalLeaveDays, color: '#f59e0b' }]
+      : []),
   ];
   const onTimePieSegments = [
     { label: 'On time', value: onTimeCount, color: '#141414' },
@@ -871,6 +877,7 @@ export default function ReportsPage({
               <div className="rpt-detail-stats w-num">
                 <span><strong>{kpis.totalPresent}</strong> present</span>
                 <span><strong>{kpis.totalAbsent}</strong> absent</span>
+                <span><strong>{kpis.totalLeaveDays || 0}</strong> leave</span>
                 <span><strong>{kpis.totalWorkedLabel}</strong> worked</span>
               </div>
             </div>
@@ -885,18 +892,43 @@ export default function ReportsPage({
           </div>
 
           <div className="rpt-clean-panel">
-            <div className="rpt-panel-head">
-              <h2 className="rpt-panel-title">By staff</h2>
-              <button
-                type="button"
-                className="rpt-link-btn"
-                onClick={() => setShowSubLog((v) => !v)}
-              >
-                {showSubLog ? 'Staff summary' : 'Daily log'}
-              </button>
+            <div className="rpt-panel-head" style={{ flexWrap: 'wrap', gap: 8 }}>
+              <h2 className="rpt-panel-title">
+                {attSubTab === 'leave'
+                  ? 'Leave report'
+                  : attSubTab === 'daily'
+                  ? 'Daily log'
+                  : 'By staff'}
+              </h2>
+              <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className={`logs-chip ${attSubTab === 'staff' ? 'active' : ''}`}
+                  style={{ minHeight: 28, padding: '0 10px', fontSize: 12 }}
+                  onClick={() => setAttSubTab('staff')}
+                >
+                  Staff
+                </button>
+                <button
+                  type="button"
+                  className={`logs-chip ${attSubTab === 'leave' ? 'active' : ''}`}
+                  style={{ minHeight: 28, padding: '0 10px', fontSize: 12 }}
+                  onClick={() => setAttSubTab('leave')}
+                >
+                  Leave ({(report.leaveRows || []).length})
+                </button>
+                <button
+                  type="button"
+                  className={`logs-chip ${attSubTab === 'daily' ? 'active' : ''}`}
+                  style={{ minHeight: 28, padding: '0 10px', fontSize: 12 }}
+                  onClick={() => setAttSubTab('daily')}
+                >
+                  Daily log
+                </button>
+              </div>
             </div>
 
-            {!showSubLog ? (
+            {attSubTab === 'staff' && (
               report.staffRows.length === 0 ? (
                 <div className="rpt-empty-clean">No staff records for {report.monthLabel}.</div>
               ) : (
@@ -907,6 +939,9 @@ export default function ReportsPage({
                         segments={[
                           { label: 'Present', value: s.presentDays, color: '#16a34a' },
                           { label: 'Absent', value: s.absentDays, color: '#ef4444' },
+                          ...(s.leaveDays > 0
+                            ? [{ label: 'Leave', value: s.leaveDays, color: '#f59e0b' }]
+                            : []),
                         ]}
                         size={52}
                         strokeWidth={8}
@@ -916,14 +951,50 @@ export default function ReportsPage({
                       <div className="rpt-staff-pie-info">
                         <div className="rpt-clean-name">{s.name}</div>
                         <div className="rpt-clean-meta w-num">
-                          {s.presentDays} present · {s.absentDays} absent · {s.totalWorkedLabel}
+                          {s.presentDays}P · {s.absentDays}A
+                          {s.leaveDays > 0 ? ` · ${s.leaveDays}L` : ''} · {s.totalWorkedLabel}
                         </div>
                       </div>
                     </div>
                   ))}
                 </div>
               )
-            ) : (
+            )}
+
+            {attSubTab === 'leave' && (
+              (report.leaveRows || []).length === 0 ? (
+                <div className="rpt-empty-clean">No approved leaves in {report.monthLabel}.</div>
+              ) : (
+                <div className="rpt-clean-list">
+                  {report.leaveRows.map((lv) => (
+                    <div key={lv.id} className="rpt-clean-row">
+                      <div style={{ minWidth: 0 }}>
+                        <div className="rpt-clean-name">{lv.workerName}</div>
+                        <div className="rpt-clean-meta w-num">
+                          {lv.dateRange} · {lv.days} {lv.days === 1 ? 'day' : 'days'}
+                          {lv.department ? ` · ${lv.department}` : ''}
+                        </div>
+                        {lv.reason && (
+                          <div className="rpt-clean-meta" style={{ marginTop: 2 }}>
+                            {lv.reason}
+                          </div>
+                        )}
+                        {lv.coverNames.length > 0 && (
+                          <div className="rpt-clean-meta" style={{ marginTop: 2, color: '#4338ca', fontWeight: 700 }}>
+                            Cover: {lv.coverNames.join(', ')}
+                          </div>
+                        )}
+                      </div>
+                      <div className="rpt-clean-right w-num">
+                        <span className="rpt-badge is-amber">Leave</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )
+            )}
+
+            {attSubTab === 'daily' && (
               <div className="rpt-table-wrap">
                 <table className="rpt-table rpt-table-minimal w-num">
                   <thead>

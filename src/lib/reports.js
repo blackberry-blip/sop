@@ -7,6 +7,8 @@ import { getWorkerShift, formatShiftLabel, evaluateShiftAttendance } from './shi
 import { getWorkerLunchSchedule, getTodayLunchReturn, evaluateLunchStatus } from './lunchBreak.js';
 import { getSopDueTime, formatDueTime } from './dueTime.js';
 import { getCompletionReview } from './reviews.js';
+import { isWorkerOnApprovedLeave } from './leaves.js';
+import { formatDateRangeShort } from './handovers.js';
 
 const toDayKey = (y, m, d) =>
   `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
@@ -48,6 +50,7 @@ export function buildMonthlyReportData({
   completions = [],
   attendanceLogs = [],
   queries = [],
+  leaves = [],
   departmentFilter = 'All',
   nowMs = Date.now(),
 }) {
@@ -122,6 +125,7 @@ export function buildMonthlyReportData({
       workHours,
       presentDays: 0,
       absentDays: 0,
+      leaveDays: 0,
       scheduledDays: 0,
       lateCheckInDays: 0,
       lateCheckInMinutes: 0,
@@ -233,6 +237,8 @@ export function buildMonthlyReportData({
           earlyOutLabel: evalRes.isEarlyCheckOut ? `-${evalRes.earlyCheckOutLabel}` : '—',
           lunchStatusLabel,
         });
+      } else if (isWorkerOnApprovedLeave(leaves, w.id, dayKey)) {
+        entry.leaveDays += 1;
       } else if (isToday && evalRes.status === 'scheduled') {
         entry.scheduledDays += 1;
       } else if (isPastDay || isToday) {
@@ -424,6 +430,7 @@ export function buildMonthlyReportData({
   // Aggregate KPI totals
   const totalPresent = staffRows.reduce((acc, s) => acc + s.presentDays, 0);
   const totalAbsent = staffRows.reduce((acc, s) => acc + s.absentDays, 0);
+  const totalLeaveDays = staffRows.reduce((acc, s) => acc + (s.leaveDays || 0), 0);
   const totalTrackedDays = totalPresent + totalAbsent;
   const totalLateCheckIns = staffRows.reduce((acc, s) => acc + s.lateCheckInDays, 0);
   const totalLateCheckInMinutes = staffRows.reduce((acc, s) => acc + s.lateCheckInMinutes, 0);
@@ -432,6 +439,46 @@ export function buildMonthlyReportData({
   const totalOvertimeShifts = overtimeShiftRows.length;
   const totalWorkedMinutes = staffRows.reduce((acc, s) => acc + s.totalWorkedMinutes, 0);
   const totalLunchLate = staffRows.reduce((acc, s) => acc + s.lunchLateDays, 0);
+
+  // Approved leave rows overlapping this month
+  const allWorkerNameMap = new Map(workers.map((w) => [w.id, w.full_name || 'Staff']));
+  const monthStartKey = `${monthPrefix}01`;
+  const monthEndKey = `${monthPrefix}${String(daysInMonth).padStart(2, '0')}`;
+  const leaveRows = (leaves || [])
+    .filter((lv) => {
+      if (!lv || lv.status !== 'approved') return false;
+      if (!scopedWorkerIds.has(lv.worker_id)) return false;
+      const start = String(lv.start_date || '').slice(0, 10);
+      const end = String(lv.end_date || start).slice(0, 10);
+      return Boolean(start) && start <= monthEndKey && end >= monthStartKey;
+    })
+    .map((lv) => {
+      const w = staffMap.get(lv.worker_id);
+      const start = String(lv.start_date || '').slice(0, 10);
+      const end = String(lv.end_date || start).slice(0, 10);
+      const startDt = new Date(`${start}T00:00:00`);
+      const endDt = new Date(`${end}T00:00:00`);
+      const days =
+        Number.isFinite(startDt.getTime()) && Number.isFinite(endDt.getTime())
+          ? Math.max(1, Math.round((endDt.getTime() - startDt.getTime()) / 86400000) + 1)
+          : 1;
+      const coverNames = (lv.handover_to_worker_ids || [])
+        .map((id) => allWorkerNameMap.get(id))
+        .filter(Boolean);
+      return {
+        id: lv.id,
+        workerId: lv.worker_id,
+        workerName: w?.name || allWorkerNameMap.get(lv.worker_id) || 'Staff',
+        department: w?.department || 'General',
+        startDate: start,
+        endDate: end,
+        dateRange: formatDateRangeShort(start, end),
+        days,
+        reason: String(lv.reason || '').trim(),
+        coverNames,
+      };
+    })
+    .sort((a, b) => b.startDate.localeCompare(a.startDate));
 
   const totalSopExpected = sopReportRows.reduce((acc, s) => acc + s.expected, 0);
   const totalSopCompleted = sopReportRows.reduce((acc, s) => acc + s.completed, 0);
@@ -445,6 +492,7 @@ export function buildMonthlyReportData({
     attendancePct: totalTrackedDays > 0 ? Math.round((totalPresent / totalTrackedDays) * 100) : 0,
     totalPresent,
     totalAbsent,
+    totalLeaveDays,
     onTimeCheckInPct:
       totalPresent > 0 ? Math.round(((totalPresent - totalLateCheckIns) / totalPresent) * 100) : 0,
     totalLateCheckIns,
@@ -482,6 +530,7 @@ export function buildMonthlyReportData({
     sopReportRows,
     sopActivityRows,
     attendanceLogRows,
+    leaveRows,
   };
 }
 

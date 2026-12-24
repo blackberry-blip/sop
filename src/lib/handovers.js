@@ -232,9 +232,11 @@ export async function cancelTaskHandover(handoverId) {
 export function isHandoverActiveOnDate(handover, dayKey) {
   if (!handover || handover.status === 'cancelled') return false;
   if (!dayKey) return false;
-  const start = String(handover.start_date || '');
-  const end = String(handover.end_date || start);
-  return start <= dayKey && dayKey <= end;
+  const target = String(dayKey).slice(0, 10);
+  const start = String(handover.start_date || '').slice(0, 10);
+  const end = String(handover.end_date || start).slice(0, 10);
+  if (!start) return false;
+  return start <= target && target <= end;
 }
 
 /** Find the active handover where `workerId` handed `sopId` away on `dayKey`. */
@@ -274,11 +276,13 @@ export function getIncomingHandoverForSop({ handovers = [], sopId, workerId, day
 /** Format a YYYY-MM-DD range cleanly (e.g. "Dec 25" or "Dec 25 – Dec 27"). */
 export function formatDateRangeShort(startDate, endDate) {
   if (!startDate) return '';
+  const startKey = String(startDate).slice(0, 10);
+  const endKey = endDate ? String(endDate).slice(0, 10) : startKey;
   const fmt = (key) => {
-    const [y, m, d] = String(key).split('-').map(Number);
+    const [y, m, d] = key.split('-').map(Number);
     if (!y || !m || !d) return key;
     return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   };
-  if (!endDate || endDate === startDate) return fmt(startDate);
-  return `${fmt(startDate)} – ${fmt(endDate)}`;
+  if (!endKey || endKey === startKey) return fmt(startKey);
+  return `${fmt(startKey)} – ${fmt(endKey)}`;
 }
