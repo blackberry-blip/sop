@@ -40,7 +40,7 @@ import { listLeaveRequests, createLeaveRequest, LEAVES_CHANGED_EVENT } from '../
 import { emitInAppAlert } from '../lib/pushNotifications.js';
 import { applyThemeColor } from '../lib/themeColor.js';
 import { getTimeGreeting } from '../lib/workerStats.js';
-import TodayProgress from '../components/TodayProgress.jsx';
+import TodayProgress, { CompletionViewer, PhotoLightboxModal } from '../components/TodayProgress.jsx';
 import SopsManager from '../components/SopsManager.jsx';
 import WorkersManager from '../components/WorkersManager.jsx';
 import { getManagerOutletIds, isManagerSop } from '../lib/managers.js';
@@ -84,6 +84,11 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
   const [inboxInitialSection, setInboxInitialSection] = useState('queries');
   const [expandedOutletId, setExpandedOutletId] = useState(null);
   const [pendingReviewTarget, setPendingReviewTarget] = useState(null);
+  const [homeReviewing, setHomeReviewing] = useState(null);
+  const [homeReviewOrigin, setHomeReviewOrigin] = useState(null);
+  const [homeReviewClosing, setHomeReviewClosing] = useState(false);
+  const [homeActivePhoto, setHomeActivePhoto] = useState(null);
+  const homeReviewCloseTimerRef = useRef(null);
   const [activeManagerSop, setActiveManagerSop] = useState(null);
   const [showMgrLeaveModal, setShowMgrLeaveModal] = useState(false);
   const [mgrLeaveStart, setMgrLeaveStart] = useState(() => todayKey());
@@ -139,7 +144,7 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
         setShowReports(false);
         setShowTeamLogs(false);
         setShowInbox(false);
-        setTab('tasks');
+        setTab('today');
         setPendingReviewTarget({
           completionId: reviewCompletion || null,
           sopId: sopId || null,
@@ -876,6 +881,56 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
     return items;
   }, [visibleWorkers, visibleSops, completions]);
 
+  useEffect(() => {
+    if (!pendingReviewTarget || tab !== 'today') return;
+    if (!completions.length || !sops.length || !workers.length) return;
+    const target = pendingReviewTarget;
+    const matchCompletion =
+      (target.completionId && completions.find((c) => c.id === target.completionId)) ||
+      (target.sopId &&
+        target.workerId &&
+        completions.find(
+          (c) => c.sop_id === target.sopId && c.worker_id === target.workerId && c.completed_at
+        ));
+    if (!matchCompletion) return;
+    const sop = sops.find((s) => s.id === matchCompletion.sop_id);
+    const worker = workers.find((w) => w.id === matchCompletion.worker_id);
+    if (!sop || !worker) return;
+    if (homeReviewCloseTimerRef.current) {
+      window.clearTimeout(homeReviewCloseTimerRef.current);
+      homeReviewCloseTimerRef.current = null;
+    }
+    setHomeReviewOrigin(null);
+    setHomeReviewClosing(false);
+    setHomeReviewing({
+      id: matchCompletion.id || `${sop.id}-${worker.id}-${matchCompletion.day_key}`,
+      sop,
+      worker,
+      department: getSopDepartment(sop),
+      completion: matchCompletion,
+      review: getCompletionReview(matchCompletion),
+      handedOverFrom: null,
+    });
+    setPendingReviewTarget(null);
+    try {
+      const clean = new URL(window.location.href);
+      clean.searchParams.delete('reviewCompletion');
+      clean.searchParams.delete('sop');
+      clean.searchParams.delete('worker');
+      window.history.replaceState({}, '', clean.pathname + clean.search + clean.hash);
+    } catch {
+      // ignore history errors
+    }
+  }, [pendingReviewTarget, tab, completions, sops, workers]);
+
+  useEffect(() => {
+    return () => {
+      if (homeReviewCloseTimerRef.current) {
+        window.clearTimeout(homeReviewCloseTimerRef.current);
+      }
+    };
+  }, []);
+
   // Multi-outlet scorecards shown right on Manager Home when manager has 2+ assigned outlets
   const mgrOutletScorecards = useMemo(() => {
     if (ownerOutletOverride || allowedOutlets.length < 2) return [];
@@ -1321,7 +1376,7 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
                       </div>
                     ) : (
                       <div className="own-review-stack">
-                        {pendingReviewItems.slice(0, 6).map((item) => {
+                        {pendingReviewItems.map((item) => {
                           const deptColor = getDepartmentColor(item.department);
                           const timeStr = item.submittedAt
                             ? new Date(item.submittedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
@@ -1332,13 +1387,22 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
                               type="button"
                               className="own-review-card"
                               style={{ background: deptColor.accent }}
-                              onClick={() => {
-                                setPendingReviewTarget({
-                                  completionId: item.completion?.id || null,
-                                  sopId: item.sop.id,
-                                  workerId: item.worker.id,
+                              onClick={(e) => {
+                                if (homeReviewCloseTimerRef.current) {
+                                  window.clearTimeout(homeReviewCloseTimerRef.current);
+                                  homeReviewCloseTimerRef.current = null;
+                                }
+                                setHomeReviewOrigin(getOrigin(e));
+                                setHomeReviewClosing(false);
+                                setHomeReviewing({
+                                  id: item.id,
+                                  sop: item.sop,
+                                  worker: item.worker,
+                                  department: item.department,
+                                  completion: item.completion,
+                                  review: getCompletionReview(item.completion),
+                                  handedOverFrom: null,
                                 });
-                                switchTab('tasks');
                               }}
                             >
                               <div className="own-review-main">
@@ -1637,6 +1701,39 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
             </div>
           </form>
         </div>
+      )}
+      {homeReviewing && (
+        <CompletionViewer
+          viewing={homeReviewing}
+          restaurantId={profile.restaurant_id}
+          managerId={profile.id}
+          origin={homeReviewOrigin}
+          closing={homeReviewClosing}
+          onClose={() => {
+            if (homeReviewClosing) return;
+            setHomeReviewClosing(true);
+            homeReviewCloseTimerRef.current = window.setTimeout(() => {
+              setHomeReviewing(null);
+              setHomeReviewClosing(false);
+              homeReviewCloseTimerRef.current = null;
+            }, 220);
+          }}
+          onReviewed={() => {
+            loadCompletions();
+            loadNotices();
+            setHomeReviewClosing(true);
+            homeReviewCloseTimerRef.current = window.setTimeout(() => {
+              setHomeReviewing(null);
+              setHomeReviewClosing(false);
+              homeReviewCloseTimerRef.current = null;
+            }, 220);
+          }}
+          onOpenPhoto={(url) => setHomeActivePhoto(url)}
+        />
+      )}
+
+      {homeActivePhoto && (
+        <PhotoLightboxModal url={homeActivePhoto} onClose={() => setHomeActivePhoto(null)} />
       )}
     </div>
   );

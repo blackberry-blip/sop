@@ -67,6 +67,7 @@ export default function WorkerSopRunner({
   const [cameraStepId, setCameraStepId] = useState(null);
   const [cameraFacing, setCameraFacing] = useState('environment');
   const [cameraCountdown, setCameraCountdown] = useState(0);
+  const [cameraPermError, setCameraPermError] = useState(null);
   const [stepError, setStepError] = useState(null);
   const [finishError, setFinishError] = useState('');
   const [nowTick, setNowTick] = useState(() => Date.now());
@@ -77,7 +78,6 @@ export default function WorkerSopRunner({
   const debounceTimerRef = useRef(null);
   const dirtyRemoteRef = useRef(false);
   const countdownTimerRef = useRef(null);
-  const cameraRefs = useRef({});
   const videoInputRefs = useRef({});
   const fileInputRefs = useRef({});
   const videoRef = useRef(null);
@@ -155,9 +155,10 @@ export default function WorkerSopRunner({
   const startCamera = async (stepId, facingOverride = null) => {
     const facing = facingOverride || cameraFacing || 'environment';
     setStepError((prev) => (prev?.stepId === stepId ? null : prev));
+    setCameraPermError(null);
     clearCountdown();
     if (!navigator.mediaDevices?.getUserMedia) {
-      cameraRefs.current[stepId]?.click();
+      setCameraPermError({ stepId, kind: 'unavailable' });
       return;
     }
     stopCameraStream();
@@ -169,14 +170,21 @@ export default function WorkerSopRunner({
       streamRef.current = stream;
       setCameraFacing(facing);
       setCameraStepId(stepId);
+      setCameraPermError(null);
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
       }
     } catch (err) {
-      console.warn('getUserMedia camera stream failed, falling back to native picker:', err);
-      if (!facingOverride) {
-        cameraRefs.current[stepId]?.click();
-      }
+      console.warn('getUserMedia camera stream failed:', err);
+      const isDenied =
+        err?.name === 'NotAllowedError' ||
+        err?.name === 'PermissionDeniedError' ||
+        err?.name === 'SecurityError';
+      setCameraStepId(null);
+      setCameraPermError({
+        stepId,
+        kind: isDenied ? 'denied' : err?.name === 'NotFoundError' ? 'unavailable' : 'error',
+      });
     }
   };
 
@@ -1543,19 +1551,6 @@ export default function WorkerSopRunner({
                           </button>
                         )}
 
-                        <input
-                          ref={(el) => {
-                            cameraRefs.current[step.id] = el;
-                          }}
-                          type="file"
-                          accept="image/*"
-                          capture={cameraFacing === 'user' ? 'user' : 'environment'}
-                          style={{ display: 'none' }}
-                          onChange={(e) => {
-                            if (e.target.files?.[0]) handlePhoto(step.id, e.target.files[0]);
-                            e.target.value = '';
-                          }}
-                        />
                       </div>
                     );
                   })()}
@@ -1790,6 +1785,70 @@ export default function WorkerSopRunner({
           </div>
         );
       })()}
+
+      {cameraPermError && (
+        <div
+          className="modal-backdrop"
+          style={{ zIndex: 10000, background: 'rgba(17, 19, 23, 0.82)' }}
+          onClick={() => setCameraPermError(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Camera permission required"
+        >
+          <div
+            className="perm-dialog-card"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="perm-hero-band is-danger">
+              <div className="perm-hero-icon">
+                <Camera size={26} />
+              </div>
+              <button
+                type="button"
+                className="review-hero-close"
+                onClick={() => setCameraPermError(null)}
+                aria-label="Close"
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <div className="perm-dialog-body">
+              <h3 className="perm-dialog-title">
+                {cameraPermError.kind === 'unavailable'
+                  ? 'Camera not available'
+                  : 'Camera permission required'}
+              </h3>
+              <p className="perm-dialog-text">
+                {cameraPermError.kind === 'unavailable'
+                  ? 'No working camera was found on this device. Gallery uploads are disabled for photo proof steps.'
+                  : 'Please allow camera access to take a live proof photo. Gallery uploads are disabled for task verification.'}
+              </p>
+              {cameraPermError.kind === 'denied' && (
+                <div className="perm-hint-box">
+                  Tap the lock/settings icon in your browser address bar, set Camera to <strong>Allow</strong>, then tap Try again.
+                </div>
+              )}
+              <div className="perm-dialog-actions">
+                <button
+                  type="button"
+                  className="review-pill-btn is-neutral"
+                  onClick={() => setCameraPermError(null)}
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  className="review-pill-btn is-orange"
+                  onClick={() => startCamera(cameraPermError.stepId)}
+                >
+                  <Camera size={16} />
+                  <span>{cameraPermError.kind === 'denied' ? 'Allow camera' : 'Try again'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -341,13 +341,13 @@ export default function TodayProgress({
 
   const shownRows = useMemo(() => {
     const rank = (r) => {
-      if (r.status === 'done' || r.status === 'done-prior') return 0; // Review first
-      if (r.status === 'rejected') return 1; // Redo next
+      if (r.status === 'rejected') return 0; // Redo first
+      if (r.overdue) return 1; // Delayed next
       if (r.status === 'in-progress') return 2;
       return 3; // Not started
     };
     return rows
-      .filter((r) => r.status !== 'approved')
+      .filter((r) => r.status !== 'approved' && r.status !== 'done' && r.status !== 'done-prior')
       .sort((a, b) => rank(a) - rank(b));
   }, [rows]);
 
@@ -784,7 +784,7 @@ export default function TodayProgress({
             All caught up today
           </div>
           <div style={{ fontSize: 15, color: 'var(--w-muted)', fontWeight: 600 }}>
-            Approved tasks are saved in Team &rarr; Logs.
+            Review submitted tasks on Home. Approved tasks are in Team &rarr; Logs.
           </div>
         </div>
       ) : (
@@ -1058,7 +1058,7 @@ const REJECT_PRESETS = [
   'Recount needed',
 ];
 
-function CompletionViewer({
+export function CompletionViewer({
   viewing,
   restaurantId,
   managerId,
@@ -1076,6 +1076,26 @@ function CompletionViewer({
   const [errorMsg, setErrorMsg] = useState('');
 
   const canReview = Boolean(completion.completed_at) && review?.status !== 'approved';
+  const isApproved = review?.status === 'approved';
+  const isRejected = review?.status === 'rejected';
+  const isAwaitingReview = Boolean(completion.completed_at) && !isApproved && !isRejected;
+  const heroBg = isApproved
+    ? '#16a34a'
+    : isRejected
+    ? '#dc2626'
+    : isAwaitingReview
+    ? '#f1522a'
+    : '#111317';
+  const heroStatus = isApproved
+    ? 'Approved'
+    : isRejected
+    ? 'Redo requested'
+    : isAwaitingReview
+    ? 'Awaiting review'
+    : 'In progress';
+  const submittedTime = completion.completed_at
+    ? new Date(completion.completed_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+    : '';
 
   const handleApprove = async () => {
     setBusy(true);
@@ -1117,6 +1137,7 @@ function CompletionViewer({
   const sheetStyle = {
     '--pop-dx': `${origin ? Math.round(origin.x - vw / 2) : 0}px`,
     '--pop-dy': `${origin ? Math.round(origin.y - vh / 2) : 40}px`,
+    background: '#ffffff',
   };
 
   return (
@@ -1128,93 +1149,69 @@ function CompletionViewer({
       aria-label={sop.title}
     >
       <div
-        className={`w-modal-sheet ${closing ? 'closing' : ''}`}
+        className={`w-modal-sheet review-modal-sheet ${closing ? 'closing' : ''}`}
         style={sheetStyle}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="w-modal-head">
-          <div>
-            <div className="w-modal-sub">
+        <div className="review-hero-head" style={{ background: heroBg }}>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div className="review-hero-kicker">
+              <span>{heroStatus}</span>
+              {submittedTime ? <span className="w-num">· {submittedTime}</span> : null}
+            </div>
+            <h2 className="review-hero-title">{sop.title}</h2>
+            <div className="review-hero-sub">
               {department} ·{' '}
               {viewing.handedOverFrom
                 ? `Handed to ${worker.full_name} (from ${viewing.handedOverFrom})`
                 : worker.full_name}
             </div>
-            <h2 className="w-modal-title">{sop.title}</h2>
           </div>
-          <button type="button" className="w-icon-btn" onClick={onClose} aria-label="Close">
-            <X size={22} />
+          <button
+            type="button"
+            className="review-hero-close"
+            onClick={onClose}
+            aria-label="Close"
+          >
+            <X size={20} />
           </button>
         </div>
 
-        {review?.status === 'approved' && (
-          <div
-            style={{
-              marginBottom: 12,
-              padding: '10px 14px',
-              borderRadius: 14,
-              background: '#16a34a',
-              color: '#ffffff',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              fontSize: 14,
-              fontWeight: 900,
-            }}
-          >
-            <ShieldCheck size={17} />
-            <span>Approved</span>
-          </div>
-        )}
-
-        {review?.status === 'rejected' && !completion?.completed_at && (
-          <div
-            style={{
-              marginBottom: 12,
-              padding: '10px 14px',
-              borderRadius: 14,
-              background: '#ffffff',
-              border: '1.5px solid #dc2626',
-              color: '#b91c1c',
-              display: 'flex',
-              alignItems: 'flex-start',
-              gap: 8,
-              fontSize: 13.5,
-              fontWeight: 800,
-            }}
-          >
-            <XCircle size={17} style={{ flexShrink: 0, marginTop: 1 }} />
-            <div>
-              <div style={{ fontWeight: 900 }}>Sent back to redo (in Pending)</div>
-              <div style={{ marginTop: 2 }}>
-                Reason: {review.reason || 'Please check the instructions and redo this task.'}
+        <div className="review-modal-body">
+          {review?.status === 'rejected' && !completion?.completed_at && (
+            <div className="review-redo-banner">
+              <XCircle size={17} style={{ flexShrink: 0, marginTop: 1 }} />
+              <div>
+                <div style={{ fontWeight: 900 }}>Sent back to redo</div>
+                <div style={{ marginTop: 2, opacity: 0.94 }}>
+                  Reason: {review.reason || 'Please check the instructions and redo this task.'}
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          )}
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {sop.steps.map((step, i) => {
-            const s = stepCs[step.id];
-            const stepType = getStepType(step);
-            const cashTotal = stepType === 'cash' ? calcCashTotal(s?.cash_counts) : 0;
-            const invDiff = stepType === 'inventory' ? calcInventoryDiff(s?.opening_count, s?.closing_count) : null;
-            const tempEval = stepType === 'temperature' ? evaluateTemperature(s?.temp_c, step.minTemp, step.maxTemp) : null;
-            const expEval = stepType === 'expiry' ? evaluateExpiry(s?.expiry_date) : null;
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {sop.steps.map((step, i) => {
+              const s = stepCs[step.id];
+              const stepType = getStepType(step);
+              const cashTotal = stepType === 'cash' ? calcCashTotal(s?.cash_counts) : 0;
+              const invDiff = stepType === 'inventory' ? calcInventoryDiff(s?.opening_count, s?.closing_count) : null;
+              const tempEval = stepType === 'temperature' ? evaluateTemperature(s?.temp_c, step.minTemp, step.maxTemp) : null;
+              const expEval = stepType === 'expiry' ? evaluateExpiry(s?.expiry_date) : null;
 
-            return (
-              <div
-                key={step.id}
-                style={{
-                  display: 'flex',
-                  gap: 12,
-                  alignItems: 'flex-start',
-                  padding: 12,
-                  borderRadius: 16,
-                  background: s?.done ? 'rgba(255, 255, 255, 0.92)' : 'rgba(255, 255, 255, 0.72)',
-                  border: s?.done ? '1px solid rgba(22, 163, 74, 0.4)' : '1px solid rgba(20, 20, 20, 0.06)',
-                }}
-              >
+              return (
+                <div
+                  key={step.id}
+                  style={{
+                    display: 'flex',
+                    gap: 12,
+                    alignItems: 'flex-start',
+                    padding: 13,
+                    borderRadius: 18,
+                    background: '#f3f4f6',
+                    border: s?.done ? '1.5px solid rgba(22, 163, 74, 0.45)' : '1.5px solid rgba(17, 19, 23, 0.06)',
+                  }}
+                >
                 <div
                   style={{
                     width: 28,
@@ -1734,113 +1731,110 @@ function CompletionViewer({
           })}
         </div>
 
-        {/* Easy Manager Approve / Reject Actions */}
-        {canReview && (
-          <div
-            style={{
-              marginTop: 18,
-              paddingTop: 14,
-              borderTop: '1px solid rgba(15, 28, 24, 0.08)',
-            }}
-          >
-            {showRejectBox ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div style={{ fontSize: 14, fontWeight: 900, color: '#991b1b' }}>
-                  Tell {worker.full_name} what to redo:
-                </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                  {REJECT_PRESETS.map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      className={`m-chip-btn ${reason === preset ? 'active' : ''}`}
-                      style={{
-                        borderColor: reason === preset ? '#dc2626' : '#e2e8f0',
-                        background: reason === preset ? '#dc2626' : '#ffffff',
-                        color: reason === preset ? '#ffffff' : 'var(--w-ink)',
-                        fontSize: 12.5,
-                        padding: '6px 10px',
-                      }}
-                      onClick={() => setReason(preset)}
-                    >
-                      {preset}
-                    </button>
-                  ))}
-                </div>
-                <input
-                  className="w-input"
-                  style={{ background: '#f8fafc' }}
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                  placeholder="Write a short reason..."
-                />
-                {errorMsg && (
-                  <div style={{ color: 'var(--w-red)', fontSize: 13, fontWeight: 700 }}>{errorMsg}</div>
-                )}
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <button
-                    type="button"
-                    className="w-btn w-btn-subtle w-btn-sm"
-                    style={{ flex: 1 }}
-                    disabled={busy}
-                    onClick={() => {
-                      setShowRejectBox(false);
-                      setErrorMsg('');
-                    }}
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    className="w-btn w-btn-danger w-btn-sm"
-                    style={{ flex: 2, background: '#dc2626', color: '#fff', borderColor: '#dc2626' }}
-                    disabled={busy}
-                    onClick={handleReject}
-                  >
-                    <XCircle size={16} />
-                    <span>{busy ? 'Sending...' : 'Send back to redo'}</span>
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <>
-                {errorMsg && (
-                  <div style={{ color: 'var(--w-red)', fontSize: 13, fontWeight: 700, marginBottom: 8 }}>
-                    {errorMsg}
+          {/* Easy Manager Approve / Reject Actions */}
+          {canReview && (
+            <div className="review-action-bar">
+              {showRejectBox ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div style={{ fontSize: 14, fontWeight: 900, color: '#dc2626' }}>
+                    Tell {worker.full_name} what to redo:
                   </div>
-                )}
-                <div style={{ display: 'flex', gap: 10 }}>
-                  <button
-                    type="button"
-                    className="w-btn w-btn-danger"
-                    style={{ flex: 1 }}
-                    disabled={busy}
-                    onClick={() => setShowRejectBox(true)}
-                  >
-                    <XCircle size={17} />
-                    <span>Reject</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="w-btn w-btn-green"
-                    style={{ flex: 1.4 }}
-                    disabled={busy}
-                    onClick={handleApprove}
-                  >
-                    <ShieldCheck size={17} />
-                    <span>{busy ? 'Approving...' : 'Approve'}</span>
-                  </button>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
+                    {REJECT_PRESETS.map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        className={`m-chip-btn ${reason === preset ? 'active' : ''}`}
+                        style={{
+                          border: 'none',
+                          borderRadius: 999,
+                          background: reason === preset ? '#dc2626' : '#f3f4f6',
+                          color: reason === preset ? '#ffffff' : '#111317',
+                          fontSize: 12.5,
+                          fontWeight: 800,
+                          padding: '8px 13px',
+                        }}
+                        onClick={() => setReason(preset)}
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    className="w-input"
+                    style={{ background: '#f3f4f6', borderColor: 'transparent', borderRadius: 14 }}
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                    placeholder="Write a short reason..."
+                  />
+                  {errorMsg && (
+                    <div style={{ color: '#dc2626', fontSize: 13, fontWeight: 700 }}>{errorMsg}</div>
+                  )}
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button
+                      type="button"
+                      className="review-pill-btn is-neutral"
+                      style={{ flex: 1 }}
+                      disabled={busy}
+                      onClick={() => {
+                        setShowRejectBox(false);
+                        setErrorMsg('');
+                      }}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="review-pill-btn is-reject"
+                      style={{ flex: 2 }}
+                      disabled={busy}
+                      onClick={handleReject}
+                    >
+                      <XCircle size={16} />
+                      <span>{busy ? 'Sending...' : 'Send back to redo'}</span>
+                    </button>
+                  </div>
                 </div>
-              </>
-            )}
-          </div>
-        )}
+              ) : (
+                <>
+                  {errorMsg && (
+                    <div style={{ color: '#dc2626', fontSize: 13, fontWeight: 700, marginBottom: 8 }}>
+                      {errorMsg}
+                    </div>
+                  )}
+                  <div style={{ display: 'flex', gap: 10 }}>
+                    <button
+                      type="button"
+                      className="review-pill-btn is-reject"
+                      style={{ flex: 1 }}
+                      disabled={busy}
+                      onClick={() => setShowRejectBox(true)}
+                    >
+                      <XCircle size={17} />
+                      <span>Reject</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="review-pill-btn is-approve"
+                      style={{ flex: 1.4 }}
+                      disabled={busy}
+                      onClick={handleApprove}
+                    >
+                      <ShieldCheck size={17} />
+                      <span>{busy ? 'Approving...' : 'Approve'}</span>
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
 }
 
-function PhotoLightboxModal({ url, onClose }) {
+export function PhotoLightboxModal({ url, onClose }) {
   const [zoom, setZoom] = useState(1);
   const zoomIn = () => setZoom((prev) => Math.min(prev + 0.35, 3.5));
   const zoomOut = () => setZoom((prev) => Math.max(prev - 0.35, 0.7));

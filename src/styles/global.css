@@ -13546,6 +13546,242 @@ select.obm-input {
   font-weight: 900;
 }
 
+/* ============================================================================
+   Task Review Modal (Bold Solid Theme) & Permissions Onboarding Dialog
+   ============================================================================ */
+.w-modal-sheet.review-modal-sheet {
+  padding: 0;
+  overflow: hidden;
+  border-radius: 26px;
+  background: #ffffff;
+}
+.review-hero-head {
+  padding: 18px 18px 16px;
+  color: #ffffff;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.review-hero-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 8px;
+}
+.review-hero-title {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 900;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+  color: #ffffff;
+}
+.review-hero-sub {
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.9);
+}
+.review-hero-close {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.review-hero-close:active {
+  transform: scale(0.94);
+}
+.review-modal-body {
+  padding: 16px 16px 18px;
+  background: #ffffff;
+}
+.review-redo-banner {
+  margin-bottom: 12px;
+  padding: 11px 14px;
+  border-radius: 16px;
+  background: #dc2626;
+  color: #ffffff;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 13.5px;
+  font-weight: 800;
+}
+.review-action-bar {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1.5px solid #f3f4f6;
+}
+.review-pill-btn {
+  min-height: 48px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 0;
+  font-family: inherit;
+  font-size: 14.5px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  cursor: pointer;
+  transition: transform 0.12s ease, opacity 0.12s ease;
+}
+.review-pill-btn:active {
+  transform: scale(0.97);
+}
+.review-pill-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.review-pill-btn.is-approve {
+  background: #16a34a;
+  color: #ffffff;
+}
+.review-pill-btn.is-reject {
+  background: #dc2626;
+  color: #ffffff;
+}
+.review-pill-btn.is-orange {
+  background: #f1522a;
+  color: #ffffff;
+}
+.review-pill-btn.is-blue {
+  background: #4a66d6;
+  color: #ffffff;
+}
+.review-pill-btn.is-neutral {
+  background: #f3f4f6;
+  color: #111317;
+}
+
+.perm-dialog-card {
+  width: min(410px, calc(100vw - 28px));
+  background: #ffffff;
+  border-radius: 26px;
+  overflow: hidden;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.34);
+}
+.perm-hero-band {
+  padding: 22px 20px;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.perm-hero-band.is-blue {
+  background: #4a66d6;
+}
+.perm-hero-band.is-orange {
+  background: #f1522a;
+}
+.perm-hero-band.is-danger {
+  background: #dc2626;
+}
+.perm-hero-icon {
+  width: 54px;
+  height: 54px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.perm-step-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.perm-step-dot {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 11px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.perm-step-dot.is-active {
+  background: #ffffff;
+  color: #111317;
+}
+.perm-step-dot.is-done {
+  background: #16a34a;
+  color: #ffffff;
+}
+.perm-dialog-body {
+  padding: 20px 20px 22px;
+  background: #ffffff;
+}
+.perm-step-kicker {
+  font-size: 11px;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #6b7280;
+  margin-bottom: 4px;
+}
+.perm-dialog-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 900;
+  letter-spacing: -0.025em;
+  color: #111317;
+  line-height: 1.15;
+}
+.perm-dialog-text {
+  margin: 8px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: #4b5563;
+}
+.perm-hint-box {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: #f3f4f6;
+  color: #111317;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.perm-dialog-actions {
+  margin-top: 18px;
+  display: flex;
+  gap: 10px;
+}
+.perm-dialog-actions > * {
+  flex: 1;
+}
+.perm-dialog-actions.is-col {
+  flex-direction: column;
+}
+
+
 
 
 

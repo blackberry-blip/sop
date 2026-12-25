@@ -17,6 +17,7 @@ import ManagerView from './pages/ManagerView.jsx';
 import WorkerView from './pages/WorkerView.jsx';
 import PublicQrPage from './pages/PublicQrPage.jsx';
 import PrivacyPolicyPage from './components/PrivacyPolicyPage.jsx';
+import PermissionsOnboardingModal from './components/PermissionsOnboardingModal.jsx';
 
 export default function App() {
   const { session, profile, loading, signOut } = useAuth();
@@ -310,6 +311,7 @@ export default function App() {
       <>
         {bannerNode}
         <OwnerView />
+        <PermissionsOnboardingModal userId={profile.id} role={profile.role} />
       </>
     );
   }
@@ -318,6 +320,7 @@ export default function App() {
       <>
         {bannerNode}
         <ManagerView />
+        <PermissionsOnboardingModal userId={profile.id} role={profile.role} />
       </>
     );
   }
@@ -326,6 +329,7 @@ export default function App() {
       <>
         {bannerNode}
         <WorkerView />
+        <PermissionsOnboardingModal userId={profile.id} role={profile.role} />
       </>
     );
   }
