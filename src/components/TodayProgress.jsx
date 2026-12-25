@@ -758,19 +758,26 @@ export default function TodayProgress({
             const isSubmitted = r.status === 'done' || r.status === 'done-prior';
             const isDone = isApproved || isSubmitted;
             const isRejected = r.status === 'rejected';
+            const isSolid = !isApproved;
             const deptColor = getDepartmentColor(r.department);
+            const cardBg = isRejected ? '#dc2626' : isSolid ? deptColor.accent : undefined;
             return (
               <div
                 key={r.id}
-                className={`w-task-card ${isDone ? 'is-done' : ''} ${r.overdue || isRejected ? 'is-overdue' : ''}`}
+                className={`w-task-card ${isApproved ? 'is-done' : ''} ${isSolid ? 'dept-solid-card' : ''} ${r.overdue && isSolid ? 'is-overdue-ring' : ''}`}
                 role={r.completion ? 'button' : undefined}
                 tabIndex={r.completion ? 0 : undefined}
                 style={{
                   cursor: r.completion ? 'pointer' : 'default',
-                  borderLeftWidth: 5,
-                  borderLeftColor: r.overdue || isRejected ? 'var(--w-red)' : deptColor.accent,
-                  background: isDone ? undefined : deptColor.bg,
-                  borderColor: r.overdue || isRejected ? undefined : deptColor.border,
+                  ...(isSolid
+                    ? {
+                        background: cardBg,
+                        color: '#ffffff',
+                      }
+                    : {
+                        borderLeftWidth: 5,
+                        borderLeftColor: deptColor.accent,
+                      }),
                 }}
                 onClick={(e) => r.completion && openViewer(r, e)}
                 onKeyDown={(e) => {
@@ -785,21 +792,38 @@ export default function TodayProgress({
                     style={{
                       fontSize: 17,
                       fontWeight: 800,
-                      color: isApproved ? 'var(--w-muted)' : 'var(--w-ink)',
+                      color: isSolid ? '#ffffff' : 'var(--w-muted)',
                     }}
                   >
                     {isRejected && <span className="w-redo-badge">Redo</span>}
                     {r.sop.title}
                   </div>
-                  <div className="m-meta-line w-num" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 5 }}>
-                    <span style={{ color: deptColor.text, fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <div
+                    className="m-meta-line w-num"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                      gap: 5,
+                      color: isSolid ? 'rgba(255, 255, 255, 0.9)' : undefined,
+                    }}
+                  >
+                    <span
+                      style={{
+                        color: isSolid ? '#ffffff' : deptColor.text,
+                        fontWeight: 800,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                      }}
+                    >
                       <span
                         aria-hidden="true"
                         style={{
                           width: 7,
                           height: 7,
                           borderRadius: 999,
-                          background: deptColor.accent,
+                          background: isSolid ? '#ffffff' : deptColor.accent,
                           display: 'inline-block',
                         }}
                       />
@@ -812,7 +836,7 @@ export default function TodayProgress({
                           alignItems: 'center',
                           gap: 3,
                           fontWeight: 800,
-                          color: '#4338ca',
+                          color: isSolid ? '#ffffff' : '#4338ca',
                         }}
                       >
                         <ArrowRightLeft size={12} />
@@ -846,7 +870,7 @@ export default function TodayProgress({
                         marginTop: 5,
                         fontSize: 13.5,
                         fontWeight: 800,
-                        color: r.overdue ? 'var(--w-red)' : 'var(--w-tab-accent)',
+                        color: isSolid ? (r.overdue ? '#fef08a' : '#ffffff') : r.overdue ? 'var(--w-red)' : 'var(--w-tab-accent)',
                       }}
                     >
                       {r.overdue ? <AlertTriangle size={14} /> : <Clock size={14} />}
@@ -860,7 +884,15 @@ export default function TodayProgress({
 
                   {!isDone && r.prog.done > 0 && (
                     <div style={{ marginTop: 10 }}>
-                      <div className="w-num" style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--w-muted)', marginBottom: 4 }}>
+                      <div
+                        className="w-num"
+                        style={{
+                          fontSize: 12.5,
+                          fontWeight: 800,
+                          color: isSolid ? 'rgba(255, 255, 255, 0.9)' : 'var(--w-muted)',
+                          marginBottom: 4,
+                        }}
+                      >
                         {r.prog.done}/{r.prog.total} steps
                       </div>
                       <div className="w-progress">
@@ -896,7 +928,7 @@ export default function TodayProgress({
                         gap: 5,
                         fontSize: 13.5,
                         fontWeight: 800,
-                        color: 'var(--w-tab-accent)',
+                        color: '#ffffff',
                         marginTop: 4,
                       }}
                     >
@@ -913,7 +945,17 @@ export default function TodayProgress({
                 {r.completion ? (
                   <button
                     type="button"
-                    className="w-btn w-btn-sm w-btn-blue"
+                    className={`w-btn w-btn-sm ${isSolid ? '' : 'w-btn-blue'}`}
+                    style={
+                      isSolid
+                        ? {
+                            background: '#ffffff',
+                            color: '#111317',
+                            border: '0',
+                            flexShrink: 0,
+                          }
+                        : undefined
+                    }
                     onClick={(e) => {
                       e.stopPropagation();
                       openViewer(r, e);
@@ -924,7 +966,14 @@ export default function TodayProgress({
                     <span>{isSubmitted ? 'Review' : 'View'}</span>
                   </button>
                 ) : (
-                  <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--w-muted)', whiteSpace: 'nowrap' }}>
+                  <span
+                    style={{
+                      fontSize: 13,
+                      fontWeight: 800,
+                      color: isSolid ? 'rgba(255, 255, 255, 0.85)' : 'var(--w-muted)',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
                     Not started
                   </span>
                 )}

@@ -1609,12 +1609,10 @@ export default function WorkerView() {
                               return (
                                 <div
                                   key={sop.id}
-                                  className={`w-task-card ${isOverdue || isRejected ? 'is-overdue' : ''}`}
+                                  className={`w-task-card dept-solid-card ${isOverdue ? 'is-overdue-ring' : ''}`}
                                   style={{
-                                    borderLeftWidth: 5,
-                                    borderLeftColor: isOverdue || isRejected ? 'var(--w-red)' : deptColor.accent,
-                                    background: isOverdue || isRejected ? undefined : deptColor.bg,
-                                    borderColor: isOverdue || isRejected ? undefined : deptColor.border,
+                                    background: isRejected ? '#dc2626' : deptColor.accent,
+                                    color: '#ffffff',
                                   }}
                                   role="button"
                                   tabIndex={0}
@@ -1627,7 +1625,7 @@ export default function WorkerView() {
                                   }}
                                 >
                                   <div style={{ flex: 1, minWidth: 0 }}>
-                                    <div style={{ fontSize: 17.5, fontWeight: 800, color: 'var(--w-ink)' }}>
+                                    <div style={{ fontSize: 17.5, fontWeight: 800, color: '#ffffff' }}>
                                       {isRejected && <span className="w-redo-badge">Redo</span>}
                                       {sop.title}
                                     </div>
@@ -1645,7 +1643,7 @@ export default function WorkerView() {
                                       style={{
                                         fontSize: 14,
                                         fontWeight: 700,
-                                        color: 'var(--w-muted)',
+                                        color: 'rgba(255, 255, 255, 0.9)',
                                         marginTop: 3,
                                         display: 'flex',
                                         alignItems: 'center',
@@ -1653,14 +1651,14 @@ export default function WorkerView() {
                                         gap: 4,
                                       }}
                                     >
-                                      <span style={{ color: deptColor.text, fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                      <span style={{ color: '#ffffff', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                                         <span
                                           aria-hidden="true"
                                           style={{
                                             width: 7,
                                             height: 7,
                                             borderRadius: 999,
-                                            background: deptColor.accent,
+                                            background: '#ffffff',
                                             display: 'inline-block',
                                           }}
                                         />
@@ -1692,7 +1690,7 @@ export default function WorkerView() {
                                           marginTop: 5,
                                           fontSize: 13.5,
                                           fontWeight: 800,
-                                          color: isOverdue ? 'var(--w-red)' : 'var(--w-tab-accent)',
+                                          color: isOverdue ? '#fef08a' : '#ffffff',
                                         }}
                                       >
                                         {isOverdue ? <AlertTriangle size={14} /> : <Clock size={14} />}
@@ -1713,7 +1711,12 @@ export default function WorkerView() {
                                   <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6, flexShrink: 0 }}>
                                     <button
                                       type="button"
-                                      className={`w-btn w-btn-sm ${isRejected ? 'w-btn-danger' : isInProgress ? 'w-btn-green' : 'w-btn-primary'}`}
+                                      className="w-btn w-btn-sm"
+                                      style={{
+                                        background: '#ffffff',
+                                        color: isRejected ? '#dc2626' : '#111317',
+                                        border: '0',
+                                      }}
                                       onClick={(e) => {
                                         e.stopPropagation();
                                         openTask(sop, e);
@@ -1774,14 +1777,22 @@ export default function WorkerView() {
                             const isDoneByMate = Boolean(completedByTeammate);
                             const deptName = getSopDepartment(sop);
                             const deptColor = getDepartmentColor(deptName);
+                            const isSolidDone = !isApproved && !isDoneByMate;
                             return (
                               <div
                                 key={sop.id}
-                                className="w-task-card is-done"
-                                style={{
-                                  borderLeftWidth: 5,
-                                  borderLeftColor: deptColor.accent,
-                                }}
+                                className={`w-task-card ${isSolidDone ? 'dept-solid-card' : 'is-done'}`}
+                                style={
+                                  isSolidDone
+                                    ? {
+                                        background: deptColor.accent,
+                                        color: '#ffffff',
+                                      }
+                                    : {
+                                        borderLeftWidth: 5,
+                                        borderLeftColor: deptColor.accent,
+                                      }
+                                }
                                 role={isDoneByMate ? undefined : 'button'}
                                 tabIndex={isDoneByMate ? undefined : 0}
                                 onClick={(e) => !isDoneByMate && openTask(sop, e, true)}
@@ -1793,7 +1804,13 @@ export default function WorkerView() {
                                 }}
                               >
                                 <div style={{ flex: 1, minWidth: 0 }}>
-                                  <div style={{ fontSize: 16.5, fontWeight: 800, color: 'var(--w-muted)' }}>
+                                  <div
+                                    style={{
+                                      fontSize: 16.5,
+                                      fontWeight: 800,
+                                      color: isSolidDone ? '#ffffff' : 'var(--w-muted)',
+                                    }}
+                                  >
                                     {sop.title}
                                   </div>
                                   <div
@@ -1801,7 +1818,11 @@ export default function WorkerView() {
                                     style={{
                                       fontSize: 13.5,
                                       fontWeight: 800,
-                                      color: isDoneByMate
+                                      color: isSolidDone
+                                        ? dueRepeatCount > 0
+                                          ? '#fef08a'
+                                          : 'rgba(255, 255, 255, 0.92)'
+                                        : isDoneByMate
                                         ? '#065f46'
                                         : dueRepeatCount > 0
                                         ? '#dc2626'
@@ -1825,7 +1846,13 @@ export default function WorkerView() {
                                     type="button"
                                     className="w-btn w-btn-sm w-btn-subtle"
                                     style={
-                                      dueRepeatCount > 0
+                                      isSolidDone
+                                        ? {
+                                            background: '#ffffff',
+                                            color: dueRepeatCount > 0 ? '#dc2626' : '#111317',
+                                            borderColor: '#ffffff',
+                                          }
+                                        : dueRepeatCount > 0
                                         ? { color: '#dc2626' }
                                         : isApproved
                                         ? { color: '#ffffff', background: '#16a34a', borderColor: '#16a34a' }

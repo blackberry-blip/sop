@@ -719,7 +719,7 @@ export default function ReportsPage({
           <div className="rpt-pair-grid">
             <button
               type="button"
-              className="rpt-metric-card"
+              className="rpt-metric-card is-solid-orange"
               onClick={() => setDetailView('attendance')}
             >
               <div className="rpt-metric-head">
@@ -729,15 +729,25 @@ export default function ReportsPage({
               <div className="rpt-metric-body-pie">
                 <div>
                   <div className="rpt-metric-value w-num">{kpis.attendancePct}%</div>
-                  <DeltaLine dir={attendanceDelta.dir} text={attendanceDelta.text} />
+                  <DeltaLine dir={attendanceDelta.dir} text={attendanceDelta.text} tone="inverse" />
                 </div>
-                <MiniPieChart segments={attendancePieSegments} size={68} strokeWidth={11} />
+                <MiniPieChart
+                  segments={[
+                    { label: 'Present', value: kpis.totalPresent, color: '#ffffff' },
+                    { label: 'Absent', value: kpis.totalAbsent, color: 'rgba(17, 19, 23, 0.38)' },
+                    ...(kpis.totalLeaveDays > 0
+                      ? [{ label: 'Leave', value: kpis.totalLeaveDays, color: '#fde047' }]
+                      : []),
+                  ]}
+                  size={68}
+                  strokeWidth={11}
+                />
               </div>
             </button>
 
             <button
               type="button"
-              className="rpt-metric-card"
+              className="rpt-metric-card is-solid-blue"
               onClick={() => setDetailView('ontime')}
             >
               <div className="rpt-metric-head">
@@ -747,9 +757,16 @@ export default function ReportsPage({
               <div className="rpt-metric-body-pie">
                 <div>
                   <div className="rpt-metric-value w-num">{kpis.onTimeCheckInPct}%</div>
-                  <DeltaLine dir={onTimeCheckInDelta.dir} text={onTimeCheckInDelta.text} />
+                  <DeltaLine dir={onTimeCheckInDelta.dir} text={onTimeCheckInDelta.text} tone="inverse" />
                 </div>
-                <MiniPieChart segments={onTimePieSegments} size={68} strokeWidth={11} />
+                <MiniPieChart
+                  segments={[
+                    { label: 'On time', value: onTimeCount, color: '#ffffff' },
+                    { label: 'Late', value: kpis.totalLateCheckIns, color: '#fde047' },
+                  ]}
+                  size={68}
+                  strokeWidth={11}
+                />
               </div>
             </button>
           </div>
@@ -757,7 +774,7 @@ export default function ReportsPage({
           {/* Row 2: Overtime total + 4-month comparison graph */}
           <button
             type="button"
-            className="rpt-metric-card rpt-metric-wide"
+            className="rpt-metric-card rpt-metric-wide is-solid-dark"
             onClick={() => setDetailView('overtime')}
           >
             <div className="rpt-wide-left">
@@ -785,7 +802,7 @@ export default function ReportsPage({
           {/* Row 3: SOP On-time + 4-month comparison */}
           <button
             type="button"
-            className="rpt-metric-card rpt-metric-wide rpt-metric-subtle"
+            className="rpt-metric-card rpt-metric-wide is-solid-orange"
             onClick={() => setDetailView('sops')}
           >
             <div className="rpt-wide-left">
@@ -793,7 +810,7 @@ export default function ReportsPage({
                 <span className="rpt-metric-label">SOP on-time</span>
               </div>
               <div className="rpt-metric-value w-num">{kpis.sopOnTimePct}%</div>
-              <DeltaLine dir={sopOnTimeDelta.dir} text={sopOnTimeDelta.text} />
+              <DeltaLine dir={sopOnTimeDelta.dir} text={sopOnTimeDelta.text} tone="inverse" />
               <div className="rpt-metric-foot w-num">
                 {kpis.totalSopOnTime} on time · {kpis.totalSopLate} late · {kpis.totalSopRejected} redo
               </div>
@@ -813,7 +830,7 @@ export default function ReportsPage({
           {/* Row 4: Staff ratings (Manager/Owner only in Reports) */}
           <button
             type="button"
-            className="rpt-metric-card rpt-ratings-card"
+            className="rpt-metric-card rpt-ratings-card is-solid-blue"
             onClick={() => setDetailView('ratings')}
           >
             <div className="rpt-ratings-left">
@@ -831,9 +848,9 @@ export default function ReportsPage({
             <div className="rpt-ratings-right">
               <MiniPieChart
                 segments={[
-                  { label: 'Good', value: ratingsSummary.good, color: '#4a66d6' },
-                  { label: 'Okay', value: ratingsSummary.warn, color: '#f59e0b' },
-                  { label: 'Needs work', value: ratingsSummary.bad, color: '#ef4444' },
+                  { label: 'Good', value: ratingsSummary.good, color: '#ffffff' },
+                  { label: 'Okay', value: ratingsSummary.warn, color: '#fde047' },
+                  { label: 'Needs work', value: ratingsSummary.bad, color: '#ff9b85' },
                 ]}
                 size={68}
                 strokeWidth={11}
@@ -845,7 +862,7 @@ export default function ReportsPage({
           {/* Row 5: Handed-over tasks summary */}
           <button
             type="button"
-            className="rpt-metric-card rpt-ratings-card"
+            className="rpt-metric-card rpt-ratings-card is-solid-dark"
             onClick={() => setDetailView('handovers')}
           >
             <div className="rpt-ratings-left">

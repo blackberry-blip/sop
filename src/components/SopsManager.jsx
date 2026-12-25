@@ -734,13 +734,11 @@ export default function SopsManager({
                 return (
                   <div
                     key={sop.id}
-                    className="w-card dept-tinted-card"
+                    className="w-card dept-solid-card"
                     style={{
                       padding: '15px 18px',
-                      background: deptColor.bg,
-                      borderColor: deptColor.border,
-                      borderLeftWidth: 5,
-                      borderLeftColor: deptColor.accent,
+                      background: deptColor.accent,
+                      color: '#ffffff',
                     }}
                   >
                     <div
@@ -755,7 +753,7 @@ export default function SopsManager({
                         style={{
                           fontSize: 16.5,
                           fontWeight: 900,
-                          color: 'var(--w-ink)',
+                          color: '#ffffff',
                           flex: 1,
                           minWidth: 0,
                           overflow: 'hidden',
@@ -802,9 +800,9 @@ export default function SopsManager({
                       {due ? ` · Due ${formatDueTime(due)}` : ''}
                       {getSopMeta(sop).category ? ` · ${getSopMeta(sop).category}` : ''}
                     </div>
-                    <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--w-ink)', marginTop: 3 }}>
+                    <div style={{ fontSize: 13.5, fontWeight: 700, color: '#ffffff', marginTop: 3 }}>
                       {assignedNames.length === 0 ? (
-                        <span style={{ color: 'var(--w-muted)' }}>Unassigned</span>
+                        <span style={{ color: 'rgba(255, 255, 255, 0.72)' }}>Unassigned</span>
                       ) : (
                         assignedNames.join(', ')
                       )}

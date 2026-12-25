@@ -13071,4 +13071,243 @@ select.obm-input {
   padding: 0;
 }
 
+/* ============================================================================
+   Solid Colored Reports Overview Cards
+   ============================================================================ */
+.rpt-metric-card.is-solid-orange {
+  background: #f1522a;
+  border-color: #f1522a;
+  color: #ffffff;
+}
+.rpt-metric-card.is-solid-blue {
+  background: #4a66d6;
+  border-color: #4a66d6;
+  color: #ffffff;
+}
+.rpt-metric-card.is-solid-dark {
+  background: #111317;
+  border-color: #111317;
+  color: #ffffff;
+}
+.rpt-metric-card.is-solid-orange:hover,
+.rpt-metric-card.is-solid-blue:hover,
+.rpt-metric-card.is-solid-dark:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 26px rgba(17, 19, 23, 0.16);
+}
+.rpt-metric-card.is-solid-orange .rpt-metric-label,
+.rpt-metric-card.is-solid-blue .rpt-metric-label,
+.rpt-metric-card.is-solid-dark .rpt-metric-label {
+  color: rgba(255, 255, 255, 0.88);
+}
+.rpt-metric-card.is-solid-orange .rpt-metric-value,
+.rpt-metric-card.is-solid-blue .rpt-metric-value,
+.rpt-metric-card.is-solid-dark .rpt-metric-value {
+  color: #ffffff;
+}
+.rpt-metric-card.is-solid-orange .rpt-metric-foot,
+.rpt-metric-card.is-solid-blue .rpt-metric-foot,
+.rpt-metric-card.is-solid-dark .rpt-metric-foot {
+  color: rgba(255, 255, 255, 0.86);
+}
+.rpt-metric-card.is-solid-orange .rpt-metric-arrow,
+.rpt-metric-card.is-solid-orange .rpt-wide-arrow,
+.rpt-metric-card.is-solid-blue .rpt-metric-arrow,
+.rpt-metric-card.is-solid-blue .rpt-wide-arrow,
+.rpt-metric-card.is-solid-dark .rpt-metric-arrow,
+.rpt-metric-card.is-solid-dark .rpt-wide-arrow {
+  color: rgba(255, 255, 255, 0.72);
+}
+.rpt-metric-card.is-solid-orange .rpt-delta,
+.rpt-metric-card.is-solid-blue .rpt-delta,
+.rpt-metric-card.is-solid-dark .rpt-delta {
+  color: rgba(255, 255, 255, 0.94) !important;
+}
+.rpt-metric-card.is-solid-orange .rpt-pie-svg circle:first-child,
+.rpt-metric-card.is-solid-blue .rpt-pie-svg circle:first-child,
+.rpt-metric-card.is-solid-dark .rpt-pie-svg circle:first-child {
+  stroke: rgba(255, 255, 255, 0.22);
+}
+.rpt-metric-card.is-solid-orange .rpt-pie-legend,
+.rpt-metric-card.is-solid-blue .rpt-pie-legend,
+.rpt-metric-card.is-solid-dark .rpt-pie-legend {
+  color: rgba(255, 255, 255, 0.88);
+}
+.rpt-metric-card.is-solid-orange .rpt-pie-legend-val,
+.rpt-metric-card.is-solid-blue .rpt-pie-legend-val,
+.rpt-metric-card.is-solid-dark .rpt-pie-legend-val {
+  color: #ffffff;
+}
+.rpt-metric-card.is-solid-orange .rpt-chart-val,
+.rpt-metric-card.is-solid-blue .rpt-chart-val,
+.rpt-metric-card.is-solid-dark .rpt-chart-val,
+.rpt-metric-card.is-solid-orange .rpt-chart-lbl,
+.rpt-metric-card.is-solid-blue .rpt-chart-lbl,
+.rpt-metric-card.is-solid-dark .rpt-chart-lbl {
+  color: rgba(255, 255, 255, 0.82);
+}
+.rpt-metric-card.is-solid-orange .rpt-chart-col.is-current .rpt-chart-val,
+.rpt-metric-card.is-solid-blue .rpt-chart-col.is-current .rpt-chart-val,
+.rpt-metric-card.is-solid-dark .rpt-chart-col.is-current .rpt-chart-val {
+  color: #ffffff;
+}
+.rpt-metric-card.is-solid-orange .rpt-chart-bar.is-current {
+  background: #111317 !important;
+}
+.rpt-metric-card.is-solid-orange .rpt-chart-bar:not(.is-current):not(.is-empty) {
+  background: rgba(17, 19, 23, 0.28) !important;
+}
+.rpt-metric-card.is-solid-orange .rpt-chart-bar.is-empty {
+  background: rgba(255, 255, 255, 0.18) !important;
+}
+.rpt-metric-card.is-solid-dark .rpt-chart-bar.is-current {
+  background: #f1522a !important;
+}
+.rpt-metric-card.is-solid-dark .rpt-chart-bar:not(.is-current):not(.is-empty) {
+  background: rgba(255, 255, 255, 0.26) !important;
+}
+.rpt-metric-card.is-solid-dark .rpt-chart-bar.is-empty {
+  background: rgba(255, 255, 255, 0.12) !important;
+}
+.rpt-metric-card.is-solid-blue .rpt-chart-bar.is-current {
+  background: #ffffff !important;
+}
+.rpt-metric-card.is-solid-blue .rpt-chart-bar:not(.is-current):not(.is-empty) {
+  background: rgba(255, 255, 255, 0.3) !important;
+}
+
+/* ============================================================================
+   Full Solid Department-Colored Task & SOP Cards
+   ============================================================================ */
+.dept-solid-card {
+  border: 0 !important;
+  color: #ffffff !important;
+  box-shadow: 0 6px 18px rgba(17, 19, 23, 0.1);
+}
+.dept-solid-card .m-meta-line {
+  color: rgba(255, 255, 255, 0.88) !important;
+}
+.dept-solid-card .w-progress {
+  background: rgba(255, 255, 255, 0.26) !important;
+}
+.dept-solid-card .w-progress-fill {
+  background: #ffffff !important;
+}
+.dept-solid-card .w-btn-subtle {
+  background: rgba(255, 255, 255, 0.2) !important;
+  border: 1px solid rgba(255, 255, 255, 0.28) !important;
+  color: #ffffff !important;
+}
+.dept-solid-card .w-btn-subtle:hover {
+  background: rgba(255, 255, 255, 0.3) !important;
+}
+.dept-solid-card .w-handover-badge {
+  background: rgba(255, 255, 255, 0.2) !important;
+  border-color: rgba(255, 255, 255, 0.3) !important;
+  color: #ffffff !important;
+}
+.dept-solid-card .w-redo-badge {
+  background: #ffffff !important;
+  color: #dc2626 !important;
+}
+.dept-solid-card .w-redo-reason-box {
+  background: rgba(255, 255, 255, 0.18) !important;
+  border-color: rgba(255, 255, 255, 0.28) !important;
+  color: #ffffff !important;
+}
+.dept-solid-card .w-handover-link-btn {
+  color: #ffffff !important;
+  background: rgba(255, 255, 255, 0.16) !important;
+  border: 1px solid rgba(255, 255, 255, 0.26) !important;
+  border-radius: 999px;
+  padding: 4px 10px;
+}
+.dept-solid-card.is-overdue-ring {
+  box-shadow: 0 0 0 2.5px #111317, 0 8px 20px rgba(220, 38, 38, 0.2) !important;
+}
+
+/* ============================================================================
+   Manager Home — Solid Tasks to Review Section
+   ============================================================================ */
+.own-review-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.own-review-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.own-review-card {
+  width: 100%;
+  border: 0;
+  border-radius: 22px;
+  padding: 15px 16px;
+  color: #ffffff;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  box-shadow: 0 6px 18px rgba(17, 19, 23, 0.1);
+  transition: transform 0.14s ease, box-shadow 0.16s ease;
+}
+.own-review-card:active {
+  transform: scale(0.988);
+}
+.own-review-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.own-review-title {
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.2;
+  color: #ffffff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.own-review-meta {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.9);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.own-review-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #ffffff;
+  color: #111317;
+  font-size: 12.5px;
+  font-weight: 800;
+  padding: 8px 12px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+.own-review-empty {
+  background: #f3f4f6;
+  border: 1px solid #e5e7eb;
+  border-radius: 20px;
+  padding: 14px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: #374151;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+
 

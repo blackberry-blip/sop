@@ -7,15 +7,15 @@ import {
   Inbox,
   ChevronDown,
   ChevronUp,
+  ChevronRight,
+  Eye,
   ArrowLeft,
   ClipboardCheck,
   CalendarPlus,
   X,
   LayoutGrid,
-  Smile,
-  Award,
-  ThumbsUp,
   Megaphone,
+  ThumbsUp,
   Check,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
@@ -45,6 +45,7 @@ import TodayProgress from '../components/TodayProgress.jsx';
 import SopsManager from '../components/SopsManager.jsx';
 import WorkersManager from '../components/WorkersManager.jsx';
 import { getManagerOutletIds, isManagerSop } from '../lib/managers.js';
+import { getSopDepartment, getDepartmentColor } from '../lib/departments.js';
 import WorkerSopRunner from '../components/WorkerSopRunner.jsx';
 import ManagerUpdatesTab from '../components/ManagerUpdatesTab.jsx';
 import OutletsModal from '../components/OutletsModal.jsx';
@@ -832,6 +833,37 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
     };
   }, [visibleWorkers, visibleSops, completions, attendanceLogs]);
 
+  // Done tasks waiting for manager review (promoted on Manager Home)
+  const pendingReviewItems = useMemo(() => {
+    const workerById = new Map(visibleWorkers.map((w) => [w.id, w]));
+    const items = [];
+    const seen = new Set();
+    visibleSops.forEach((sop) => {
+      const dKey = dayKeyFor(sop.type);
+      const department = getSopDepartment(sop);
+      completions.forEach((c) => {
+        if (c.sop_id !== sop.id || c.day_key !== dKey || !c.completed_at) return;
+        const worker = workerById.get(c.worker_id);
+        if (!worker) return;
+        const rev = getCompletionReview(c);
+        if (rev?.status && rev.status !== 'pending') return;
+        const key = `${c.id || `${sop.id}-${worker.id}-${dKey}`}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        items.push({
+          id: key,
+          sop,
+          worker,
+          completion: c,
+          department,
+          submittedAt: c.completed_at,
+        });
+      });
+    });
+    items.sort((a, b) => new Date(b.submittedAt || 0).getTime() - new Date(a.submittedAt || 0).getTime());
+    return items;
+  }, [visibleWorkers, visibleSops, completions]);
+
   // Multi-outlet scorecards shown right on Manager Home when manager has 2+ assigned outlets
   const mgrOutletScorecards = useMemo(() => {
     if (ownerOutletOverride || allowedOutlets.length < 2) return [];
@@ -1191,44 +1223,8 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
                     </section>
                   )}
 
-                  {/* Color-Filled Progress Bars */}
+                  {/* On-time Progress Bar */}
                   <div className="own-d-fillbars">
-                    <button
-                      type="button"
-                      className="own-fillbar-card is-orange"
-                      onClick={() => switchTab('team')}
-                    >
-                      <div className="own-fillbar-fill" style={{ width: `${Math.min(100, Math.max(mgrTodayStats.attendancePct, 34))}%` }} />
-                      <div className="own-fillbar-content">
-                        <div className="own-fillbar-top">
-                          <span className="own-fillbar-label">Check-in</span>
-                          <span className="own-fillbar-sub w-num">{mgrTodayStats.presentCount}/{mgrTodayStats.staffTotal} in</span>
-                        </div>
-                        <div className="own-fillbar-bottom">
-                          <span className="own-fillbar-icon"><Smile size={20} /></span>
-                          <span className="own-fillbar-pct w-num">{mgrTodayStats.attendancePct}<small>%</small></span>
-                        </div>
-                      </div>
-                    </button>
-
-                    <button
-                      type="button"
-                      className="own-fillbar-card is-blue"
-                      onClick={() => switchTab('tasks')}
-                    >
-                      <div className="own-fillbar-fill" style={{ width: `${Math.min(100, Math.max(mgrTodayStats.taskPct, 34))}%` }} />
-                      <div className="own-fillbar-content">
-                        <div className="own-fillbar-top">
-                          <span className="own-fillbar-label">Tasks done</span>
-                          <span className="own-fillbar-sub w-num">{mgrTodayStats.doneTotal}/{mgrTodayStats.assignedTotal} done</span>
-                        </div>
-                        <div className="own-fillbar-bottom">
-                          <span className="own-fillbar-icon"><Award size={20} /></span>
-                          <span className="own-fillbar-pct w-num">{mgrTodayStats.taskPct}<small>%</small></span>
-                        </div>
-                      </div>
-                    </button>
-
                     <button
                       type="button"
                       className="own-fillbar-card is-white"
@@ -1247,6 +1243,66 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
                       </div>
                     </button>
                   </div>
+
+                  {/* Tasks to Review (solid department colors) */}
+                  <section className="own-review-section">
+                    <div className="own-d-section-head">
+                      <h2 className="own-d-section-title">
+                        Tasks to review{pendingReviewItems.length > 0 ? ` (${pendingReviewItems.length})` : ''}
+                      </h2>
+                      <button
+                        type="button"
+                        className="own-d-seeall"
+                        onClick={() => switchTab('tasks')}
+                      >
+                        See all <ChevronRight size={14} />
+                      </button>
+                    </div>
+                    {pendingReviewItems.length === 0 ? (
+                      <div className="own-review-empty">
+                        <span>All submitted tasks are reviewed</span>
+                        <Check size={16} color="#16a34a" strokeWidth={3} />
+                      </div>
+                    ) : (
+                      <div className="own-review-stack">
+                        {pendingReviewItems.slice(0, 6).map((item) => {
+                          const deptColor = getDepartmentColor(item.department);
+                          const timeStr = item.submittedAt
+                            ? new Date(item.submittedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+                            : '';
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              className="own-review-card"
+                              style={{ background: deptColor.accent }}
+                              onClick={() => {
+                                setPendingReviewTarget({
+                                  completionId: item.completion?.id || null,
+                                  sopId: item.sop.id,
+                                  workerId: item.worker.id,
+                                });
+                                switchTab('tasks');
+                              }}
+                            >
+                              <div className="own-review-main">
+                                <div className="own-review-title">{item.sop.title}</div>
+                                <div className="own-review-meta w-num">
+                                  <span>{item.worker.full_name}</span>
+                                  <span>· {item.department}</span>
+                                  {timeStr ? <span>· {timeStr}</span> : null}
+                                </div>
+                              </div>
+                              <span className="own-review-cta">
+                                <Eye size={13} />
+                                <span>Review</span>
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </section>
 
                   {/* Owner-assigned Manager Checklists */}
                   {myManagerTasks.length > 0 && !onBackToOwner && (
