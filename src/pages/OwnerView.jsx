@@ -225,11 +225,15 @@ export default function OwnerView() {
   }, [profile.restaurant_id, restaurant?.name]);
 
   const loadProfiles = useCallback(async () => {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('profiles')
       .select('*')
       .eq('restaurant_id', profile.restaurant_id)
       .order('created_at', { ascending: false });
+    if (error) {
+      console.error('[OwnerView] Failed to load profiles:', error);
+      return;
+    }
     setAllProfiles(data || []);
   }, [profile.restaurant_id]);
 
@@ -845,7 +849,7 @@ export default function OwnerView() {
         return;
       }
     } else {
-      const { error } = await createManagerAccount({
+      const { data: createdMgr, error } = await createManagerAccount({
         restaurantId: profile.restaurant_id,
         name: mgrName,
         phone: mgrPhone,
@@ -857,6 +861,12 @@ export default function OwnerView() {
       if (error) {
         setMgrError(error.message || 'Could not create manager account.');
         return;
+      }
+      if (createdMgr?.id) {
+        setAllProfiles((prev) => [
+          createdMgr,
+          ...prev.filter((p) => p.id !== createdMgr.id),
+        ]);
       }
     }
     setShowManagerModal(false);

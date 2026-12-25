@@ -1020,12 +1020,23 @@ export function createMockSupabase() {
         if (!caller || (caller.role !== 'manager' && caller.role !== 'owner')) {
           return { data: null, error: new Error('Only owners or managers can create workers') };
         }
-        const { name: workerName, phone, password, workerRole } = body || {};
+        const {
+          name: workerName,
+          phone,
+          password,
+          workerRole,
+          role: requestedRole,
+          assignedOutletIds,
+        } = body || {};
         if (!workerName || !phone || !password) {
           return { data: null, error: new Error('name, phone, and password are required') };
         }
         if (String(password).length < 6) {
           return { data: null, error: new Error('password must be at least 6 characters') };
+        }
+        const targetRole = requestedRole === 'manager' ? 'manager' : 'worker';
+        if (targetRole === 'manager' && caller.role !== 'owner') {
+          return { data: null, error: new Error('Only owners can create manager accounts') };
         }
         const cleanPhone = String(phone).replace(/\D/g, '');
         if (!cleanPhone) {
@@ -1033,21 +1044,41 @@ export function createMockSupabase() {
         }
         const email = phoneToEmail(cleanPhone);
         if (db.users.some((u) => u.email === email) || db.profiles.some((p) => p.phone === cleanPhone)) {
-          return { data: null, error: new Error('A worker with this phone number already exists') };
+          return {
+            data: null,
+            error: new Error(
+              targetRole === 'manager'
+                ? 'A user with this phone number already exists'
+                : 'A worker with this phone number already exists'
+            ),
+          };
         }
+        const cleanOutlets = Array.isArray(assignedOutletIds)
+          ? Array.from(new Set(assignedOutletIds.filter((id) => typeof id === 'string' && id && id !== 'all')))
+          : [];
         const newId = makeId();
         db.users.push({ id: newId, email, password });
-        db.profiles.push({
+        const newProfile = {
           id: newId,
           restaurant_id: caller.restaurant_id,
-          role: 'worker',
+          role: targetRole,
           full_name: workerName,
           phone: cleanPhone,
-          worker_role: workerRole || null,
+          worker_role: workerRole || (targetRole === 'manager' ? 'Outlet Manager' : null),
+          assigned_outlet_ids: targetRole === 'manager' ? cleanOutlets : [],
           created_at: nowIso(),
-        });
+        };
+        db.profiles.push(newProfile);
         persistDb();
-        return { data: { workerId: newId }, error: null };
+        return {
+          data: {
+            workerId: newId,
+            managerId: targetRole === 'manager' ? newId : undefined,
+            role: targetRole,
+            profile: clone(newProfile),
+          },
+          error: null,
+        };
       },
     },
     storage: {

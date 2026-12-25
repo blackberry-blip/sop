@@ -84,6 +84,10 @@ Deno.serve(async (req) => {
         email,
         password,
         email_confirm: true,
+        user_metadata: {
+          full_name: String(name).trim(),
+          role: targetRole,
+        },
       });
 
     if (authErr) {
@@ -98,7 +102,7 @@ Deno.serve(async (req) => {
       id: newUserId,
       restaurant_id: callerProfile.restaurant_id,
       role: targetRole,
-      full_name: name,
+      full_name: String(name).trim(),
       phone: cleanPhone,
       worker_role: workerRole || (targetRole === "manager" ? "Outlet Manager" : null),
     };
@@ -109,10 +113,12 @@ Deno.serve(async (req) => {
     // 2. Insert the profile row (gracefully omit assigned_outlet_ids if column not migrated yet)
     let insertRes = await adminClient
       .from("profiles")
-      .insert(targetRole === "manager" ? { ...baseProfile, assigned_outlet_ids: cleanOutlets } : baseProfile);
+      .insert(targetRole === "manager" ? { ...baseProfile, assigned_outlet_ids: cleanOutlets } : baseProfile)
+      .select()
+      .single();
 
     if (insertRes.error && targetRole === "manager" && /assigned_outlet_ids|PGRST204|42703/i.test(`${insertRes.error.code || ""} ${insertRes.error.message || ""}`)) {
-      insertRes = await adminClient.from("profiles").insert(baseProfile);
+      insertRes = await adminClient.from("profiles").insert(baseProfile).select().single();
     }
 
     if (insertRes.error) {
@@ -124,7 +130,13 @@ Deno.serve(async (req) => {
       );
     }
 
-    return json({ workerId: newUserId, managerId: targetRole === "manager" ? newUserId : undefined }, 200);
+    return json({
+      workerId: newUserId,
+      managerId: targetRole === "manager" ? newUserId : undefined,
+      role: targetRole,
+      email,
+      profile: insertRes.data,
+    }, 200);
   } catch (e) {
     return json(
       { error: e instanceof Error ? e.message : "Unknown error" },

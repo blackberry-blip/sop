@@ -142,10 +142,62 @@ export async function createManagerAccount({
     });
     if (!error && (data?.managerId || data?.workerId)) {
       const createdId = data.managerId || data.workerId;
+      let createdProfile = data?.profile || null;
+
+      // Always verify/promote in case an older deployed create-worker ignored role: 'manager'
+      if (!data?.managerId) {
+        const promoPatch = {
+          role: 'manager',
+          worker_role: cleanTitle,
+          assigned_outlet_ids: cleanOutlets,
+        };
+        let promoRes = await supabase
+          .from('profiles')
+          .update(promoPatch)
+          .eq('id', createdId)
+          .select()
+          .maybeSingle();
+        if (promoRes.error && isMissingColumnErr(promoRes.error)) {
+          const { assigned_outlet_ids: _ignored, ...rest } = promoPatch;
+          promoRes = await supabase
+            .from('profiles')
+            .update(rest)
+            .eq('id', createdId)
+            .select()
+            .maybeSingle();
+        }
+        if (promoRes.data) createdProfile = promoRes.data;
+        if (promoRes.error || createdProfile?.role !== 'manager') {
+          return {
+            error: new Error(
+              'The deployed create-worker Edge Function is outdated and created a staff profile instead of a manager. Redeploy supabase/functions/create-worker/index.ts with role="manager" support, or promote this user in Supabase.'
+            ),
+          };
+        }
+      }
+
+      if (!createdProfile) {
+        const { data: fetched } = await supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', createdId)
+          .maybeSingle();
+        createdProfile = fetched || {
+          id: createdId,
+          restaurant_id: restaurantId,
+          role: 'manager',
+          full_name: cleanName,
+          phone: cleanPhone,
+          worker_role: cleanTitle,
+          assigned_outlet_ids: cleanOutlets,
+          created_at: new Date().toISOString(),
+        };
+      }
+
       const map = readJson(MANAGER_OUTLETS_KEY, {});
       map[createdId] = cleanOutlets;
       writeJson(MANAGER_OUTLETS_KEY, map, true);
-      return { data: { id: createdId }, error: null };
+      return { data: createdProfile, error: null };
     }
     if (error) {
       let detail = String(error.message || '');
@@ -164,7 +216,7 @@ export async function createManagerAccount({
         if (/already been registered|already exists/i.test(detail)) {
           return {
             error: new Error(
-              'This phone already has a login in Supabase Auth. Delete that unlinked user in Authentication → Users (or run the SQL cleanup) and try again.'
+              'This phone already has a login in Supabase Auth. Delete that unlinked user in Authentication → Users (or confirm/link it in SQL) and try again.'
             ),
           };
         }
