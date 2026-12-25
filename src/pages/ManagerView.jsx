@@ -1550,6 +1550,12 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
                   noticeAcks={noticeAcks}
                   handovers={handovers}
                   leaves={leaves}
+                  restaurantId={profile.restaurant_id}
+                  managerId={profile.id}
+                  onReviewed={() => {
+                    loadCompletions();
+                    loadNotices();
+                  }}
                 />
               )}
               {tab === 'team' && !showTeamLogs && (

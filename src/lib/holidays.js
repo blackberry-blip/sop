@@ -50,11 +50,11 @@ function sortByDate(rows) {
   return [...rows].sort((a, b) => String(a.holiday_date || '').localeCompare(String(b.holiday_date || '')));
 }
 
-export function formatHolidayDate(dateStr) {
+export function formatHolidayDate(dateStr, locale = undefined) {
   if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr || '';
   const [y, m, d] = dateStr.split('-').map(Number);
   const dt = new Date(y, m - 1, d);
-  return dt.toLocaleDateString(undefined, {
+  return dt.toLocaleDateString(locale, {
     weekday: 'short',
     month: 'short',
     day: 'numeric',

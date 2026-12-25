@@ -1,4 +1,4 @@
-import { getWorkerDepartment } from './departments.js';
+import { getWorkerDepartment, getSopDepartment } from './departments.js';
 import { getWorkerWorkHours, formatDurationMinutes } from './attendance.js';
 import { getWorkerShift, formatShiftLabel, evaluateShiftAttendance } from './shifts.js';
 import {
@@ -8,6 +8,7 @@ import {
 } from './lunchBreak.js';
 import { getSopDueTime, formatDueTime } from './dueTime.js';
 import { getCompletionReview } from './reviews.js';
+import { getStepPhotos } from './sopEngine.js';
 import { isOverdueTaskQuery } from './queries.js';
 import { formatDateRangeShort } from './handovers.js';
 
@@ -204,6 +205,27 @@ export function buildStaffActivityLogs({
     if (!meta || !sop) return;
     const dueTime = getSopDueTime(sop);
     const rev = getCompletionReview(c);
+    const stepCs = c.step_completions || {};
+    let photoCount = 0;
+    const seenPhotoUrls = new Set();
+    Object.values(stepCs).forEach((s) => {
+      if (!s || typeof s !== 'object') return;
+      getStepPhotos(s).forEach((p) => {
+        if (p?.url && !seenPhotoUrls.has(p.url)) {
+          seenPhotoUrls.add(p.url);
+          photoCount += 1;
+        }
+      });
+    });
+    const taskDepartment = getSopDepartment(sop);
+    const attachMeta = {
+      sop,
+      worker: meta.worker,
+      completion: c,
+      review: rev,
+      photoCount,
+      taskDepartment,
+    };
 
     if (c.completed_at) {
       const doneMs = new Date(c.completed_at).getTime();
@@ -229,6 +251,7 @@ export function buildStaffActivityLogs({
             ? `Delayed (+${formatDurationMinutes(lateMins)}) · ${sop.title}`
             : `Done · ${sop.title}`,
           reason: dueTime ? `Due ${formatDueTime(dueTime)}` : '',
+          ...attachMeta,
         });
       }
     }
@@ -253,6 +276,7 @@ export function buildStaffActivityLogs({
           isIssue: true,
           title: `Redo · ${sop.title}`,
           reason: rev.reason || 'Requested redo',
+          ...attachMeta,
         });
       }
     } else if (rev.status === 'approved' && rev.reviewedAt) {
@@ -271,6 +295,7 @@ export function buildStaffActivityLogs({
           isIssue: false,
           title: `Approved · ${sop.title}`,
           reason: '',
+          ...attachMeta,
         });
       }
     }

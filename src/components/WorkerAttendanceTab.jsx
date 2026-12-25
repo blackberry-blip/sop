@@ -13,25 +13,24 @@ import {
 } from 'lucide-react';
 import { formatHolidayDate } from '../lib/holidays.js';
 import { getWorkerWorkHours, evaluateEarlyCheckOut } from '../lib/attendance.js';
-
-const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+import { getT, getLocaleForLang, useTextTranslator } from '../lib/i18n.js';
 
 const toDateKey = (y, m, d) =>
   `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 
-const formatSelectedLabel = (key) => {
+const formatSelectedLabel = (key, locale = undefined) => {
   const [y, m, d] = key.split('-').map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString(undefined, {
+  return new Date(y, m - 1, d).toLocaleDateString(locale, {
     weekday: 'short',
     month: 'short',
     day: 'numeric',
   });
 };
 
-const formatTime = (iso) => {
+const formatTime = (iso, locale = undefined) => {
   if (!iso) return '';
   try {
-    return new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    return new Date(iso).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
   } catch {
     return '';
   }
@@ -46,7 +45,16 @@ export default function WorkerAttendanceTab({
   holidays = [],
   onCheckIn,
   onCheckOut,
+  lang = 'en',
+  t: tProp = null,
 }) {
+  const t = tProp || getT(lang);
+  const locale = getLocaleForLang(lang);
+  const weekdays = useMemo(
+    () => [t('mon'), t('tue'), t('wed'), t('thu'), t('fri'), t('sat'), t('sun')],
+    [t]
+  );
+
   const now = useMemo(() => new Date(), []);
   const todayStr = toDateKey(now.getFullYear(), now.getMonth(), now.getDate());
 
@@ -174,7 +182,24 @@ export default function WorkerAttendanceTab({
     return { cells, monthPresent, monthAbsent, monthLeave, weeks, presencePct };
   }, [viewYear, viewMonth, presentSet, leaveSet, todayStr, now, joinKey]);
 
-  const monthTitle = new Date(viewYear, viewMonth, 1).toLocaleDateString(undefined, {
+  const dynamicTexts = useMemo(() => {
+    const arr = [];
+    holidays.forEach((h) => {
+      if (h?.title) arr.push(h.title);
+      if (h?.details) arr.push(h.details);
+    });
+    return arr;
+  }, [holidays]);
+  const tr = useTextTranslator(dynamicTexts, lang);
+
+  const dayShortLabel = (dayKey) => {
+    if (!dayKey) return '';
+    const [y, m, d] = dayKey.split('-').map(Number);
+    const dt = new Date(y, m - 1, d);
+    return dt.toLocaleDateString(locale, { weekday: 'short' });
+  };
+
+  const monthTitle = new Date(viewYear, viewMonth, 1).toLocaleDateString(locale, {
     month: 'long',
     year: 'numeric',
   });
@@ -223,16 +248,16 @@ export default function WorkerAttendanceTab({
         >
           <div>
             <h2 style={{ margin: 0, fontSize: 18, fontWeight: 900, color: 'var(--w-ink)' }}>
-              This week
+              {t('thisWeek')}
             </h2>
             <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--w-muted)', marginTop: 2 }}>
               {isActiveCheckedIn
-                ? `Checked in at ${formatTime(todayCheckIn.checked_in_at)}`
+                ? `${t('checkedIn')} · ${formatTime(todayCheckIn.checked_in_at, locale)}`
                 : isCheckedOutToday
-                ? `In ${formatTime(todayCheckIn.checked_in_at)} · Out ${formatTime(todayCheckIn.checked_out_at)}`
+                ? `${t('inShort')} ${formatTime(todayCheckIn.checked_in_at, locale)} · ${t('outShort')} ${formatTime(todayCheckIn.checked_out_at, locale)}`
                 : attendanceLoaded
-                ? 'Not checked in yet today'
-                : 'Last 7 days'}
+                ? t('notCheckedInToday')
+                : t('last7Days')}
             </div>
           </div>
 
@@ -244,7 +269,7 @@ export default function WorkerAttendanceTab({
               onClick={onCheckIn}
             >
               <QrCode size={15} />
-              <span>{isCheckedOutToday ? 'Check in again' : 'Check in'}</span>
+              <span>{isCheckedOutToday ? t('checkInAgain') : t('checkIn')}</span>
             </button>
           )}
           {isActiveCheckedIn && onCheckOut && (
@@ -255,7 +280,7 @@ export default function WorkerAttendanceTab({
               onClick={onCheckOut}
             >
               <LogOut size={15} />
-              <span>Check out</span>
+              <span>{t('checkOut')}</span>
             </button>
           )}
         </div>
@@ -263,7 +288,7 @@ export default function WorkerAttendanceTab({
         <div className="w-week-grid">
           {weekAttendance.map((d) => (
             <div key={d.key} className="w-day-cell">
-              <span>{d.label}</span>
+              <span>{lang === 'en' ? d.label : dayShortLabel(d.key) || d.label}</span>
               <div
                 className={`w-day-dot w-num ${
                   d.status === 'present' ? 'present' : d.status === 'leave' ? 'leave' : ''
@@ -290,20 +315,20 @@ export default function WorkerAttendanceTab({
         <div className="w-att-stat">
           <div className="w-att-stat-label">
             <CalendarCheck2 size={15} color="#16a34a" />
-            <span>Present</span>
+            <span>{t('present')}</span>
           </div>
           <div className="w-att-stat-val w-num" style={{ color: '#065f46' }}>
-            {calendarData.monthPresent} {calendarData.monthPresent === 1 ? 'day' : 'days'}
+            {calendarData.monthPresent} {calendarData.monthPresent === 1 ? t('day') : t('days')}
           </div>
         </div>
 
         <div className="w-att-stat">
           <div className="w-att-stat-label">
             <CalendarX2 size={15} color="#dc2626" />
-            <span>Absent</span>
+            <span>{t('absent')}</span>
           </div>
           <div className="w-att-stat-val w-num" style={{ color: '#dc2626' }}>
-            {calendarData.monthAbsent} {calendarData.monthAbsent === 1 ? 'day' : 'days'}
+            {calendarData.monthAbsent} {calendarData.monthAbsent === 1 ? t('day') : t('days')}
           </div>
         </div>
 
@@ -311,7 +336,7 @@ export default function WorkerAttendanceTab({
           <div className="w-att-stat leave">
             <div className="w-att-stat-label">
               <CalendarOff size={15} color="var(--w-amber)" />
-              <span>Leave</span>
+              <span>{t('leave')}</span>
             </div>
             <div className="w-att-stat-val w-num" style={{ color: 'var(--w-amber)' }}>
               {calendarData.monthLeave || metrics?.leaveDays || 0}
@@ -343,8 +368,8 @@ export default function WorkerAttendanceTab({
         </div>
 
         <div className="w-cal-weekdays">
-          {WEEKDAYS.map((wd) => (
-            <div key={wd} className="w-cal-wd">
+          {weekdays.map((wd, idx) => (
+            <div key={idx} className="w-cal-wd">
               {wd}
             </div>
           ))}
@@ -371,14 +396,14 @@ export default function WorkerAttendanceTab({
                 ]
                   .filter(Boolean)
                   .join(' ')}
-                aria-label={`${formatSelectedLabel(cell.key)}, ${
+                aria-label={`${formatSelectedLabel(cell.key, locale)}, ${
                   cell.status === 'present'
-                    ? 'present'
+                    ? t('present')
                     : cell.status === 'absent'
-                    ? 'absent'
+                    ? t('absent')
                     : cell.status === 'leave'
-                    ? 'leave'
-                    : 'no record'
+                    ? t('leave')
+                    : t('noRecord')
                 }`}
               >
                 {cell.day}
@@ -390,26 +415,26 @@ export default function WorkerAttendanceTab({
         <div className="w-cal-legend">
           <span className="w-legend-item">
             <span className="w-legend-dot present" />
-            Present
+            {t('present')}
           </span>
           <span className="w-legend-item">
             <span className="w-legend-dot absent" />
-            Absent
+            {t('absent')}
           </span>
           {hasAnyLeave && (
             <span className="w-legend-item">
               <span className="w-legend-dot leave" />
-              Leave
+              {t('leave')}
             </span>
           )}
           <span className="w-legend-item">
             <span className="w-legend-dot today" />
-            Today
+            {t('today')}
           </span>
         </div>
 
         <div className="w-cal-detail w-num" style={{ flexWrap: 'wrap' }}>
-          <strong>{formatSelectedLabel(selectedKey)}</strong>
+          <strong>{formatSelectedLabel(selectedKey, locale)}</strong>
           <span
             style={{
               display: 'inline-flex',
@@ -427,23 +452,23 @@ export default function WorkerAttendanceTab({
               <>
                 <Clock size={13} />
                 <span>
-                  In {formatTime(selectedLog.checked_in_at)}
-                  {selectedLog.checked_out_at ? ` · Out ${formatTime(selectedLog.checked_out_at)}` : ''}
-                  {selectedEarly?.isEarly ? ` · Early (${selectedEarly.earlyLabel})` : ''}
+                  {t('inShort')} {formatTime(selectedLog.checked_in_at, locale)}
+                  {selectedLog.checked_out_at ? ` · ${t('outShort')} ${formatTime(selectedLog.checked_out_at, locale)}` : ''}
+                  {selectedEarly?.isEarly ? ` · ${t('earlyShort')} (${selectedEarly.earlyLabel})` : ''}
                 </span>
               </>
             ) : selectedStatus === 'present' ? (
               selectedDetail?.completedCount > 0
-                ? `Present · ${selectedDetail.completedCount} ${
-                    selectedDetail.completedCount === 1 ? 'task' : 'tasks'
-                  } done`
-                : `Present · ${selectedDetail?.stepsDone || 0} steps done`
+                ? `${t('present')} · ${selectedDetail.completedCount} ${
+                    selectedDetail.completedCount === 1 ? t('taskSingle') : t('taskPlural')
+                  }`
+                : `${t('present')} · ${selectedDetail?.stepsDone || 0} ${t('stepsDoneShort')}`
             ) : selectedStatus === 'absent' ? (
-              'Absent'
+              t('absent')
             ) : selectedStatus === 'leave' ? (
-              'On leave'
+              t('onLeave')
             ) : (
-              'No record'
+              t('noRecord')
             )}
           </span>
         </div>
@@ -452,12 +477,12 @@ export default function WorkerAttendanceTab({
       {/* Weekly Presence Bar Chart */}
       <div className="w-cal-card">
         <div className="w-chart-head">
-          <span style={{ fontWeight: 800, fontSize: 15 }}>Weekly presence</span>
+          <span style={{ fontWeight: 800, fontSize: 15 }}>{t('weeklyPresence')}</span>
           <span className="w-num" style={{ fontWeight: 800, fontSize: 14, color: 'var(--w-green-ink)' }}>
-            {calendarData.presencePct}% this month
+            {calendarData.presencePct}% {t('thisMonth')}
           </span>
         </div>
-        <div className="w-bar-chart" aria-label="Weekly attendance chart">
+        <div className="w-bar-chart" aria-label={t('weeklyPresence')}>
           {calendarData.weeks.map((w) => {
             const pct = w.total > 0 ? Math.round((w.present / w.total) * 100) : 0;
             return (
@@ -478,7 +503,7 @@ export default function WorkerAttendanceTab({
 
       {/* Upcoming Holidays */}
       {holidays.length > 0 && (
-        <section className="w-holiday-list" style={{ marginTop: 0 }} aria-label="Upcoming holidays">
+        <section className="w-holiday-list" style={{ marginTop: 0 }} aria-label={t('upcomingHolidays')}>
           {holidays.map((holiday) => (
             <div key={holiday.id} className="w-holiday-box">
               <div className="w-holiday-icon" aria-hidden="true">
@@ -486,11 +511,11 @@ export default function WorkerAttendanceTab({
               </div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div className="w-holiday-kicker">
-                  Holiday · {formatHolidayDate(holiday.holiday_date)}
+                  {t('holiday')} · {formatHolidayDate(holiday.holiday_date, locale)}
                 </div>
-                <div className="w-holiday-title">{holiday.title}</div>
+                <div className="w-holiday-title">{tr(holiday.title)}</div>
                 {holiday.details && (
-                  <div className="w-holiday-details">{holiday.details}</div>
+                  <div className="w-holiday-details">{tr(holiday.details)}</div>
                 )}
               </div>
             </div>

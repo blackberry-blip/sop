@@ -13407,6 +13407,20 @@ select.obm-input {
   border-radius: 9px;
   padding: 4px 8px;
 }
+.logs-solid-card.is-clickable {
+  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+.logs-solid-card.is-clickable:active {
+  transform: scale(0.985);
+}
+.logs-solid-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+  flex-shrink: 0;
+}
 .logs-solid-when {
   background: rgba(255, 255, 255, 0.2);
   color: #ffffff;
@@ -13416,6 +13430,18 @@ select.obm-input {
   font-weight: 800;
   white-space: nowrap;
   flex-shrink: 0;
+}
+.logs-photo-pill {
+  background: #ffffff;
+  color: #111317;
+  border-radius: 999px;
+  padding: 3px 8px;
+  font-size: 10.5px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
 }
 .solid-white-btn {
   border: 0;

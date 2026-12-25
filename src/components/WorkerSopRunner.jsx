@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Check,
   Camera,
@@ -51,6 +51,7 @@ import {
 } from '../lib/pushNotifications.js';
 import SignaturePad from './SignaturePad.jsx';
 import DynamicStepTimer from './DynamicStepTimer.jsx';
+import { getT, useTextTranslator } from '../lib/i18n.js';
 
 export default function WorkerSopRunner({
   sop,
@@ -59,7 +60,10 @@ export default function WorkerSopRunner({
   onOptimisticChange,
   origin,
   closing = false,
+  lang = 'en',
+  t: tProp = null,
 }) {
+  const t = tProp || getT(lang);
   const { profile } = useAuth();
   const [completion, setCompletion] = useState(initialCompletion || null);
   const [busy, setBusy] = useState(false);
@@ -98,7 +102,18 @@ export default function WorkerSopRunner({
   const prog = computeProgress(sop, completion);
   const allDone = isFullyComplete(sop, completion);
   const alreadyDone = Boolean(completion?.completed_at);
+
   const review = getCompletionReview(completion);
+  const dynamicTexts = useMemo(() => {
+    const arr = [sop.title, sop.description, review?.reason];
+    (sop.steps || []).forEach((s) => {
+      if (s?.text) arr.push(s.text);
+      if (s?.instructions) arr.push(s.instructions);
+      if (s?.expectedOutcome) arr.push(s.expectedOutcome);
+    });
+    return arr.filter(Boolean);
+  }, [sop.title, sop.description, sop.steps, review?.reason]);
+  const tr = useTextTranslator(dynamicTexts, lang);
 
   useEffect(() => {
     return () => {
@@ -711,7 +726,7 @@ export default function WorkerSopRunner({
       <header className="w-runner-header">
         <div className="w-runner-header-inner">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <button type="button" className="w-icon-btn" onClick={handleBack} aria-label="Back">
+            <button type="button" className="w-icon-btn" onClick={handleBack} aria-label={t('back')}>
               <ArrowLeft size={22} />
             </button>
             <div style={{ flex: 1, minWidth: 0 }}>
@@ -724,10 +739,10 @@ export default function WorkerSopRunner({
                   textOverflow: 'ellipsis',
                 }}
               >
-                {sop.title}
+                {tr(sop.title)}
               </div>
               <div className="w-num" style={{ fontSize: 14, fontWeight: 700, color: 'var(--w-muted)' }}>
-                {prog.done} of {prog.total} done
+                {prog.done} / {prog.total} {t('ofDone')}
               </div>
             </div>
           </div>
@@ -741,7 +756,7 @@ export default function WorkerSopRunner({
         <div className="w-runner-scroll-inner">
         {sop.description && (
           <p style={{ margin: '0 0 14px', fontSize: 14, color: 'var(--w-muted)', fontWeight: 600 }}>
-            {sop.description}
+            {tr(sop.description)}
           </p>
         )}
 
@@ -762,9 +777,9 @@ export default function WorkerSopRunner({
           >
             <AlertTriangle size={18} style={{ flexShrink: 0, marginTop: 2 }} />
             <div>
-              <div style={{ fontSize: 14.5, fontWeight: 900 }}>Redo requested by manager</div>
+              <div style={{ fontSize: 14.5, fontWeight: 900 }}>{t('redoRequestedByManager')}</div>
               <div style={{ fontSize: 13.5, fontWeight: 700, marginTop: 2 }}>
-                {review.reason || 'Please double-check and resubmit this task.'}
+                {review.reason ? tr(review.reason) : 'Please double-check and resubmit this task.'}
               </div>
             </div>
           </div>
@@ -787,7 +802,7 @@ export default function WorkerSopRunner({
             }}
           >
             <Check size={17} strokeWidth={3} />
-            <span>Approved by manager</span>
+            <span>{t('approvedByManager')}</span>
           </div>
         )}
 
@@ -828,7 +843,7 @@ export default function WorkerSopRunner({
                     <span className="w-num" style={{ color: 'var(--w-muted)', marginRight: 6 }}>
                       {i + 1}.
                     </span>
-                    {step.text}
+                    {tr(step.text)}
                     {step.isRequired === false && (
                       <span
                         style={{
@@ -838,7 +853,7 @@ export default function WorkerSopRunner({
                           color: 'var(--w-muted)',
                         }}
                       >
-                        Optional
+                        {t('optional')}
                       </span>
                     )}
                   </div>
@@ -856,10 +871,10 @@ export default function WorkerSopRunner({
                         lineHeight: 1.4,
                       }}
                     >
-                      {step.instructions && <div>{step.instructions}</div>}
+                      {step.instructions && <div>{tr(step.instructions)}</div>}
                       {step.expectedOutcome && (
                         <div style={{ color: 'var(--w-ink)', opacity: 0.78 }}>
-                          Expected: {step.expectedOutcome}
+                          Expected: {tr(step.expectedOutcome)}
                         </div>
                       )}
                       {step.referenceUrl &&
@@ -1659,7 +1674,7 @@ export default function WorkerSopRunner({
           )}
           {alreadyDone ? (
             <button type="button" className="w-btn w-btn-subtle w-btn-full" onClick={handleBack}>
-              Back to tasks
+              {t('backToTasks')}
             </button>
           ) : (
             <button
@@ -1669,7 +1684,7 @@ export default function WorkerSopRunner({
               disabled={!allDone || busy}
             >
               <Check size={17} strokeWidth={2.8} />
-              <span>{allDone ? (busy ? 'Submitting...' : 'Mark complete') : 'Finish all steps first'}</span>
+              <span>{allDone ? (busy ? t('submitting') : t('markComplete')) : t('finishAllStepsFirst')}</span>
             </button>
           )}
         </div>

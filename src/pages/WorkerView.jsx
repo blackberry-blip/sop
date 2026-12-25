@@ -30,8 +30,11 @@ import {
   getSavedLanguage,
   saveWorkerLanguage,
   getT,
+  getLocaleForLang,
   getGreetingLocalized,
   getLanguageMeta,
+  translateDept,
+  useTextTranslator,
 } from '../lib/i18n.js';
 import {
   listWorkerQueries,
@@ -1266,12 +1269,40 @@ export default function WorkerView() {
     ? new Date(todayCheckIn.checked_out_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
     : '';
 
+  const locale = getLocaleForLang(lang);
+  const dynamicTexts = useMemo(() => {
+    const arr = [];
+    taskItems.forEach((item) => {
+      if (item.sop?.title) arr.push(item.sop.title);
+      const dept = getSopDepartment(item.sop);
+      if (dept) arr.push(dept);
+      if (item.review?.reason) arr.push(item.review.reason);
+      if (item.handoverNote) arr.push(item.handoverNote);
+    });
+    unreadNotices.forEach((n) => {
+      if (n?.title) arr.push(n.title);
+      if (n?.message) arr.push(n.message);
+    });
+    holidays.forEach((h) => {
+      if (h?.title) arr.push(h.title);
+      if (h?.details) arr.push(h.details);
+    });
+    leaves.forEach((lv) => {
+      if (lv?.reason) arr.push(lv.reason);
+      if (lv?.manager_reason) arr.push(lv.manager_reason);
+    });
+    if (handoverSop?.title) arr.push(handoverSop.title);
+    if (profile.worker_role) arr.push(profile.worker_role);
+    return arr;
+  }, [taskItems, unreadNotices, holidays, leaves, handoverSop?.title, profile.worker_role]);
+  const tr = useTextTranslator(dynamicTexts, lang);
+
   const greetingNote =
     openTasks.length === 0
-      ? 'All caught up for today.'
+      ? t('allCaughtUpToday')
       : openTasks.length === 1
-      ? 'Just 1 easy checklist left today.'
-      : `${openTasks.length} checklists ready whenever you are.`;
+      ? t('oneTaskLeft')
+      : `${openTasks.length} ${t('manyTasksLeft')}`;
 
   const queryActionCount = useMemo(() => {
     return queries.filter((q) => {
@@ -1447,6 +1478,8 @@ export default function WorkerView() {
                     onScanQr={openLunchReturnQr}
                     notificationPermission={notifPermission}
                     onEnableNotifications={handleEnableLunchNotifications}
+                    lang={lang}
+                    t={t}
                   />
 
                   {/* Manager Notice replaces greeting box until acknowledged */}
@@ -1456,16 +1489,16 @@ export default function WorkerView() {
                         <div className="w-notice-top">
                           <span className="w-notice-badge">
                             <Megaphone size={15} />
-                            <span>Notice from manager</span>
+                            <span>{t('noticeFromManager')}</span>
                           </span>
                           {unreadNotices.length > 1 && (
-                            <span className="w-notice-count w-num">1 of {unreadNotices.length}</span>
+                            <span className="w-notice-count w-num">1 / {unreadNotices.length}</span>
                           )}
                         </div>
                         {unreadNotices[0].title && (
-                          <h1 className="w-notice-title">{unreadNotices[0].title}</h1>
+                          <h1 className="w-notice-title">{tr(unreadNotices[0].title)}</h1>
                         )}
-                        <p className="w-notice-msg">{unreadNotices[0].message}</p>
+                        <p className="w-notice-msg">{tr(unreadNotices[0].message)}</p>
                         <button
                           type="button"
                           className="w-notice-ack-btn"
@@ -1474,7 +1507,7 @@ export default function WorkerView() {
                         >
                           <Check size={17} strokeWidth={3} />
                           <span>
-                            {ackingNoticeId === unreadNotices[0].id ? 'Saving...' : 'Acknowledge'}
+                            {ackingNoticeId === unreadNotices[0].id ? t('saving') : t('acknowledge')}
                           </span>
                         </button>
                       </section>
@@ -1626,15 +1659,15 @@ export default function WorkerView() {
                                 >
                                   <div style={{ flex: 1, minWidth: 0 }}>
                                     <div style={{ fontSize: 17.5, fontWeight: 800, color: '#ffffff' }}>
-                                      {isRejected && <span className="w-redo-badge">Redo</span>}
-                                      {sop.title}
+                                      {isRejected && <span className="w-redo-badge">{t('redo')}</span>}
+                                      {tr(sop.title)}
                                     </div>
                                     {handedOverFrom && (
                                       <div className="w-handover-badge">
                                         <ArrowRightLeft size={12} />
                                         <span>
-                                          Handed over from {handedOverFrom}
-                                          {!isRedoHandover && cleanHandoverNote ? ` · ${cleanHandoverNote}` : ''}
+                                          {t('handedOverFrom')} {handedOverFrom}
+                                          {!isRedoHandover && cleanHandoverNote ? ` · ${tr(cleanHandoverNote)}` : ''}
                                         </span>
                                       </div>
                                     )}
@@ -1662,7 +1695,10 @@ export default function WorkerView() {
                                             display: 'inline-block',
                                           }}
                                         />
-                                        {deptName}
+                                        {(() => {
+                                          const dHit = translateDept(deptName, lang);
+                                          return dHit !== deptName ? dHit : tr(deptName);
+                                        })()}
                                       </span>
                                       <span>
                                         · {sop.type === 'onetime' ? t('oneTime') : t('daily')}
@@ -1676,7 +1712,7 @@ export default function WorkerView() {
                                       <div className="w-redo-reason-box">
                                         <AlertTriangle size={14} style={{ flexShrink: 0, marginTop: 2 }} />
                                         <span>
-                                          Reason: {redoReasonText}
+                                          {t('reason')}: {tr(redoReasonText)}
                                         </span>
                                       </div>
                                     )}
@@ -1696,8 +1732,8 @@ export default function WorkerView() {
                                         {isOverdue ? <AlertTriangle size={14} /> : <Clock size={14} />}
                                         <span>
                                           {isOverdue
-                                            ? `Delayed · Due ${formatDueTime(dueTime)}`
-                                            : `Due by ${formatDueTime(dueTime)}`}
+                                            ? `${t('delayedDue')} ${formatDueTime(dueTime)}`
+                                            : `${t('dueBy')} ${formatDueTime(dueTime)}`}
                                         </span>
                                       </div>
                                     )}
@@ -1749,9 +1785,9 @@ export default function WorkerView() {
                           </div>
                         ) : (
                           <div className="w-card" style={{ textAlign: 'center', padding: '36px 20px' }}>
-                            <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 4 }}>All caught up</div>
+                            <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 4 }}>{t('allCaughtUp')}</div>
                             <div style={{ fontSize: 15, color: 'var(--w-muted)', fontWeight: 600 }}>
-                              No pending tasks right now.
+                              {t('noPendingTasks')}
                             </div>
                             {doneTasks.length > 0 && (
                               <button
@@ -1765,7 +1801,7 @@ export default function WorkerView() {
                                 }}
                                 onClick={() => setTaskFilter('completed')}
                               >
-                                View completed ({doneTasks.length})
+                                {t('viewCompleted')} ({doneTasks.length})
                               </button>
                             )}
                           </div>
@@ -1811,7 +1847,7 @@ export default function WorkerView() {
                                       color: isSolidDone ? '#ffffff' : 'var(--w-muted)',
                                     }}
                                   >
-                                    {sop.title}
+                                    {tr(sop.title)}
                                   </div>
                                   <div
                                     className="w-num"
@@ -1833,12 +1869,12 @@ export default function WorkerView() {
                                     }}
                                   >
                                     {isDoneByMate
-                                      ? `Completed by ${completedByTeammate}`
+                                      ? `${t('completedBy')} ${completedByTeammate}`
                                       : dueRepeatCount > 0
-                                      ? `Next check due (${dueRepeatCount} repeating step${dueRepeatCount === 1 ? '' : 's'})`
+                                      ? `${t('nextCheckDue')} (${dueRepeatCount} ${dueRepeatCount === 1 ? t('repeatingStep') : t('repeatingSteps')})`
                                       : isApproved
-                                      ? 'Approved by manager'
-                                      : `${prog.total}/${prog.total} submitted · awaiting review`}
+                                      ? t('approvedByManager')
+                                      : `${prog.total}/${prog.total} ${t('awaitingReview')}`}
                                   </div>
                                 </div>
                                 {!isDoneByMate && (
@@ -1870,7 +1906,7 @@ export default function WorkerView() {
                                     ) : (
                                       <Check size={15} strokeWidth={3} />
                                     )}
-                                    <span>{dueRepeatCount > 0 ? 'Log check' : isApproved ? 'Approved' : 'Submitted'}</span>
+                                    <span>{dueRepeatCount > 0 ? t('logCheck') : isApproved ? t('approved') : t('submitted')}</span>
                                   </button>
                                 )}
                               </div>
@@ -1879,9 +1915,9 @@ export default function WorkerView() {
                         </div>
                       ) : (
                         <div className="w-card" style={{ textAlign: 'center', padding: '36px 20px' }}>
-                          <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 4 }}>No completed tasks yet</div>
+                          <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 4 }}>{t('noCompletedTasks')}</div>
                           <div style={{ fontSize: 15, color: 'var(--w-muted)', fontWeight: 600 }}>
-                            Finished checklists will show up here.
+                            {t('finishedWillShow')}
                           </div>
                         </div>
                       )}
@@ -1890,7 +1926,7 @@ export default function WorkerView() {
 
                   {/* Manager-posted holidays shown below all tasks */}
                   {holidays.length > 0 && (
-                    <section className="w-holiday-list" aria-label="Upcoming holidays">
+                    <section className="w-holiday-list" aria-label={t('upcomingHolidays')}>
                       {holidays.map((holiday) => (
                         <div key={holiday.id} className="w-holiday-box">
                           <div className="w-holiday-icon" aria-hidden="true">
@@ -1898,11 +1934,11 @@ export default function WorkerView() {
                           </div>
                           <div style={{ flex: 1, minWidth: 0 }}>
                             <div className="w-holiday-kicker">
-                              Holiday · {formatHolidayDate(holiday.holiday_date)}
+                              {t('holiday')} · {formatHolidayDate(holiday.holiday_date, locale)}
                             </div>
-                            <div className="w-holiday-title">{holiday.title}</div>
+                            <div className="w-holiday-title">{tr(holiday.title)}</div>
                             {holiday.details && (
-                              <div className="w-holiday-details">{holiday.details}</div>
+                              <div className="w-holiday-details">{tr(holiday.details)}</div>
                             )}
                           </div>
                         </div>
@@ -1924,6 +1960,8 @@ export default function WorkerView() {
                   onAckChange={() => setQueryAckMap(readQueryAckMap(profile.id))}
                   onScanLunchQr={openLunchReturnQr}
                   lunchReturnedToday={Boolean(lunchReturnedAt)}
+                  lang={lang}
+                  t={t}
                 />
               )}
 
@@ -1941,6 +1979,8 @@ export default function WorkerView() {
                     setShowCheckIn(true);
                   }}
                   onCheckOut={openCheckOutQr}
+                  lang={lang}
+                  t={t}
                 />
               )}
 
@@ -1970,7 +2010,13 @@ export default function WorkerView() {
                         {profile.full_name}
                       </div>
                       <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--w-muted)', marginTop: 2 }}>
-                        {profile.worker_role || 'Staff'} · {restaurant?.name || 'One Bite'}
+                        {profile.worker_role
+                          ? (() => {
+                              const dHit = translateDept(profile.worker_role, lang);
+                              return dHit !== profile.worker_role ? dHit : tr(profile.worker_role);
+                            })()
+                          : t('staff')}{' '}
+                        · {restaurant?.name || 'One Bite'}
                       </div>
                       <div
                         className="w-num"
@@ -2045,53 +2091,6 @@ export default function WorkerView() {
                           <span>{t('lunch')} {formatLunchWindowLabel(lunchSchedule)}</span>
                         </div>
                       )}
-                    </div>
-                  </div>
-
-                  {/* Language Picker Card */}
-                  <div className="w-card" style={{ padding: '16px 20px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
-                      <div
-                        style={{
-                          width: 36,
-                          height: 36,
-                          borderRadius: 10,
-                          background: 'var(--w-tab-soft)',
-                          color: 'var(--w-tab-accent)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          flexShrink: 0,
-                        }}
-                      >
-                        <Globe size={18} />
-                      </div>
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ fontSize: 15.5, fontWeight: 800, color: 'var(--w-ink)' }}>
-                          {t('language')}
-                        </div>
-                        <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--w-muted)' }}>
-                          {t('languageSub')}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="w-lang-grid" role="radiogroup" aria-label={t('language')}>
-                      {LANGUAGES.map((l) => {
-                        const active = lang === l.id;
-                        return (
-                          <button
-                            key={l.id}
-                            type="button"
-                            role="radio"
-                            aria-checked={active}
-                            className={`w-lang-card-btn ${active ? 'active' : ''}`}
-                            onClick={() => handleSelectLanguage(l.id)}
-                          >
-                            <span className="w-lang-native">{l.native}</span>
-                            <span className="w-lang-en">{l.label}</span>
-                          </button>
-                        );
-                      })}
                     </div>
                   </div>
 
@@ -2199,11 +2198,11 @@ export default function WorkerView() {
                                 {formatDateRangeShort(lv.start_date, lv.end_date)}
                               </div>
                               <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--w-muted)' }}>
-                                {lv.reason}
+                                {tr(lv.reason)}
                               </div>
                               {lv.status === 'rejected' && lv.manager_reason && (
                                 <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--w-red)', marginTop: 2 }}>
-                                  Rejected: {lv.manager_reason}
+                                  {t('rejected')}: {tr(lv.manager_reason)}
                                 </div>
                               )}
                             </div>
@@ -2212,7 +2211,7 @@ export default function WorkerView() {
                                 lv.status === 'approved' ? 'is-duty' : lv.status === 'pending' ? 'is-lunch' : 'is-absent'
                               }`}
                             >
-                              {lv.status === 'approved' ? 'Approved' : lv.status === 'pending' ? 'Pending' : 'Rejected'}
+                              {lv.status === 'approved' ? t('approved') : lv.status === 'pending' ? t('pending') : t('rejected')}
                             </span>
                           </div>
                         ))}
@@ -2258,6 +2257,8 @@ export default function WorkerView() {
           onOptimisticChange={handleOptimisticCompletion}
           origin={sopOrigin}
           closing={sopClosing}
+          lang={lang}
+          t={t}
         />
       )}
 
@@ -2298,7 +2299,7 @@ export default function WorkerView() {
           onClick={() => setHandoverSop(null)}
           role="dialog"
           aria-modal="true"
-          aria-label="Hand over task"
+          aria-label={t('handOverTask')}
         >
           <form
             className="w-modal-sheet"
@@ -2308,29 +2309,29 @@ export default function WorkerView() {
           >
             <div className="w-modal-head">
               <div>
-                <h2 className="w-modal-title">Hand over task</h2>
-                <div className="w-modal-sub">{handoverSop.title}</div>
+                <h2 className="w-modal-title">{t('handOverTask')}</h2>
+                <div className="w-modal-sub">{tr(handoverSop.title)}</div>
               </div>
-              <button type="button" className="w-icon-btn" onClick={() => setHandoverSop(null)} aria-label="Close">
+              <button type="button" className="w-icon-btn" onClick={() => setHandoverSop(null)} aria-label={t('cancel')}>
                 <X size={22} />
               </button>
             </div>
 
-            <div className="w-label" style={{ marginBottom: 8 }}>Select teammate</div>
+            <div className="w-label" style={{ marginBottom: 8 }}>{t('selectTeammate')}</div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
               {teammates
-                .filter((t) => t.id !== profile.id)
-                .map((t) => {
-                  const active = handoverTargetId === t.id;
+                .filter((tm) => tm.id !== profile.id)
+                .map((tm) => {
+                  const active = handoverTargetId === tm.id;
                   return (
                     <button
-                      key={t.id}
+                      key={tm.id}
                       type="button"
                       className={`m-chip-btn ${active ? 'active' : ''}`}
-                      onClick={() => setHandoverTargetId(t.id)}
+                      onClick={() => setHandoverTargetId(tm.id)}
                     >
                       {active ? '✓ ' : ''}
-                      {t.full_name}
+                      {tm.full_name}
                     </button>
                   );
                 })}
@@ -2339,7 +2340,7 @@ export default function WorkerView() {
             <div style={{ height: 12 }} />
             <div className="m-grid-2">
               <div>
-                <label className="w-label" htmlFor="ho-start">From</label>
+                <label className="w-label" htmlFor="ho-start">{t('from')}</label>
                 <input
                   id="ho-start"
                   type="date"
@@ -2349,7 +2350,7 @@ export default function WorkerView() {
                 />
               </div>
               <div>
-                <label className="w-label" htmlFor="ho-end">Until</label>
+                <label className="w-label" htmlFor="ho-end">{t('until')}</label>
                 <input
                   id="ho-end"
                   type="date"
@@ -2362,13 +2363,13 @@ export default function WorkerView() {
             </div>
 
             <div style={{ height: 12 }} />
-            <label className="w-label" htmlFor="ho-reason">Note (optional)</label>
+            <label className="w-label" htmlFor="ho-reason">{t('noteOptional')}</label>
             <input
               id="ho-reason"
               className="w-input"
               value={handoverReason}
               onChange={(e) => setHandoverReason(e.target.value)}
-              placeholder="e.g. On leave tomorrow"
+              placeholder={t('egOnLeave')}
             />
 
             {handoverErr && (
@@ -2379,11 +2380,11 @@ export default function WorkerView() {
 
             <div style={{ display: 'flex', gap: 8, marginTop: 18, justifyContent: 'flex-end' }}>
               <button type="button" className="w-btn w-btn-subtle w-btn-sm" onClick={() => setHandoverSop(null)}>
-                Cancel
+                {t('cancel')}
               </button>
               <button type="submit" className="w-btn w-btn-primary w-btn-sm" disabled={handoverBusy}>
                 <ArrowRightLeft size={15} />
-                <span>{handoverBusy ? 'Saving...' : 'Confirm handover'}</span>
+                <span>{handoverBusy ? t('saving') : t('confirmHandover')}</span>
               </button>
             </div>
           </form>
@@ -2397,7 +2398,7 @@ export default function WorkerView() {
           onClick={() => setShowLeaveModal(false)}
           role="dialog"
           aria-modal="true"
-          aria-label="Ask leave"
+          aria-label={t('askLeave')}
         >
           <form
             className="w-modal-sheet"
@@ -2407,17 +2408,17 @@ export default function WorkerView() {
           >
             <div className="w-modal-head">
               <div>
-                <h2 className="w-modal-title">Ask leave</h2>
-                <div className="w-modal-sub">Manager will approve or reply with a reason</div>
+                <h2 className="w-modal-title">{t('askLeave')}</h2>
+                <div className="w-modal-sub">{t('leaveModalSub')}</div>
               </div>
-              <button type="button" className="w-icon-btn" onClick={() => setShowLeaveModal(false)} aria-label="Close">
+              <button type="button" className="w-icon-btn" onClick={() => setShowLeaveModal(false)} aria-label={t('cancel')}>
                 <X size={22} />
               </button>
             </div>
 
             <div className="m-grid-2">
               <div>
-                <label className="w-label" htmlFor="lv-start">From date</label>
+                <label className="w-label" htmlFor="lv-start">{t('fromDate')}</label>
                 <input
                   id="lv-start"
                   type="date"
@@ -2430,7 +2431,7 @@ export default function WorkerView() {
                 />
               </div>
               <div>
-                <label className="w-label" htmlFor="lv-end">To date</label>
+                <label className="w-label" htmlFor="lv-end">{t('toDate')}</label>
                 <input
                   id="lv-end"
                   type="date"
@@ -2443,44 +2444,44 @@ export default function WorkerView() {
             </div>
 
             <div style={{ height: 12 }} />
-            <label className="w-label" htmlFor="lv-reason">Reason</label>
+            <label className="w-label" htmlFor="lv-reason">{t('reason')}</label>
             <textarea
               id="lv-reason"
               className="w-textarea"
               rows={2}
               value={leaveReason}
               onChange={(e) => setLeaveReason(e.target.value)}
-              placeholder="Write reason for leave..."
+              placeholder={t('leaveReasonPlaceholder')}
             />
 
-            {teammates.filter((t) => t.id !== profile.id).length > 0 && (
+            {teammates.filter((tm) => tm.id !== profile.id).length > 0 && (
               <>
                 <div style={{ height: 12 }} />
                 <div className="w-label" style={{ marginBottom: 4 }}>
-                  Hand over my tasks if approved (optional)
+                  {t('handOverIfApproved')}
                 </div>
                 <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--w-muted)', marginBottom: 7 }}>
-                  Tasks transfer only after manager approves your leave.
+                  {t('handOverIfApprovedNote')}
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                   {teammates
-                    .filter((t) => t.id !== profile.id)
-                    .map((t) => {
-                      const active = leaveHandoverIds.includes(t.id);
+                    .filter((tm) => tm.id !== profile.id)
+                    .map((tm) => {
+                      const active = leaveHandoverIds.includes(tm.id);
                       return (
                         <button
-                          key={t.id}
+                          key={tm.id}
                           type="button"
                           className={`m-chip-btn ${active ? 'active' : ''}`}
                           style={{ fontSize: 12.5, padding: '5px 11px' }}
                           onClick={() =>
                             setLeaveHandoverIds((prev) =>
-                              prev.includes(t.id) ? prev.filter((id) => id !== t.id) : [...prev, t.id]
+                              prev.includes(tm.id) ? prev.filter((id) => id !== tm.id) : [...prev, tm.id]
                             )
                           }
                         >
                           {active ? '✓ ' : ''}
-                          {t.full_name}
+                          {tm.full_name}
                         </button>
                       );
                     })}
@@ -2496,10 +2497,10 @@ export default function WorkerView() {
 
             <div style={{ display: 'flex', gap: 8, marginTop: 18, justifyContent: 'flex-end' }}>
               <button type="button" className="w-btn w-btn-subtle w-btn-sm" onClick={() => setShowLeaveModal(false)}>
-                Cancel
+                {t('cancel')}
               </button>
               <button type="submit" className="w-btn w-btn-primary w-btn-sm" disabled={leaveBusy}>
-                <span>{leaveBusy ? 'Sending...' : 'Send request'}</span>
+                <span>{leaveBusy ? t('sending') : t('sendRequest')}</span>
               </button>
             </div>
           </form>

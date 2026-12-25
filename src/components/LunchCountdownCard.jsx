@@ -1,5 +1,6 @@
 import { QrCode, UtensilsCrossed, AlertTriangle, Bell } from 'lucide-react';
 import { formatCountdownClock } from '../lib/lunchBreak.js';
+import { getT } from '../lib/i18n.js';
 
 const RING_SIZE = 196;
 const STROKE = 12;
@@ -11,7 +12,11 @@ export default function LunchCountdownCard({
   onScanQr,
   notificationPermission = 'unsupported',
   onEnableNotifications,
+  lang = 'en',
+  t: tProp = null,
 }) {
+  const t = tProp || getT(lang);
+
   if (
     !status ||
     status.phase === 'none' ||
@@ -41,14 +46,17 @@ export default function LunchCountdownCard({
       <div className="w-lunch-head">
         <span className="w-lunch-kicker">
           {isOverdue ? <AlertTriangle size={15} /> : <UtensilsCrossed size={15} />}
-          <span>{isOverdue ? 'Lunch time finished' : 'Lunch break'}</span>
+          <span>{isOverdue ? t('lunchTimeFinished') : t('lunchBreak')}</span>
         </span>
         <span className="w-lunch-window w-num">
           {status.startLabel} – {status.endLabel}
         </span>
       </div>
 
-      <div className="w-lunch-ring-wrap" aria-label={isOverdue ? 'Lunch time overdue' : `${timeText} remaining`}>
+      <div
+        className="w-lunch-ring-wrap"
+        aria-label={isOverdue ? t('lunchTimeFinished') : `${timeText} ${t('remaining')}`}
+      >
         <svg
           className="w-lunch-clock-svg"
           width={RING_SIZE}
@@ -81,17 +89,17 @@ export default function LunchCountdownCard({
         <div className="w-lunch-ring-center">
           <div className="w-lunch-clock-time w-num">{timeText}</div>
           <div className="w-lunch-clock-sub">
-            {isOverdue ? 'overdue' : isWarning ? 'hurry back' : 'remaining'}
+            {isOverdue ? t('overdue') : isWarning ? t('hurryBack') : t('remaining')}
           </div>
         </div>
       </div>
 
       <p className="w-lunch-msg">
         {isOverdue
-          ? 'Scan the outlet QR right now to return. A late-return alert has been sent to your manager.'
+          ? t('lunchOverdueMsg')
           : isWarning
-          ? 'Almost done — scan the outlet QR before the timer runs out.'
-          : 'Enjoy your meal. Scan the outlet QR before the timer ends.'}
+          ? t('lunchWarnMsg')
+          : t('lunchEnjoyMsg')}
       </p>
 
       <button
@@ -100,7 +108,7 @@ export default function LunchCountdownCard({
         onClick={onScanQr}
       >
         <QrCode size={18} />
-        <span>{isOverdue ? 'Scan QR now' : 'Scan QR to return'}</span>
+        <span>{isOverdue ? t('scanQrNow') : t('scanQrToReturn')}</span>
       </button>
 
       {notificationPermission === 'default' && onEnableNotifications && (
@@ -110,7 +118,7 @@ export default function LunchCountdownCard({
           onClick={onEnableNotifications}
         >
           <Bell size={14} />
-          <span>Show timer in notification bar</span>
+          <span>{t('showTimerInNotif')}</span>
         </button>
       )}
     </section>

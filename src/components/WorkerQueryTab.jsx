@@ -22,18 +22,14 @@ import {
 } from '../lib/queries.js';
 import { isLunchOverdueQuery } from '../lib/lunchBreak.js';
 import { dayKeyFor } from '../lib/api.js';
+import { getT, getLocaleForLang, useTextTranslator } from '../lib/i18n.js';
 
-const CATEGORIES = [
-  { id: 'issue', label: 'Issue' },
-  { id: 'supply', label: 'Supply' },
-  { id: 'shift', label: 'Shift' },
-  { id: 'question', label: 'Question' },
-];
+const CATEGORY_IDS = ['issue', 'supply', 'shift', 'question'];
 
-const formatWhen = (iso) => {
+const formatWhen = (iso, locale = undefined) => {
   if (!iso) return '';
   const d = new Date(iso);
-  return `${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · ${d.toLocaleTimeString([], {
+  return `${d.toLocaleDateString(locale, { month: 'short', day: 'numeric' })} · ${d.toLocaleTimeString(locale, {
     hour: 'numeric',
     minute: '2-digit',
   })}`;
@@ -50,7 +46,15 @@ export default function WorkerQueryTab({
   onAckChange,
   onScanLunchQr,
   lunchReturnedToday = false,
+  lang = 'en',
+  t: tProp = null,
 }) {
+  const t = tProp || getT(lang);
+  const locale = getLocaleForLang(lang);
+  const categories = useMemo(
+    () => CATEGORY_IDS.map((id) => ({ id, label: t(id) })),
+    [t]
+  );
   const [composerOpen, setComposerOpen] = useState(false);
   const [composerClosing, setComposerClosing] = useState(false);
   const [category, setCategory] = useState('issue');
@@ -107,7 +111,7 @@ export default function WorkerQueryTab({
     e.preventDefault();
     const trimmed = message.trim();
     if (!trimmed) {
-      setError('Write a short message first.');
+      setError(t('writeShortMsgFirst'));
       return;
     }
     setBusy(true);
@@ -128,7 +132,7 @@ export default function WorkerQueryTab({
 
     setMessage('');
     setCategory('issue');
-    showToast('Sent to your manager');
+    showToast(t('sentToManager'));
     closeComposer();
     onCreated?.();
   };
@@ -136,7 +140,7 @@ export default function WorkerQueryTab({
   const handleAcknowledge = (q) => {
     acknowledgeQuery(profile.id, q);
     onAckChange?.();
-    showToast('Acknowledged');
+    showToast(t('acknowledged'));
   };
 
   const openInlineReply = (q) => {
@@ -154,7 +158,7 @@ export default function WorkerQueryTab({
     e.preventDefault();
     const trimmed = replyDraft.trim();
     if (!trimmed) {
-      setReplyError('Write a short response first.');
+      setReplyError(t('writeShortReplyFirst'));
       return;
     }
 
@@ -184,7 +188,7 @@ export default function WorkerQueryTab({
     onAckChange?.();
     setReplyingId(null);
     setReplyDraft('');
-    showToast('Response sent');
+    showToast(t('responseSent'));
     onCreated?.();
   };
 
@@ -237,6 +241,17 @@ export default function WorkerQueryTab({
   const actionCount = enrichedQueries.filter((i) => i.needsAction).length;
   const waitingCount = enrichedQueries.filter((i) => !i.isReplied && !i.isOverdueAlert && !i.isLunchAlert).length;
 
+  const dynamicTexts = useMemo(() => {
+    const arr = [];
+    enrichedQueries.forEach((item) => {
+      if (item.q?.message) arr.push(item.q.message);
+      if (item.q?.manager_reply) arr.push(item.q.manager_reply);
+      if (item.overdueTitle) arr.push(item.overdueTitle);
+    });
+    return arr;
+  }, [enrichedQueries]);
+  const tr = useTextTranslator(dynamicTexts, lang);
+
   const floatingControls =
     typeof document !== 'undefined'
       ? createPortal(
@@ -245,10 +260,10 @@ export default function WorkerQueryTab({
               type="button"
               className="w-query-fab"
               onClick={openComposer}
-              aria-label="Ask or report a query"
+              aria-label={t('askReportBtn')}
             >
               <Plus size={22} strokeWidth={2.6} />
-              <span>Ask / Report</span>
+              <span>{t('askReportBtn')}</span>
             </button>
 
             {composerOpen && (
@@ -257,7 +272,7 @@ export default function WorkerQueryTab({
                 onClick={closeComposer}
                 role="dialog"
                 aria-modal="true"
-                aria-label="Ask or report"
+                aria-label={t('askReportBtn')}
               >
                 <form
                   className={`w-modal-sheet ${composerClosing ? 'closing' : ''}`}
@@ -267,23 +282,23 @@ export default function WorkerQueryTab({
                 >
                   <div className="w-modal-head">
                     <div>
-                      <h2 className="w-modal-title">Ask or report</h2>
+                      <h2 className="w-modal-title">{t('askReportBtn')}</h2>
                       <div className="w-modal-sub">
-                        Send a quick note straight to your manager or owner.
+                        {t('askReportSub')}
                       </div>
                     </div>
                     <button
                       type="button"
                       className="w-icon-btn"
                       onClick={closeComposer}
-                      aria-label="Close"
+                      aria-label={t('cancel')}
                     >
                       <X size={22} />
                     </button>
                   </div>
 
-                  <div className="w-cat-row" role="group" aria-label="Message type">
-                    {CATEGORIES.map((c) => (
+                  <div className="w-cat-row" role="group" aria-label={t('messageLabel')}>
+                    {categories.map((c) => (
                       <button
                         key={c.id}
                         type="button"
@@ -296,7 +311,7 @@ export default function WorkerQueryTab({
                   </div>
 
                   <label className="w-label" htmlFor="query-message">
-                    Message
+                    {t('messageLabel')}
                   </label>
                   <textarea
                     ref={inputRef}
@@ -308,7 +323,7 @@ export default function WorkerQueryTab({
                       setMessage(e.target.value);
                       if (error) setError('');
                     }}
-                    placeholder="Tell your manager what you need..."
+                    placeholder={t('tellManagerPlaceholder')}
                   />
 
                   {error && (
@@ -332,7 +347,7 @@ export default function WorkerQueryTab({
                       style={{ flex: 1 }}
                       onClick={closeComposer}
                     >
-                      Cancel
+                      {t('cancel')}
                     </button>
                     <button
                       type="submit"
@@ -341,7 +356,7 @@ export default function WorkerQueryTab({
                       style={{ flex: 2 }}
                     >
                       <Send size={17} />
-                      <span>{busy ? 'Sending...' : 'Send to manager'}</span>
+                      <span>{busy ? t('sending') : t('sendToManager')}</span>
                     </button>
                   </div>
                 </form>
@@ -364,16 +379,16 @@ export default function WorkerQueryTab({
             color: 'var(--w-ink)',
           }}
         >
-          Queries
+          {t('queriesTitle')}
         </h1>
         <div className="m-meta-line w-num">
           {actionCount > 0
-            ? `${actionCount} to review · ${queries.length} total`
+            ? `${actionCount} ${t('toReview')} · ${queries.length} ${t('total')}`
             : waitingCount > 0
-            ? `All caught up · ${waitingCount} awaiting reply`
+            ? `${t('allCaughtUp')} · ${waitingCount} ${t('awaitingReply')}`
             : queries.length > 0
-            ? `All caught up · ${queries.length} total`
-            : 'Raise a question or report an issue anytime'}
+            ? `${t('allCaughtUp')} · ${queries.length} ${t('total')}`
+            : t('raiseQuestionSub')}
         </div>
       </div>
 
@@ -402,16 +417,16 @@ export default function WorkerQueryTab({
       {enrichedQueries.length === 0 ? (
         <div className="w-query-card" style={{ textAlign: 'center', alignItems: 'center', padding: '44px 20px' }}>
           <MessageCircle size={28} color="#52524e" />
-          <div style={{ fontSize: 17.5, fontWeight: 800, color: '#141414' }}>No queries yet</div>
+          <div style={{ fontSize: 17.5, fontWeight: 800, color: '#141414' }}>{t('noQueriesYet')}</div>
           <div style={{ fontSize: 14.5, fontWeight: 600, color: '#52524e' }}>
-            Tap Ask / Report below to message your manager or owner.
+            {t('tapAskReport')}
           </div>
         </div>
       ) : (
         <div className="w-task-list">
           {enrichedQueries.map(
             ({ q, isLunchAlert, isOverdueAlert, isReplied, overdueTitle, matchedSop, isTaskDone, isAcked, needsAction }) => {
-              const catLabel = CATEGORIES.find((c) => c.id === q.category)?.label || 'Question';
+              const catLabel = categories.find((c) => c.id === q.category)?.label || t('question');
               const isAlert = isOverdueAlert || isLunchAlert;
               const isInlineOpen = replyingId === q.id;
               const canDoTask = Boolean(isOverdueAlert && matchedSop && !isTaskDone && onOpenTask);
@@ -439,37 +454,37 @@ export default function WorkerQueryTab({
                         <AlertTriangle size={14} color="#dc2626" />
                       )}
                       <span>
-                        {isLunchAlert ? 'Lunch break' : isOverdueAlert ? 'Delayed task' : catLabel} · {formatWhen(q.created_at)}
+                        {isLunchAlert ? t('lunchBreak') : isOverdueAlert ? t('delayedTask') : catLabel} · {formatWhen(q.created_at, locale)}
                       </span>
                     </span>
 
                     {isAlert && isTaskDone ? (
                       <span className="w-query-pill is-done">
                         <Check size={12} strokeWidth={3} />
-                        <span>{isLunchAlert ? 'Returned' : 'Task done'}</span>
+                        <span>{isLunchAlert ? t('returned') : t('taskDone')}</span>
                       </span>
                     ) : isReplied && !isAcked ? (
-                      <span className="w-query-pill is-new">New reply</span>
+                      <span className="w-query-pill is-new">{t('newReply')}</span>
                     ) : isAlert && !isAcked ? (
-                      <span className="w-query-pill is-overdue">Action needed</span>
+                      <span className="w-query-pill is-overdue">{t('actionNeeded')}</span>
                     ) : isAcked ? (
                       <span className="w-query-pill is-done">
                         <Check size={12} strokeWidth={3} />
-                        <span>Acknowledged</span>
+                        <span>{t('acknowledged')}</span>
                       </span>
                     ) : (
-                      <span className="w-query-pill is-wait">Sent · waiting</span>
+                      <span className="w-query-pill is-wait">{t('sentWaiting')}</span>
                     )}
                   </div>
 
-                  <div className="w-query-message">{q.message}</div>
+                  <div className="w-query-message">{tr(q.message)}</div>
 
                   {isReplied && (
                     <div className={`w-query-reply ${!isAcked ? 'is-new' : ''}`}>
                       <div className="w-query-reply-head w-num">
-                        Manager / Owner reply{q.replied_at ? ` · ${formatWhen(q.replied_at)}` : ''}
+                        {t('managerOwnerReply')}{q.replied_at ? ` · ${formatWhen(q.replied_at, locale)}` : ''}
                       </div>
-                      <div className="w-query-reply-body">{q.manager_reply}</div>
+                      <div className="w-query-reply-body">{tr(q.manager_reply)}</div>
                     </div>
                   )}
 
@@ -480,10 +495,10 @@ export default function WorkerQueryTab({
                     >
                       <label className="w-label" htmlFor={`inline-reply-${q.id}`} style={{ marginBottom: 0 }}>
                         {isLunchAlert
-                          ? 'Explain late return from lunch'
+                          ? t('explainLateLunch')
                           : isOverdueAlert
-                          ? 'Respond about this delayed task'
-                          : 'Send a follow-up response'}
+                          ? t('respondDelayedTask')
+                          : t('sendFollowUp')}
                       </label>
                       <textarea
                         id={`inline-reply-${q.id}`}
@@ -496,8 +511,8 @@ export default function WorkerQueryTab({
                         }}
                         placeholder={
                           isAlert
-                            ? 'Add an update (e.g. back at outlet now...)'
-                            : 'Write a quick reply...'
+                            ? t('addUpdatePlaceholder')
+                            : t('writeReplyPlaceholder')
                         }
                       />
                       {replyError && (
@@ -515,7 +530,7 @@ export default function WorkerQueryTab({
                             setReplyError('');
                           }}
                         >
-                          Cancel
+                          {t('cancel')}
                         </button>
                         <button
                           type="submit"
@@ -523,7 +538,7 @@ export default function WorkerQueryTab({
                           disabled={replyBusy}
                         >
                           <Send size={14} />
-                          <span>{replyBusy ? 'Sending...' : 'Send'}</span>
+                          <span>{replyBusy ? t('sending') : t('send')}</span>
                         </button>
                       </div>
                     </form>
@@ -537,7 +552,7 @@ export default function WorkerQueryTab({
                             onClick={(e) => onOpenTask(matchedSop, e)}
                           >
                             <Play size={14} fill="currentColor" />
-                            <span>Do task</span>
+                            <span>{t('doTask')}</span>
                           </button>
                         )}
                         {canScanLunch && (
@@ -547,7 +562,7 @@ export default function WorkerQueryTab({
                             onClick={(e) => onScanLunchQr(e)}
                           >
                             <QrCode size={14} />
-                            <span>Scan QR</span>
+                            <span>{t('scanQr')}</span>
                           </button>
                         )}
                         {showAckBtn && (
@@ -557,7 +572,7 @@ export default function WorkerQueryTab({
                             onClick={() => handleAcknowledge(q)}
                           >
                             <Check size={15} strokeWidth={2.8} />
-                            <span>Acknowledge</span>
+                            <span>{t('acknowledge')}</span>
                           </button>
                         )}
                         <button
@@ -566,7 +581,7 @@ export default function WorkerQueryTab({
                           onClick={() => openInlineReply(q)}
                         >
                           <CornerUpLeft size={14} />
-                          <span>Respond</span>
+                          <span>{t('respond')}</span>
                         </button>
                       </div>
                     )

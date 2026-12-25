@@ -12,8 +12,10 @@ import {
   SlidersHorizontal,
   ArrowRightLeft,
   CalendarOff,
+  Camera,
 } from 'lucide-react';
 import { buildStaffActivityLogs } from '../lib/activityLogs.js';
+import { CompletionViewer, PhotoLightboxModal } from './TodayProgress.jsx';
 
 const CATEGORY_FILTERS = [
   { id: 'all', label: 'All' },
@@ -85,14 +87,58 @@ export default function StaffLogsPage({
   noticeAcks = [],
   handovers = [],
   leaves = [],
+  restaurantId = '',
+  managerId = '',
+  onReviewed = null,
 }) {
   const [search, setSearch] = useState('');
   const [selectedWorkerId, setSelectedWorkerId] = useState('all');
   const [category, setCategory] = useState('all');
   const [range, setRange] = useState('today');
   const [showFilters, setShowFilters] = useState(false);
+  const [viewing, setViewing] = useState(null);
+  const [viewOrigin, setViewOrigin] = useState(null);
+  const [viewClosing, setViewClosing] = useState(false);
+  const [activePhoto, setActivePhoto] = useState(null);
+  const closeTimerRef = useRef(null);
 
   const filterWrapRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
+    };
+  }, []);
+
+  const openLogTask = (entry, e) => {
+    if (!entry?.completion || !entry?.sop || !entry?.worker) return;
+    if (closeTimerRef.current) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+    const rect = e?.currentTarget?.getBoundingClientRect?.();
+    setViewOrigin(rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : null);
+    setViewClosing(false);
+    setViewing({
+      id: entry.id,
+      sop: entry.sop,
+      worker: entry.worker,
+      department: entry.taskDepartment || entry.department || 'General',
+      completion: entry.completion,
+      review: entry.review,
+      handedOverFrom: null,
+    });
+  };
+
+  const closeLogTask = () => {
+    if (viewClosing) return;
+    setViewClosing(true);
+    closeTimerRef.current = window.setTimeout(() => {
+      setViewing(null);
+      setViewClosing(false);
+      closeTimerRef.current = null;
+    }, 220);
+  };
 
   useEffect(() => {
     if (!showFilters) return undefined;
@@ -426,11 +472,22 @@ export default function StaffLogsPage({
                       : entry.severity === 'ok'
                       ? '#16a34a'
                       : '#111317';
+                  const canOpenTask = Boolean(entry.completion && entry.sop && entry.worker);
+                  const hasPhotos = Number(entry.photoCount || 0) > 0;
                   return (
                     <div
                       key={entry.id}
-                      className="logs-solid-card"
+                      className={`logs-solid-card ${canOpenTask ? 'is-clickable' : ''}`}
                       style={{ background: cardBg }}
+                      role={canOpenTask ? 'button' : undefined}
+                      tabIndex={canOpenTask ? 0 : undefined}
+                      onClick={(e) => canOpenTask && openLogTask(entry, e)}
+                      onKeyDown={(e) => {
+                        if (canOpenTask && (e.key === 'Enter' || e.key === ' ')) {
+                          e.preventDefault();
+                          openLogTask(entry, e);
+                        }
+                      }}
                     >
                       <span className="logs-solid-icon" aria-hidden="true">
                         <Icon size={16} strokeWidth={2.5} />
@@ -445,9 +502,17 @@ export default function StaffLogsPage({
                           <div className="logs-solid-reason">{entry.reason}</div>
                         ) : null}
                       </div>
-                      <span className="logs-solid-when w-num">
-                        {formatLogTime(entry.timestamp)}
-                      </span>
+                      <div className="logs-solid-right">
+                        <span className="logs-solid-when w-num">
+                          {formatLogTime(entry.timestamp)}
+                        </span>
+                        {hasPhotos && (
+                          <span className="logs-photo-pill w-num" aria-label={`${entry.photoCount} photo${entry.photoCount === 1 ? '' : 's'} attached`}>
+                            <Camera size={11} strokeWidth={2.5} />
+                            <span>{entry.photoCount}</span>
+                          </span>
+                        )}
+                      </div>
                     </div>
                   );
                 })}
@@ -455,6 +520,26 @@ export default function StaffLogsPage({
             </section>
           ))}
         </div>
+      )}
+
+      {viewing && (
+        <CompletionViewer
+          viewing={viewing}
+          restaurantId={restaurantId || viewing.worker?.restaurant_id || ''}
+          managerId={managerId}
+          origin={viewOrigin}
+          closing={viewClosing}
+          onClose={closeLogTask}
+          onReviewed={() => {
+            if (onReviewed) onReviewed();
+            closeLogTask();
+          }}
+          onOpenPhoto={(url) => setActivePhoto(url)}
+        />
+      )}
+
+      {activePhoto && (
+        <PhotoLightboxModal url={activePhoto} onClose={() => setActivePhoto(null)} />
       )}
     </div>
   );

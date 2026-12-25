@@ -1,3 +1,4 @@
+import { useEffect, useMemo, useState } from 'react';
 import { supabase } from './supabase.js';
 
 export const WORKER_LANG_KEY = 'sop_fast_worker_lang_v1';
@@ -124,6 +125,87 @@ const DICT = {
     required: 'Required',
     optional: 'Optional',
     done: 'Done',
+    ofDone: 'done',
+    redoRequestedByManager: 'Redo requested by manager',
+    backToTasks: 'Back to tasks',
+    markComplete: 'Mark complete',
+    submitting: 'Submitting...',
+    finishAllStepsFirst: 'Finish all steps first',
+    // Notices & Holidays & Greeting
+    noticeFromManager: 'Notice from manager',
+    allCaughtUpToday: 'All caught up for today.',
+    oneTaskLeft: 'Just 1 easy checklist left today.',
+    manyTasksLeft: 'checklists ready whenever you are.',
+    nextCheckDue: 'Next check due',
+    repeatingStep: 'repeating step',
+    repeatingSteps: 'repeating steps',
+    egOnLeave: 'e.g. On leave tomorrow',
+    // Query tab
+    queriesTitle: 'Queries',
+    toReview: 'to review',
+    total: 'total',
+    awaitingReply: 'awaiting reply',
+    raiseQuestionSub: 'Raise a question or report an issue anytime',
+    noQueriesYet: 'No queries yet',
+    tapAskReport: 'Tap Ask / Report below to message your manager or owner.',
+    askReportBtn: 'Ask / Report',
+    askReportSub: 'Send a quick note straight to your manager or owner.',
+    messageLabel: 'Message',
+    tellManagerPlaceholder: 'Tell your manager what you need...',
+    sendToManager: 'Send to manager',
+    sentToManager: 'Sent to your manager',
+    acknowledged: 'Acknowledged',
+    lunchBreak: 'Lunch break',
+    delayedTask: 'Delayed task',
+    taskDone: 'Task done',
+    returned: 'Returned',
+    newReply: 'New reply',
+    actionNeeded: 'Action needed',
+    sentWaiting: 'Sent · waiting',
+    managerOwnerReply: 'Manager / Owner reply',
+    explainLateLunch: 'Explain late return from lunch',
+    respondDelayedTask: 'Respond about this delayed task',
+    sendFollowUp: 'Send a follow-up response',
+    addUpdatePlaceholder: 'Add an update (e.g. back at outlet now...)',
+    writeReplyPlaceholder: 'Write a quick reply...',
+    doTask: 'Do task',
+    scanQr: 'Scan QR',
+    respond: 'Respond',
+    responseSent: 'Response sent',
+    writeShortMsgFirst: 'Write a short message first.',
+    writeShortReplyFirst: 'Write a short response first.',
+    // Attendance tab
+    thisWeek: 'This week',
+    notCheckedInToday: 'Not checked in yet today',
+    last7Days: 'Last 7 days',
+    today: 'Today',
+    noRecord: 'No record',
+    inShort: 'In',
+    outShort: 'Out',
+    earlyShort: 'Early',
+    weeklyPresence: 'Weekly presence',
+    thisMonth: 'this month',
+    taskSingle: 'task',
+    taskPlural: 'tasks',
+    stepsDoneShort: 'steps done',
+    mon: 'Mon',
+    tue: 'Tue',
+    wed: 'Wed',
+    thu: 'Thu',
+    fri: 'Fri',
+    sat: 'Sat',
+    sun: 'Sun',
+    // Lunch card
+    lunchTimeFinished: 'Lunch time finished',
+    overdue: 'overdue',
+    hurryBack: 'hurry back',
+    remaining: 'remaining',
+    lunchOverdueMsg: 'Scan the outlet QR right now to return. A late-return alert has been sent to your manager.',
+    lunchWarnMsg: 'Almost done — scan the outlet QR before the timer runs out.',
+    lunchEnjoyMsg: 'Enjoy your meal. Scan the outlet QR before the timer ends.',
+    scanQrNow: 'Scan QR now',
+    scanQrToReturn: 'Scan QR to return',
+    showTimerInNotif: 'Show timer in notification bar',
   },
 
   hi: {
@@ -228,6 +310,83 @@ const DICT = {
     required: 'जरूरी',
     optional: 'वैकल्पिक',
     done: 'हो गया',
+    ofDone: 'पूरे',
+    redoRequestedByManager: 'मैनेजर ने फिर से करने को कहा',
+    backToTasks: 'काम की सूची पर वापस',
+    markComplete: 'पूरा मार्क करें',
+    submitting: 'भेज रहे हैं...',
+    finishAllStepsFirst: 'पहले सभी चरण पूरे करें',
+    noticeFromManager: 'मैनेजर की सूचना',
+    allCaughtUpToday: 'आज के सभी काम पूरे हो गए।',
+    oneTaskLeft: 'आज सिर्फ 1 काम बाकी है।',
+    manyTasksLeft: 'काम आज करने के लिए तैयार हैं।',
+    nextCheckDue: 'अगली जाँच बाकी',
+    repeatingStep: 'दोहराने वाला चरण',
+    repeatingSteps: 'दोहराने वाले चरण',
+    egOnLeave: 'जैसे: कल छुट्टी पर',
+    queriesTitle: 'सवाल / शिकायतें',
+    toReview: 'देखने बाकी',
+    total: 'कुल',
+    awaitingReply: 'जवाब बाकी',
+    raiseQuestionSub: 'कभी भी सवाल पूछें या समस्या बताएं',
+    noQueriesYet: 'अभी कोई सवाल नहीं है',
+    tapAskReport: 'मैनेजर या मालिक को संदेश भेजने के लिए नीचे बटन दबाएँ।',
+    askReportBtn: 'पूछें / बताएं',
+    askReportSub: 'अपने मैनेजर या मालिक को तुरंत संदेश भेजें।',
+    messageLabel: 'संदेश',
+    tellManagerPlaceholder: 'मैनेजर को बताएं कि आपको क्या चाहिए...',
+    sendToManager: 'मैनेजर को भेजें',
+    sentToManager: 'मैनेजर को भेज दिया गया',
+    acknowledged: 'समझ लिया',
+    lunchBreak: 'लंच ब्रेक',
+    delayedTask: 'देर वाला काम',
+    taskDone: 'काम पूरा हुआ',
+    returned: 'लौट आए',
+    newReply: 'नया जवाब',
+    actionNeeded: 'कार्रवाई जरूरी',
+    sentWaiting: 'भेजा · प्रतीक्षा',
+    managerOwnerReply: 'मैनेजर / मालिक का जवाब',
+    explainLateLunch: 'लंच से देरी का कारण बताएं',
+    respondDelayedTask: 'देरी वाले काम का जवाब दें',
+    sendFollowUp: 'जवाब भेजें',
+    addUpdatePlaceholder: 'अपडेट लिखें (जैसे: अब वापस आ गया...)',
+    writeReplyPlaceholder: 'जल्दी जवाब लिखें...',
+    doTask: 'काम करें',
+    scanQr: 'QR स्कैन करें',
+    respond: 'जवाब दें',
+    responseSent: 'जवाब भेज दिया',
+    writeShortMsgFirst: 'पहले एक छोटा संदेश लिखें।',
+    writeShortReplyFirst: 'पहले छोटा जवाब लिखें।',
+    thisWeek: 'इस हफ्ते',
+    notCheckedInToday: 'आज अभी चेक इन नहीं हुआ',
+    last7Days: 'पिछले 7 दिन',
+    today: 'आज',
+    noRecord: 'कोई रिकॉर्ड नहीं',
+    inShort: 'इन',
+    outShort: 'आउट',
+    earlyShort: 'जल्दी',
+    weeklyPresence: 'साप्ताहिक उपस्थिति',
+    thisMonth: 'इस महीने',
+    taskSingle: 'काम',
+    taskPlural: 'काम',
+    stepsDoneShort: 'चरण पूरे',
+    mon: 'सोम',
+    tue: 'मंगल',
+    wed: 'बुध',
+    thu: 'गुरु',
+    fri: 'शुक्र',
+    sat: 'शनि',
+    sun: 'रवि',
+    lunchTimeFinished: 'लंच का समय खत्म',
+    overdue: 'देरी',
+    hurryBack: 'जल्दी लौटें',
+    remaining: 'बाकी',
+    lunchOverdueMsg: 'तुरंत आउटलेट QR स्कैन करें। मैनेजर को देर की सूचना भेज दी गई है।',
+    lunchWarnMsg: 'समय खत्म होने वाला है — QR स्कैन कर लें।',
+    lunchEnjoyMsg: 'भोजन का आनंद लें। समय खत्म होने से पहले QR स्कैन करें।',
+    scanQrNow: 'अभी QR स्कैन करें',
+    scanQrToReturn: 'वापसी के लिए QR स्कैन करें',
+    showTimerInNotif: 'नोटिफिकेशन में टाइमर दिखाएं',
   },
 
   kn: {
@@ -332,6 +491,83 @@ const DICT = {
     required: 'ಕಡ್ಡಾಯ',
     optional: 'ಐಚ್ಛಿಕ',
     done: 'ಮುಗಿಯಿತು',
+    ofDone: 'ಪೂರ್ಣ',
+    redoRequestedByManager: 'ಮ್ಯಾನೇಜರ್ ಮತ್ತೆ ಮಾಡಲು ತಿಳಿಸಿದ್ದಾರೆ',
+    backToTasks: 'ಕೆಲಸಗಳಿಗೆ ಹಿಂದಿರುಗಿ',
+    markComplete: 'ಪೂರ್ಣ ಎಂದು ಗುರುತಿಸಿ',
+    submitting: 'ಸಲ್ಲಿಸಲಾಗುತ್ತಿದೆ...',
+    finishAllStepsFirst: 'ಮೊದಲು ಎಲ್ಲಾ ಹಂತಗಳನ್ನು ಪೂರ್ಣಗೊಳಿಸಿ',
+    noticeFromManager: 'ಮ್ಯಾನೇಜರ್ ಸೂಚನೆ',
+    allCaughtUpToday: 'ಇಂದಿನ ಎಲ್ಲಾ ಕೆಲಸಗಳು ಪೂರ್ಣ.',
+    oneTaskLeft: 'ಇಂದು ಕೇವಲ 1 ಕೆಲಸ ಬಾಕಿ ಇದೆ.',
+    manyTasksLeft: 'ಕೆಲಸಗಳು ಸಿದ್ಧವಾಗಿವೆ.',
+    nextCheckDue: 'ಮುಂದಿನ ತಪಾಸಣೆ ಬಾಕಿ',
+    repeatingStep: 'ಮರುಕಳಿಸುವ ಹಂತ',
+    repeatingSteps: 'ಮರುಕಳಿಸುವ ಹಂತಗಳು',
+    egOnLeave: 'ಉದಾ: ನಾಳೆ ರಜೆಯಲ್ಲಿದ್ದೇನೆ',
+    queriesTitle: 'ಪ್ರಶ್ನೆಗಳು',
+    toReview: 'ಪರಿಶೀಲನೆಗೆ',
+    total: 'ಒಟ್ಟು',
+    awaitingReply: 'ಉತ್ತರ ಬಾಕಿ',
+    raiseQuestionSub: 'ಯಾವಾಗ ಬೇಕಾದರೂ ಪ್ರಶ್ನೆ ಕೇಳಿ ಅಥವಾ ಸಮಸ್ಯೆ ತಿಳಿಸಿ',
+    noQueriesYet: 'ಇನ್ನೂ ಪ್ರಶ್ನೆಗಳಿಲ್ಲ',
+    tapAskReport: 'ಮ್ಯಾನೇಜರ್‌ಗೆ ಸಂದೇಶ ಕಳುಹಿಸಲು ಕೆಳಗೆ ಒತ್ತಿರಿ.',
+    askReportBtn: 'ಕೇಳಿ / ವರದಿ ಮಾಡಿ',
+    askReportSub: 'ಮ್ಯಾನೇಜರ್ ಅಥವಾ ಮಾಲೀಕರಿಗೆ ತಕ್ಷಣ ಸಂದೇಶ ಕಳುಹಿಸಿ.',
+    messageLabel: 'ಸಂದೇಶ',
+    tellManagerPlaceholder: 'ನಿಮಗೆ ಏನು ಬೇಕು ಎಂದು ಬರೆಯಿರಿ...',
+    sendToManager: 'ಮ್ಯಾನೇಜರ್‌ಗೆ ಕಳುಹಿಸಿ',
+    sentToManager: 'ಮ್ಯಾನೇಜರ್‌ಗೆ ಕಳುಹಿಸಲಾಗಿದೆ',
+    acknowledged: 'ತಿಳಿಯಿತು',
+    lunchBreak: 'ಊಟದ ವಿರಾಮ',
+    delayedTask: 'ತಡವಾದ ಕೆಲಸ',
+    taskDone: 'ಕೆಲಸ ಪೂರ್ಣ',
+    returned: 'ಹಿಂತಿರುಗಿದ್ದಾರೆ',
+    newReply: 'ಹೊಸ ಉತ್ತರ',
+    actionNeeded: 'ಕ್ರಮ ಅಗತ್ಯ',
+    sentWaiting: 'ಕಳುಹಿಸಲಾಗಿದೆ · ನಿರೀಕ್ಷೆ',
+    managerOwnerReply: 'ಮ್ಯಾನೇಜರ್ / ಮಾಲೀಕರ ಉತ್ತರ',
+    explainLateLunch: 'ಊಟದಿಂದ ತಡವಾಗಿ ಬಂದ ಕಾರಣ ಬರೆಯಿರಿ',
+    respondDelayedTask: 'ತಡವಾದ ಕೆಲಸಕ್ಕೆ ಉತ್ತರಿಸಿ',
+    sendFollowUp: 'ಉತ್ತರ ಕಳುಹಿಸಿ',
+    addUpdatePlaceholder: 'ಅಪ್‌ಡೇಟ್ ಬರೆಯಿರಿ...',
+    writeReplyPlaceholder: 'ಸಣ್ಣ ಉತ್ತರ ಬರೆಯಿರಿ...',
+    doTask: 'ಕೆಲಸ ಮಾಡಿ',
+    scanQr: 'QR ಸ್ಕ್ಯಾನ್',
+    respond: 'ಉತ್ತರಿಸಿ',
+    responseSent: 'ಉತ್ತರ ಕಳುಹಿಸಲಾಗಿದೆ',
+    writeShortMsgFirst: 'ಮೊದಲು ಸಣ್ಣ ಸಂದೇಶ ಬರೆಯಿರಿ.',
+    writeShortReplyFirst: 'ಮೊದಲು ಸಣ್ಣ ಉತ್ತರ ಬರೆಯಿರಿ.',
+    thisWeek: 'ಈ ವಾರ',
+    notCheckedInToday: 'ಇಂದು ಇನ್ನೂ ಚೆಕ್ ಇನ್ ಆಗಿಲ್ಲ',
+    last7Days: 'ಕಳೆದ 7 ದಿನಗಳು',
+    today: 'ಇಂದು',
+    noRecord: 'ದಾಖಲೆ ಇಲ್ಲ',
+    inShort: 'ಇನ್',
+    outShort: 'ಔಟ್',
+    earlyShort: 'ಬೇಗ',
+    weeklyPresence: 'ವಾರದ ಹಾಜರಾತಿ',
+    thisMonth: 'ಈ ತಿಂಗಳು',
+    taskSingle: 'ಕೆಲಸ',
+    taskPlural: 'ಕೆಲಸಗಳು',
+    stepsDoneShort: 'ಹಂತಗಳು ಪೂರ್ಣ',
+    mon: 'ಸೋಮ',
+    tue: 'ಮಂಗಳ',
+    wed: 'ಬುಧ',
+    thu: 'ಗುರು',
+    fri: 'ಶುಕ್ರ',
+    sat: 'ಶನಿ',
+    sun: 'ಭಾನು',
+    lunchTimeFinished: 'ಊಟದ ಸಮಯ ಮುಗಿದಿದೆ',
+    overdue: 'ತಡವಾಗಿದೆ',
+    hurryBack: 'ಬೇಗ ಬನ್ನಿ',
+    remaining: 'ಬಾಕಿ ಇದೆ',
+    lunchOverdueMsg: 'ತಕ್ಷಣ ಔಟ್‌ಲೆಟ್ QR ಸ್ಕ್ಯಾನ್ ಮಾಡಿ. ಮ್ಯಾನೇಜರ್‌ಗೆ ತಡದ ಸೂಚನೆ ಕಳುಹಿಸಲಾಗಿದೆ.',
+    lunchWarnMsg: 'ಸಮಯ ಮುಗಿಯುತ್ತಿದೆ — QR ಸ್ಕ್ಯಾನ್ ಮಾಡಿ.',
+    lunchEnjoyMsg: 'ಊಟ ಮಾಡಿ. ಸಮಯ ಮುಗಿಯುವ ಮೊದಲು QR ಸ್ಕ್ಯಾನ್ ಮಾಡಿ.',
+    scanQrNow: 'ಈಗ QR ಸ್ಕ್ಯಾನ್ ಮಾಡಿ',
+    scanQrToReturn: 'ಹಿಂತಿರುಗಲು QR ಸ್ಕ್ಯಾನ್ ಮಾಡಿ',
+    showTimerInNotif: 'ನೋಟಿಫಿಕೇಶನ್‌ನಲ್ಲಿ ಟೈಮರ್ ತೋರಿಸಿ',
   },
 
   ta: {
@@ -436,6 +672,83 @@ const DICT = {
     required: 'கட்டாயம்',
     optional: 'விருப்பம்',
     done: 'முடிந்தது',
+    ofDone: 'முடிந்தது',
+    redoRequestedByManager: 'மேலாளர் மீண்டும் செய்ய கேட்டுள்ளார்',
+    backToTasks: 'பணிகளுக்கு திரும்பு',
+    markComplete: 'முடிந்தது என குறி',
+    submitting: 'சமர்ப்பிக்கிறது...',
+    finishAllStepsFirst: 'முதலில் எல்லா படிகளையும் முடி',
+    noticeFromManager: 'மேலாளர் அறிவிப்பு',
+    allCaughtUpToday: 'இன்றைய அனைத்து பணிகளும் முடிந்தன.',
+    oneTaskLeft: 'இன்று 1 பணி மட்டுமே உள்ளது.',
+    manyTasksLeft: 'பணிகள் தயாராக உள்ளன.',
+    nextCheckDue: 'அடுத்த சரிபார்ப்பு',
+    repeatingStep: 'மீண்டும் செய்யும் படி',
+    repeatingSteps: 'மீண்டும் செய்யும் படிகள்',
+    egOnLeave: 'எ.கா: நாளை விடுப்பு',
+    queriesTitle: 'கேள்விகள்',
+    toReview: 'பார்க்க',
+    total: 'மொத்தம்',
+    awaitingReply: 'பதில் நிலுவை',
+    raiseQuestionSub: 'எப்போது வேண்டுமானாலும் கேள்வி கேளுங்கள்',
+    noQueriesYet: 'கேள்விகள் இல்லை',
+    tapAskReport: 'மேலாளருக்கு செய்தி அனுப்ப கீழே தட்டவும்.',
+    askReportBtn: 'கேள் / புகார்',
+    askReportSub: 'மேலாளர் அல்லது உரிமையாளருக்கு உடனே செய்தி அனுப்பு.',
+    messageLabel: 'செய்தி',
+    tellManagerPlaceholder: 'உங்களுக்கு என்ன தேவை என்று எழுதுங்கள்...',
+    sendToManager: 'மேலாளருக்கு அனுப்பு',
+    sentToManager: 'மேலாளருக்கு அனுப்பப்பட்டது',
+    acknowledged: 'புரிந்தது',
+    lunchBreak: 'மதிய உணவு இடைவேளை',
+    delayedTask: 'தாமதமான பணி',
+    taskDone: 'பணி முடிந்தது',
+    returned: 'திரும்பினார்',
+    newReply: 'புதிய பதில்',
+    actionNeeded: 'நடவடிக்கை தேவை',
+    sentWaiting: 'அனுப்பப்பட்டது',
+    managerOwnerReply: 'மேலாளர் / உரிமையாளர் பதில்',
+    explainLateLunch: 'தாமதமான காரணத்தை எழுதுங்கள்',
+    respondDelayedTask: 'தாமத பணிக்கு பதில் அனுப்பு',
+    sendFollowUp: 'பதில் அனுப்பு',
+    addUpdatePlaceholder: 'புதுப்பிப்பை எழுதுங்கள்...',
+    writeReplyPlaceholder: 'சிறிய பதில் எழுதுங்கள்...',
+    doTask: 'பணி செய்',
+    scanQr: 'QR ஸ்கேன்',
+    respond: 'பதிலளி',
+    responseSent: 'பதில் அனுப்பப்பட்டது',
+    writeShortMsgFirst: 'முதலில் செய்தி எழுதுங்கள்.',
+    writeShortReplyFirst: 'முதலில் பதில் எழுதுங்கள்.',
+    thisWeek: 'இந்த வாரம்',
+    notCheckedInToday: 'இன்று இன்னும் செக்-இன் இல்லை',
+    last7Days: 'கடந்த 7 நாட்கள்',
+    today: 'இன்று',
+    noRecord: 'பதிவு இல்லை',
+    inShort: 'உள்',
+    outShort: 'வெளி',
+    earlyShort: 'முன்கூட்டியே',
+    weeklyPresence: 'வார வருகை',
+    thisMonth: 'இந்த மாதம்',
+    taskSingle: 'பணி',
+    taskPlural: 'பணிகள்',
+    stepsDoneShort: 'படிகள் முடிந்தன',
+    mon: 'திங்',
+    tue: 'செவ்',
+    wed: 'புத',
+    thu: 'வியா',
+    fri: 'வெள்',
+    sat: 'சனி',
+    sun: 'ஞாயி',
+    lunchTimeFinished: 'உணவு நேரம் முடிந்தது',
+    overdue: 'தாமதம்',
+    hurryBack: 'விரைவாக திரும்புங்கள்',
+    remaining: 'மீதம்',
+    lunchOverdueMsg: 'உடனே QR ஸ்கேன் செய்யவும். மேலாளருக்கு தகவல் அனுப்பப்பட்டது.',
+    lunchWarnMsg: 'நேரம் முடிய போகிறது — QR ஸ்கேன் செய்.',
+    lunchEnjoyMsg: 'உணவை ரசியுங்கள். நேரம் முடியும் முன் QR ஸ்கேன் செய்.',
+    scanQrNow: 'இப்போது QR ஸ்கேன் செய்',
+    scanQrToReturn: 'திரும்ப QR ஸ்கேன் செய்',
+    showTimerInNotif: 'அறிவிப்பில் டைமரைக் காட்டு',
   },
 
   te: {
@@ -540,6 +853,83 @@ const DICT = {
     required: 'తప్పనిసరి',
     optional: 'ఐచ్ఛికం',
     done: 'పూర్తి',
+    ofDone: 'పూర్తి',
+    redoRequestedByManager: 'మేనేజర్ మళ్ళీ చేయమన్నారు',
+    backToTasks: 'పనులకు తిరిగి వెళ్ళండి',
+    markComplete: 'పూర్తిగా గుర్తించండి',
+    submitting: 'పంపుతోంది...',
+    finishAllStepsFirst: 'ముందుగా అన్ని దశలు పూర్తి చేయండి',
+    noticeFromManager: 'మేనేజర్ ప్రకటన',
+    allCaughtUpToday: 'ఈరోజు అన్ని పనులు పూర్తయ్యాయి.',
+    oneTaskLeft: 'ఈరోజు 1 పని మాత్రమే మిగిలి ఉంది.',
+    manyTasksLeft: 'పనులు సిద్ధంగా ఉన్నాయి.',
+    nextCheckDue: 'తదుపరి తనిఖీ',
+    repeatingStep: 'పునరావృత దశ',
+    repeatingSteps: 'పునరావృత దశలు',
+    egOnLeave: 'ఉదా: రేపు సెలవు',
+    queriesTitle: 'ప్రశ్నలు',
+    toReview: 'చూడాలి',
+    total: 'మొత్తం',
+    awaitingReply: 'సమాధానం బాకీ',
+    raiseQuestionSub: 'ఎప్పుడైనా ప్రశ్న అడగండి లేదా సమస్య చెప్పండి',
+    noQueriesYet: 'ఇంకా ప్రశ్నలు లేవు',
+    tapAskReport: 'మేనేజర్‌కు మెసేజ్ పంపడానికి క్రింద నొక్కండి.',
+    askReportBtn: 'అడగండి / రిపోర్ట్',
+    askReportSub: 'మేనేజర్ లేదా యజమానికి త్వరగా మెసేజ్ పంపండి.',
+    messageLabel: 'సందేశం',
+    tellManagerPlaceholder: 'మీకు ఏమి కావాలో రాయండి...',
+    sendToManager: 'మేనేజర్‌కు పంపు',
+    sentToManager: 'మేనేజర్‌కు పంపబడింది',
+    acknowledged: 'సరే',
+    lunchBreak: 'భోజన విరామం',
+    delayedTask: 'ఆలస్యమైన పని',
+    taskDone: 'పని పూర్తి',
+    returned: 'తిరిగి వచ్చారు',
+    newReply: 'కొత్త సమాధానం',
+    actionNeeded: 'చర్య అవసరం',
+    sentWaiting: 'పంపబడింది',
+    managerOwnerReply: 'మేనేజర్ / యజమాని సమాధానం',
+    explainLateLunch: 'ఆలస్యం కారణం రాయండి',
+    respondDelayedTask: 'ఆలస్యమైన పనికి సమాధానం ఇవ్వండి',
+    sendFollowUp: 'సమాధానం పంపు',
+    addUpdatePlaceholder: 'అప్‌డేట్ రాయండి...',
+    writeReplyPlaceholder: 'చిన్న సమాధానం రాయండి...',
+    doTask: 'పని చేయి',
+    scanQr: 'QR స్కాన్',
+    respond: 'స్పందించు',
+    responseSent: 'సమాధానం పంపబడింది',
+    writeShortMsgFirst: 'ముందుగా సందేశం రాయండి.',
+    writeShortReplyFirst: 'ముందుగా సమాధానం రాయండి.',
+    thisWeek: 'ఈ వారం',
+    notCheckedInToday: 'ఈరోజు ఇంకా చెక్ ఇన్ చేయలేదు',
+    last7Days: 'గత 7 రోజులు',
+    today: 'ఈరోజు',
+    noRecord: 'రికార్డు లేదు',
+    inShort: 'ఇన్',
+    outShort: 'అవుట్',
+    earlyShort: 'ముందుగా',
+    weeklyPresence: 'వారపు హాజరు',
+    thisMonth: 'ఈ నెల',
+    taskSingle: 'పని',
+    taskPlural: 'పనులు',
+    stepsDoneShort: 'దశలు పూర్తి',
+    mon: 'సోమ',
+    tue: 'మంగళ',
+    wed: 'బుధ',
+    thu: 'గురు',
+    fri: 'శుక్ర',
+    sat: 'శని',
+    sun: 'ఆది',
+    lunchTimeFinished: 'భోజన సమయం ముగిసింది',
+    overdue: 'ఆలస్యం',
+    hurryBack: 'త్వరగా రండి',
+    remaining: 'మిగిలింది',
+    lunchOverdueMsg: 'వెంటనే QR స్కాన్ చేయండి. మేనేజర్‌కు అలర్ట్ పంపబడింది.',
+    lunchWarnMsg: 'సమయం అయిపోతోంది — QR స్కాన్ చేయండి.',
+    lunchEnjoyMsg: 'భోజనం చేయండి. సమయం ముగిసే లోపు QR స్కాన్ చేయండి.',
+    scanQrNow: 'ఇప్పుడు QR స్కాన్ చేయండి',
+    scanQrToReturn: 'తిరిగి QR స్కాన్ చేయండి',
+    showTimerInNotif: 'నోటిఫికేషన్‌లో టైమర్ చూపించు',
   },
 
   mr: {
@@ -644,6 +1034,83 @@ const DICT = {
     required: 'आवश्यक',
     optional: 'ऐच्छिक',
     done: 'झाले',
+    ofDone: 'पूर्ण',
+    redoRequestedByManager: 'मॅनेजरने पुन्हा करण्यास सांगितले',
+    backToTasks: 'कामांकडे परत जा',
+    markComplete: 'पूर्ण झाले',
+    submitting: 'पाठवत आहे...',
+    finishAllStepsFirst: 'आधी सर्व टप्पे पूर्ण करा',
+    noticeFromManager: 'मॅनेजरची सूचना',
+    allCaughtUpToday: 'आजची सर्व कामे पूर्ण झाली.',
+    oneTaskLeft: 'आज फक्त 1 काम बाकी आहे.',
+    manyTasksLeft: 'कामे तयार आहेत.',
+    nextCheckDue: 'पुढील तपासणी बाकी',
+    repeatingStep: 'पुन्हा करायचा टप्पा',
+    repeatingSteps: 'पुन्हा करायचे टप्पे',
+    egOnLeave: 'उदा: उद्या रजेवर',
+    queriesTitle: 'प्रश्न / तक्रारी',
+    toReview: 'पाहायचे',
+    total: 'एकूण',
+    awaitingReply: 'उत्तराची प्रतीक्षा',
+    raiseQuestionSub: 'कधीही प्रश्न विचारा किंवा अडचण कळवा',
+    noQueriesYet: 'अजून कोणतेही प्रश्न नाहीत',
+    tapAskReport: 'मॅनेजरला संदेश पाठवण्यासाठी खाली दाबा.',
+    askReportBtn: 'विचारा / कळवा',
+    askReportSub: 'मॅनेजर किंवा मालकाला लगेच संदेश पाठवा.',
+    messageLabel: 'संदेश',
+    tellManagerPlaceholder: 'तुम्हाला काय हवे ते लिहा...',
+    sendToManager: 'मॅनेजरला पाठवा',
+    sentToManager: 'मॅनेजरला पाठवले',
+    acknowledged: 'समजले',
+    lunchBreak: 'जेवणाची वेळ',
+    delayedTask: 'उशिरा झालेले काम',
+    taskDone: 'काम पूर्ण',
+    returned: 'परत आले',
+    newReply: 'नवीन उत्तर',
+    actionNeeded: 'कृती आवश्यक',
+    sentWaiting: 'पाठवले · प्रतीक्षा',
+    managerOwnerReply: 'मॅनेजर / मालकाचे उत्तर',
+    explainLateLunch: 'उशिरा येण्याचे कारण लिहा',
+    respondDelayedTask: 'उशिरा कामाबाबत उत्तर द्या',
+    sendFollowUp: 'उत्तर पाठवा',
+    addUpdatePlaceholder: 'अपडेट लिहा...',
+    writeReplyPlaceholder: 'लहान उत्तर लिहा...',
+    doTask: 'काम करा',
+    scanQr: 'QR स्कॅन',
+    respond: 'उत्तर द्या',
+    responseSent: 'उत्तर पाठवले',
+    writeShortMsgFirst: 'आधी लहान संदेश लिहा.',
+    writeShortReplyFirst: 'आधी लहान उत्तर लिहा.',
+    thisWeek: 'या आठवड्यात',
+    notCheckedInToday: 'आज अजून चेक इन नाही',
+    last7Days: 'मागील 7 दिवस',
+    today: 'आज',
+    noRecord: 'नोंद नाही',
+    inShort: 'इन',
+    outShort: 'आउट',
+    earlyShort: 'लवकर',
+    weeklyPresence: 'साप्ताहिक हजेरी',
+    thisMonth: 'या महिन्यात',
+    taskSingle: 'काम',
+    taskPlural: 'कामे',
+    stepsDoneShort: 'टप्पे पूर्ण',
+    mon: 'सोम',
+    tue: 'मंगळ',
+    wed: 'बुध',
+    thu: 'गुरु',
+    fri: 'शुक्र',
+    sat: 'शनि',
+    sun: 'रवि',
+    lunchTimeFinished: 'जेवणाची वेळ संपली',
+    overdue: 'उशीर',
+    hurryBack: 'लवकर परत या',
+    remaining: 'बाकी',
+    lunchOverdueMsg: 'लगेच QR स्कॅन करा. मॅनेजरला उशिराची सूचना गेली आहे.',
+    lunchWarnMsg: 'वेळ संपत आहे — QR स्कॅन करा.',
+    lunchEnjoyMsg: 'जेवणाचा आनंद घ्या. वेळ संपण्यापूर्वी QR स्कॅन करा.',
+    scanQrNow: 'आता QR स्कॅन करा',
+    scanQrToReturn: 'परतण्यासाठी QR स्कॅन करा',
+    showTimerInNotif: 'नोटिफिकेशनमध्ये टायमर दाखवा',
   },
 };
 
@@ -700,4 +1167,215 @@ export function getGreetingLocalized(langId = 'en') {
 
 export function getLanguageMeta(langId = 'en') {
   return LANGUAGES.find((l) => l.id === langId) || LANGUAGES[0];
+}
+
+export function getLocaleForLang(langId = 'en') {
+  const map = {
+    en: 'en-IN',
+    hi: 'hi-IN',
+    kn: 'kn-IN',
+    ta: 'ta-IN',
+    te: 'te-IN',
+    mr: 'mr-IN',
+  };
+  return map[langId] || 'en-IN';
+}
+
+// Instant offline dictionary for common restaurant/outlet departments
+const DEPT_DICT = {
+  kitchen: { hi: 'किचन', kn: 'ಅಡುಗೆಮನೆ', ta: 'சமையலறை', te: 'వంటగది', mr: 'स्वयंपाकघर' },
+  'front of house': { hi: 'फ्रंट ऑफ हाउस', kn: 'ಫ್ರಂಟ್ ಆಫ್ ಹೌಸ್', ta: 'முன் பகுதி', te: 'ఫ్రంట్ ఆఫ్ హౌస్', mr: 'फ्रंट ऑफ हाऊस' },
+  foh: { hi: 'फ्रंट ऑफ हाउस', kn: 'ಫ್ರಂಟ್ ಆಫ್ ಹೌಸ್', ta: 'முன் பகுதி', te: 'ఫ్రంట్ ఆఫ్ హౌస్', mr: 'फ्रंट ऑफ हाऊस' },
+  boh: { hi: 'किचन', kn: 'ಅಡುಗೆಮನೆ', ta: 'சமையலறை', te: 'వంటగది', mr: 'स्वयंपाकघर' },
+  service: { hi: 'सर्विस', kn: 'ಸೇವೆ', ta: 'சேவை', te: 'సేవ', mr: 'सर्व्हिस' },
+  cashier: { hi: 'कैशियर', kn: 'ಕ್ಯಾಶಿಯರ್', ta: 'காசாளர்', te: 'క్యాషియర్', mr: 'कॅशियर' },
+  billing: { hi: 'बिलिंग', kn: 'ಬಿಲ್ಲಿಂಗ್', ta: 'பில்லிங்', te: 'బిల్లింగ్', mr: 'बिलिंग' },
+  bar: { hi: 'बार', kn: 'ಬಾರ್', ta: 'பார்', te: 'బార్', mr: 'बार' },
+  bakery: { hi: 'बेकरी', kn: 'ಬೇಕರಿ', ta: 'பேக்கரி', te: 'బేకరీ', mr: 'बेकरी' },
+  cleaning: { hi: 'सफ़ाई', kn: 'ಸ್ವಚ್ಛತೆ', ta: 'சுத்தம்', te: 'శుభ్రత', mr: 'स्वच्छता' },
+  housekeeping: { hi: 'हाउसकीपिंग', kn: 'ಹೌಸ್‌ಕೀಪಿಂಗ್', ta: 'பராமரிப்பு', te: 'హౌస్‌కీపింగ్', mr: 'हाऊसकीपिंग' },
+  inventory: { hi: 'इन्वेंटरी', kn: 'ದಾಸ್ತಾನು', ta: 'சரக்கு', te: 'ఇన్వెంటరీ', mr: 'इन्व्हेंटरी' },
+  stock: { hi: 'स्टॉक', kn: 'ಸ್ಟಾಕ್', ta: 'இருப்பு', te: 'స్టాక్', mr: 'स्टॉक' },
+  delivery: { hi: 'डिलीवरी', kn: 'ಡೆಲಿವರಿ', ta: 'டெலிவரி', te: 'డెలివరీ', mr: 'डिलिव्हरी' },
+  dispatch: { hi: 'डिस्पैच', kn: 'ಡಿಸ್ಪ್ಯಾಚ್', ta: 'அனுப்புதல்', te: 'డిస్పాచ్', mr: 'डिस्पॅच' },
+  packaging: { hi: 'पैकेजिंग', kn: 'ಪ್ಯಾಕೇಜಿಂಗ್', ta: 'பேக்கேஜிங்', te: 'ప్యాకేజింగ్', mr: 'पॅकेजिंग' },
+  prep: { hi: 'तैयारी', kn: 'ಸಿದ್ಧತೆ', ta: 'தயாரிப்பு', te: 'సిద్ధత', mr: 'तयारी' },
+  general: { hi: 'सामान्य', kn: 'ಸಾಮಾನ್ಯ', ta: 'பொது', te: 'సాధారణం', mr: 'सामान्य' },
+  opening: { hi: 'ओपनिंग', kn: 'ಆರಂಭ', ta: 'திறப்பு', te: 'ఓపెనింగ్', mr: 'ओपनिंग' },
+  closing: { hi: 'क्लोज़िंग', kn: 'ಮುಚ್ಚುವಿಕೆ', ta: 'மூடல்', te: 'క్లోజింగ్', mr: 'क्लोजिंग' },
+  store: { hi: 'स्टोर', kn: 'ಸ್ಟೋರ್', ta: 'ஸ்டோர்', te: 'స్టోర్', mr: 'स्टोअर' },
+  manager: { hi: 'मैनेजर', kn: 'ಮ್ಯಾನೇಜರ್', ta: 'மேலாளர்', te: 'మేనేజర్', mr: 'मॅनेजर' },
+  maintenance: { hi: 'मेंटेनेंस', kn: 'ನಿರ್ವಹಣೆ', ta: 'பராமரிப்பு', te: 'నిర్వహణ', mr: 'देखभाल' },
+  floor: { hi: 'फ्लोर', kn: 'ಫ್ಲೋರ್', ta: 'தளம்', te: 'ఫ్లోర్', mr: 'फ्लोअर' },
+};
+
+export function translateDept(name, langId = 'en') {
+  const clean = String(name || '').trim();
+  if (!clean || langId === 'en') return clean;
+  const hit = DEPT_DICT[clean.toLowerCase()];
+  return hit?.[langId] || clean;
+}
+
+const TR_CACHE_KEY = 'sop_fast_tr_cache_v1';
+let memoryCache = null;
+const inFlightMap = new Map();
+
+function loadTrCache() {
+  if (memoryCache) return memoryCache;
+  try {
+    const raw = localStorage.getItem(TR_CACHE_KEY);
+    memoryCache = raw ? JSON.parse(raw) : {};
+    if (!memoryCache || typeof memoryCache !== 'object') memoryCache = {};
+  } catch {
+    memoryCache = {};
+  }
+  return memoryCache;
+}
+
+let saveCacheTimer = null;
+function scheduleSaveTrCache() {
+  if (saveCacheTimer) return;
+  saveCacheTimer = window.setTimeout(() => {
+    saveCacheTimer = null;
+    try {
+      const cache = loadTrCache();
+      const keys = Object.keys(cache);
+      if (keys.length > 600) {
+        keys.slice(0, keys.length - 500).forEach((k) => delete cache[k]);
+      }
+      localStorage.setItem(TR_CACHE_KEY, JSON.stringify(cache));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, 400);
+}
+
+export function getCachedTranslation(text, langId = 'en') {
+  const clean = String(text ?? '').trim();
+  if (!clean || langId === 'en') return text;
+  const deptHit = DEPT_DICT[clean.toLowerCase()]?.[langId];
+  if (deptHit) return deptHit;
+  const cache = loadTrCache();
+  return cache[`${langId}:${clean}`] || null;
+}
+
+export async function translateDynamicText(text, langId = 'en') {
+  const clean = String(text ?? '').trim();
+  if (!clean || langId === 'en') return clean;
+  if (/^[\d\s\-:.,₹%\/+]+$/.test(clean)) return clean;
+
+  const deptHit = DEPT_DICT[clean.toLowerCase()]?.[langId];
+  if (deptHit) return deptHit;
+
+  const cacheKey = `${langId}:${clean}`;
+  const cache = loadTrCache();
+  if (cache[cacheKey]) return cache[cacheKey];
+
+  if (inFlightMap.has(cacheKey)) {
+    return inFlightMap.get(cacheKey);
+  }
+
+  const job = (async () => {
+    let translated = '';
+    try {
+      const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(
+        langId
+      )}&dt=t&q=${encodeURIComponent(clean)}`;
+      const res = await fetch(url);
+      if (res.ok) {
+        const json = await res.json();
+        if (Array.isArray(json?.[0])) {
+          translated = json[0].map((part) => (Array.isArray(part) ? part[0] || '' : '')).join('');
+        }
+      }
+    } catch {
+      // fallback below
+    }
+
+    if (!translated) {
+      try {
+        const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(
+          clean
+        )}&langpair=en|${encodeURIComponent(langId)}`;
+        const res = await fetch(url);
+        if (res.ok) {
+          const json = await res.json();
+          const candidate = json?.responseData?.translatedText;
+          if (candidate && typeof candidate === 'string' && !/MYMEMORY WARNING/i.test(candidate)) {
+            translated = candidate;
+          }
+        }
+      } catch {
+        // leave empty, fall back to original text
+      }
+    }
+
+    const finalVal = String(translated || '').trim();
+    if (finalVal) {
+      cache[cacheKey] = finalVal;
+      scheduleSaveTrCache();
+      return finalVal;
+    }
+    return clean;
+  })();
+
+  inFlightMap.set(cacheKey, job);
+  try {
+    return await job;
+  } finally {
+    inFlightMap.delete(cacheKey);
+  }
+}
+
+/**
+ * React hook that dynamically translates an array of strings (task names, departments,
+ * notices, holidays, queries, leave reasons, step instructions) into the selected language.
+ * Returns a synchronous `tr(text)` function that shows cached translations immediately and
+ * triggers a single re-render when new translations finish fetching.
+ */
+export function useTextTranslator(texts = [], langId = 'en') {
+  const [tick, setTick] = useState(0);
+
+  const uniqueKey = useMemo(() => {
+    if (langId === 'en') return '';
+    const seen = new Set();
+    const list = [];
+    (texts || []).forEach((item) => {
+      const s = String(item ?? '').trim();
+      if (!s || /^[\d\s\-:.,₹%\/+]+$/.test(s)) return;
+      if (DEPT_DICT[s.toLowerCase()]?.[langId]) return;
+      if (!seen.has(s)) {
+        seen.add(s);
+        list.push(s);
+      }
+    });
+    return list.sort().join('\u0001');
+  }, [texts, langId]);
+
+  useEffect(() => {
+    if (langId === 'en' || !uniqueKey) return undefined;
+    const cache = loadTrCache();
+    const missing = uniqueKey
+      .split('\u0001')
+      .filter((s) => s && !cache[`${langId}:${s}`]);
+    if (missing.length === 0) return undefined;
+
+    let cancelled = false;
+    Promise.all(missing.slice(0, 40).map((s) => translateDynamicText(s, langId))).then(() => {
+      if (!cancelled) setTick((v) => v + 1);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [uniqueKey, langId]);
+
+  return useMemo(() => {
+    // Depend on tick so consumers refresh when translations arrive
+    void tick;
+    if (langId === 'en') return (text) => text;
+    return (text) => {
+      if (text === null || text === undefined || text === '') return text;
+      return getCachedTranslation(text, langId) || text;
+    };
+  }, [langId, tick]);
 }

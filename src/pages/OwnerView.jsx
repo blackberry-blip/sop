@@ -1197,6 +1197,12 @@ export default function OwnerView() {
             noticeAcks={noticeAcks}
             handovers={handovers}
             leaves={leaves}
+            restaurantId={profile.restaurant_id}
+            managerId={profile.id}
+            onReviewed={() => {
+              loadCompletions();
+              loadNotices();
+            }}
           />
         </div>
       );
