@@ -6,8 +6,7 @@ import {
   Users,
   Inbox,
   ChevronDown,
-  ChevronRight,
-  Building2,
+  ChevronUp,
   ArrowLeft,
   ClipboardCheck,
   CalendarPlus,
@@ -16,11 +15,12 @@ import {
   Smile,
   Award,
   ThumbsUp,
-  MessageSquare,
+  Megaphone,
+  Check,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
 import { supabase } from '../lib/supabase.js';
-import { dayKeyFor } from '../lib/api.js';
+import { dayKeyFor, todayKey } from '../lib/api.js';
 import { listRestaurantQueries, QUERIES_CHANGED_EVENT } from '../lib/queries.js';
 import { listRestaurantNotices, NOTICES_CHANGED_EVENT } from '../lib/notices.js';
 import { listHolidays, HOLIDAYS_CHANGED_EVENT } from '../lib/holidays.js';
@@ -29,24 +29,22 @@ import {
   listOutlets,
   getActiveOutletId,
   setActiveOutletId as saveActiveOutletId,
+  getEntityOutletId,
   matchesOutletFilter,
   OUTLETS_CHANGED_EVENT,
 } from '../lib/outlets.js';
-import { REVIEW_CHANGED_EVENT, syncUnsyncedLocalReviews } from '../lib/reviews.js';
-import { Check } from 'lucide-react';
+import { REVIEW_CHANGED_EVENT, syncUnsyncedLocalReviews, getCompletionReview } from '../lib/reviews.js';
 import { listAttendanceLogs, ATTENDANCE_CHANGED_EVENT } from '../lib/attendance.js';
 import { getWorkerShift, evaluateShiftAttendance } from '../lib/shifts.js';
 import { listTaskHandovers, HANDOVERS_CHANGED_EVENT } from '../lib/handovers.js';
-import { listLeaveRequests, LEAVES_CHANGED_EVENT } from '../lib/leaves.js';
+import { listLeaveRequests, createLeaveRequest, LEAVES_CHANGED_EVENT } from '../lib/leaves.js';
 import { emitInAppAlert } from '../lib/pushNotifications.js';
-import { applyThemeColor, TAB_THEME_COLORS } from '../lib/themeColor.js';
+import { applyThemeColor } from '../lib/themeColor.js';
+import { getTimeGreeting } from '../lib/workerStats.js';
 import TodayProgress from '../components/TodayProgress.jsx';
 import SopsManager from '../components/SopsManager.jsx';
 import WorkersManager from '../components/WorkersManager.jsx';
 import { getManagerOutletIds, isManagerSop } from '../lib/managers.js';
-import { createLeaveRequest } from '../lib/leaves.js';
-import { getCompletionReview } from '../lib/reviews.js';
-import { todayKey } from '../lib/api.js';
 import WorkerSopRunner from '../components/WorkerSopRunner.jsx';
 import ManagerUpdatesTab from '../components/ManagerUpdatesTab.jsx';
 import OutletsModal from '../components/OutletsModal.jsx';
@@ -77,13 +75,14 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
     () => ownerOutletOverride || getActiveOutletId(profile.restaurant_id)
   );
   const [showOutlets, setShowOutlets] = useState(false);
-  const [showOutletMenu, setShowOutletMenu] = useState(false);
   const [outletsOrigin, setOutletsOrigin] = useState(null);
   const [showQr, setShowQr] = useState(false);
   const [qrOrigin, setQrOrigin] = useState(null);
   const [showReports, setShowReports] = useState(false);
   const [showTeamLogs, setShowTeamLogs] = useState(false);
   const [showInbox, setShowInbox] = useState(false);
+  const [inboxInitialSection, setInboxInitialSection] = useState('queries');
+  const [expandedOutletId, setExpandedOutletId] = useState(null);
   const [pendingReviewTarget, setPendingReviewTarget] = useState(null);
   const [activeManagerSop, setActiveManagerSop] = useState(null);
   const [showMgrLeaveModal, setShowMgrLeaveModal] = useState(false);
@@ -102,7 +101,6 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
   const sopsRef = useRef([]);
   const outletsRef = useRef([]);
   const touchStartRef = useRef(null);
-  const outletMenuRef = useRef(null);
 
   const parseDeepLink = useCallback((rawUrl) => {
     try {
@@ -288,26 +286,6 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
   useEffect(() => {
     outletsRef.current = outlets;
   }, [outlets]);
-
-  useEffect(() => {
-    if (!showOutletMenu) return undefined;
-    const onPointerDown = (e) => {
-      if (outletMenuRef.current && !outletMenuRef.current.contains(e.target)) {
-        setShowOutletMenu(false);
-      }
-    };
-    const onKey = (e) => {
-      if (e.key === 'Escape') setShowOutletMenu(false);
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('touchstart', onPointerDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('touchstart', onPointerDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [showOutletMenu]);
 
   // Load completions
   const loadCompletions = useCallback(async () => {
@@ -731,12 +709,12 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
       if (ownerOutletOverride) {
         return matchesOutletFilter(entityType, entity, ownerOutletOverride, primaryOutletId);
       }
-      if (profile.role === 'manager' && assignedOutletIds.length > 0 && activeOutletId === 'all') {
+      if (profile.role === 'manager' && assignedOutletIds.length > 0) {
         return assignedOutletIds.some((id) => matchesOutletFilter(entityType, entity, id, primaryOutletId));
       }
-      return matchesOutletFilter(entityType, entity, activeOutletId, primaryOutletId);
+      return true;
     },
-    [ownerOutletOverride, profile.role, assignedOutletIds, activeOutletId, primaryOutletId]
+    [ownerOutletOverride, profile.role, assignedOutletIds, primaryOutletId]
   );
 
   const visibleSops = useMemo(
@@ -854,13 +832,67 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
     };
   }, [visibleWorkers, visibleSops, completions, attendanceLogs]);
 
-  const mgrBrandName = activeOutlet?.name || restaurant?.name || 'Outlet';
-  const mgrInitials = mgrBrandName
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0]?.toUpperCase())
-    .join('') || 'MG';
+  // Multi-outlet scorecards shown right on Manager Home when manager has 2+ assigned outlets
+  const mgrOutletScorecards = useMemo(() => {
+    if (ownerOutletOverride || allowedOutlets.length < 2) return [];
+    const todayStr = todayKey();
+    const todayLogs = new Map();
+    attendanceLogs.forEach((l) => {
+      if (l.day_key === todayStr && l.worker_id && !todayLogs.has(l.worker_id)) {
+        todayLogs.set(l.worker_id, l);
+      }
+    });
+    return allowedOutlets.map((outlet) => {
+      const oWorkers = workers.filter((w) => getEntityOutletId('worker', w, primaryOutletId) === outlet.id);
+      const oWorkerIds = new Set(oWorkers.map((w) => w.id));
+      const oSops = staffOnlySops.filter((s) => getEntityOutletId('sop', s, primaryOutletId) === outlet.id);
+      let presentCount = 0;
+      let lateCount = 0;
+      oWorkers.forEach((w) => {
+        const log = todayLogs.get(w.id);
+        if (log) {
+          presentCount += 1;
+          const timing = evaluateShiftAttendance({ log, shift: getWorkerShift(w), dayKey: todayStr });
+          if (timing?.isLateCheckIn) lateCount += 1;
+        }
+      });
+      let assignedTotal = 0;
+      let doneTotal = 0;
+      let redoTasks = 0;
+      oSops.forEach((sop) => {
+        const dKey = dayKeyFor(sop.type);
+        (sop.assigned_to || [])
+          .filter((id) => oWorkerIds.has(id))
+          .forEach((wId) => {
+            assignedTotal += 1;
+            const c = completions.find((x) => x.sop_id === sop.id && x.worker_id === wId && x.day_key === dKey);
+            const rev = c ? getCompletionReview(c) : null;
+            if (rev?.status === 'rejected') redoTasks += 1;
+            else if (c?.completed_at) doneTotal += 1;
+          });
+      });
+      const openIssues = queries.filter((q) => q.status === 'open' && oWorkerIds.has(q.worker_id)).length;
+      const attendancePct = oWorkers.length ? Math.round((presentCount / oWorkers.length) * 100) : 0;
+      const taskPct = assignedTotal ? Math.round((doneTotal / assignedTotal) * 100) : 0;
+      const milestones = [
+        { num: '01', label: 'In', done: presentCount > 0 },
+        { num: '02', label: 'Att', done: attendancePct >= 80 },
+        { num: '03', label: 'Time', done: presentCount > 0 && lateCount === 0 },
+        { num: '04', label: 'Half', done: taskPct >= 50 },
+        { num: '05', label: 'Clear', done: openIssues === 0 && redoTasks === 0 },
+        { num: '06', label: 'Done', done: assignedTotal > 0 && taskPct === 100 },
+      ];
+      return { outlet, staffCount: oWorkers.length, presentCount, taskPct, milestones };
+    });
+  }, [ownerOutletOverride, allowedOutlets, workers, staffOnlySops, completions, attendanceLogs, queries, primaryOutletId]);
+
+  const greeting = getTimeGreeting();
+  const mgrFirstName = (profile?.full_name || 'Manager').split(' ')[0];
+  const formattedToday = new Date().toLocaleDateString(undefined, {
+    weekday: 'long',
+    month: 'short',
+    day: 'numeric',
+  });
 
   const navItems = [
     { id: 'today', label: 'Home', icon: LayoutGrid },
@@ -897,114 +929,35 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
         </aside>
 
         <div style={{ flex: 1, minWidth: 0 }}>
-          {/* Minimal Frosted Top Bar: Outlet Switcher + Sign out icon ONLY on the Team tab */}
-          <header className="w-topbar m-topbar">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-              {onBackToOwner && (
-                <button
-                  type="button"
-                  className="own-back-btn"
-                  onClick={onBackToOwner}
-                  aria-label="Back to Owner dashboard"
-                >
-                  <ArrowLeft size={16} />
-                  <span>Owner</span>
-                </button>
-              )}
-              <span className="w-brand">{restaurant?.name || 'Churmuri Task'}</span>
-              <div className="m-outlet-menu-wrap" ref={outletMenuRef}>
-                <button
-                  type="button"
-                  className="m-chip-btn"
-                  style={{
-                    minHeight: 32,
-                    padding: '0 10px',
-                    fontSize: 12.5,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 4,
-                    background: 'rgba(255,255,255,0.72)',
-                    borderColor: showOutletMenu ? 'rgba(15, 28, 24, 0.35)' : 'rgba(15, 28, 24, 0.1)',
-                  }}
-                  onClick={() => setShowOutletMenu((v) => !v)}
-                  aria-haspopup="menu"
-                  aria-expanded={showOutletMenu}
-                  aria-label="Switch outlet"
-                >
-                  <Building2 size={13} />
-                  <span style={{ maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {activeOutletId === 'all' ? 'All outlets' : activeOutlet?.name || 'Outlet'}
-                  </span>
-                  <ChevronDown size={13} style={{ transform: showOutletMenu ? 'rotate(180deg)' : undefined, transition: 'transform 150ms ease' }} />
-                </button>
-
-                {showOutletMenu && (
-                  <div className="m-outlet-dropdown" role="menu" aria-label="Available outlets">
-                    <button
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={activeOutletId === 'all'}
-                      className={`m-outlet-option ${activeOutletId === 'all' ? 'active' : ''}`}
-                      onClick={() => {
-                        handleSelectOutlet('all');
-                        setShowOutletMenu(false);
-                      }}
-                    >
-                      <span>All outlets</span>
-                      {activeOutletId === 'all' && <Check size={15} strokeWidth={2.6} />}
-                    </button>
-
-                    {allowedOutlets.map((o) => {
-                      const active = activeOutletId === o.id;
-                      return (
-                        <button
-                          key={o.id}
-                          type="button"
-                          role="menuitemradio"
-                          aria-checked={active}
-                          className={`m-outlet-option ${active ? 'active' : ''}`}
-                          onClick={() => {
-                            handleSelectOutlet(o.id);
-                            setShowOutletMenu(false);
-                          }}
-                        >
-                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {o.name}
-                          </span>
-                          {active && <Check size={15} strokeWidth={2.6} />}
-                        </button>
-                      );
-                    })}
-
-                    <div className="m-outlet-divider" />
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="m-outlet-option is-manage"
-                      onClick={(e) => {
-                        setShowOutletMenu(false);
-                        setOutletsOrigin(getOrigin(e));
-                        setShowOutlets(true);
-                      }}
-                    >
-                      <span>Manage outlets</span>
-                    </button>
-                  </div>
+          {/* Minimal header only when Owner drills in or on the SOPs tab (Sign out) */}
+          {(onBackToOwner || tab === 'sops') && (
+            <header className="w-topbar m-topbar" style={{ background: '#ffffff', borderBottom: 'none', paddingBottom: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                {onBackToOwner && (
+                  <button
+                    type="button"
+                    className="own-back-btn"
+                    onClick={onBackToOwner}
+                    aria-label="Back to Owner dashboard"
+                  >
+                    <ArrowLeft size={16} />
+                    <span>Owner</span>
+                  </button>
                 )}
               </div>
-            </div>
-            {tab === 'sops' && (
-              <button
-                type="button"
-                className="w-attendance-strip w-signout-icon-btn"
-                onClick={signOut}
-                aria-label="Sign out"
-                title="Sign out"
-              >
-                <LogOut size={19} color="var(--w-red)" />
-              </button>
-            )}
-          </header>
+              {tab === 'sops' && (
+                <button
+                  type="button"
+                  className="own-d-icon-btn is-danger-icon"
+                  onClick={signOut}
+                  aria-label="Sign out"
+                  title="Sign out"
+                >
+                  <LogOut size={18} />
+                </button>
+              )}
+            </header>
+          )}
 
           {/* Swipeable Animated Content */}
           <main
@@ -1046,6 +999,8 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
                     </div>
                   </div>
                   <ManagerUpdatesTab
+                    key={inboxInitialSection}
+                    initialSection={inboxInitialSection}
                     queries={queries}
                     notices={notices}
                     acks={noticeAcks}
@@ -1068,42 +1023,56 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
                 </div>
               )}
 
-              {/* ==================== MANAGER HOME (matches Owner Home tri-color layout) ==================== */}
+              {/* ==================== MANAGER HOME (Greeting hero + split stats + outlets + fill bars) ==================== */}
               {tab === 'today' && !showReports && !showInbox && (
                 <div className="own-d-stack" style={{ gap: 18 }}>
-                  {/* Header with logo tile + Brand/Outlet name + Inbox button at top */}
-                  <header className="own-d-profile-head">
-                    <div className="own-d-logo-tile">
-                      <span className="own-d-logo-initials">{mgrInitials}</span>
-                    </div>
-                    <div className="own-d-brand-meta">
-                      <div className="own-d-brand-top">
-                        <h1 className="own-d-brand-name" style={{ fontSize: 23 }}>{mgrBrandName}</h1>
+                  {/* Bold Flame-Orange Greeting Box (moved from Tasks tab) with Announcement + Inbox buttons */}
+                  <section className="own-mgr-greeting-card">
+                    <div className="own-mgr-greeting-top">
+                      <div style={{ minWidth: 0 }}>
+                        <h1 className="own-mgr-greeting-title">
+                          {greeting}, {mgrFirstName}
+                        </h1>
+                        <p className="own-mgr-greeting-sub">{formattedToday}</p>
+                      </div>
+                      <div className="own-d-head-icons">
                         <button
                           type="button"
-                          className="own-d-icon-btn own-inbox-top-btn"
-                          onClick={() => setShowInbox(true)}
+                          className="own-greet-icon-btn"
+                          onClick={() => {
+                            setInboxInitialSection('notices');
+                            setShowInbox(true);
+                          }}
+                          aria-label="Announcements"
+                          title="Announcements"
+                        >
+                          <Megaphone size={18} />
+                        </button>
+                        <button
+                          type="button"
+                          className="own-greet-icon-btn own-inbox-top-btn"
+                          onClick={() => {
+                            setInboxInitialSection(pendingLeaveCount > 0 && openQueryCount === 0 ? 'leave' : 'queries');
+                            setShowInbox(true);
+                          }}
                           aria-label="Open Inbox"
-                          title="Inbox"
+                          title="Inbox & Leave requests"
                         >
                           <Inbox size={18} />
-                          {inboxBadge > 0 && <span className="own-top-badge w-num">{inboxBadge}</span>}
-                        </button>
-                      </div>
-                      <div className="own-d-mini-metrics w-num">
-                        <span><Users size={13} /> {mgrTodayStats.staffTotal}</span>
-                        <span><MessageSquare size={13} /> {openQueryCount}</span>
-                        <button
-                          type="button"
-                          className="own-d-see-all"
-                          style={{ padding: 0, fontSize: 12.5, fontWeight: 700 }}
-                          onClick={() => setShowReports(true)}
-                        >
-                          <BarChart3 size={13} /> Reports
+                          {inboxBadge > 0 && <span className="own-greet-badge w-num">{inboxBadge}</span>}
                         </button>
                       </div>
                     </div>
-                  </header>
+
+                    <button
+                      type="button"
+                      className="own-greet-report-btn"
+                      onClick={() => setShowReports(true)}
+                    >
+                      <BarChart3 size={15} strokeWidth={2.4} />
+                      <span>Reports</span>
+                    </button>
+                  </section>
 
                   {/* Split Hero Card: % Checked in + % Tasks done */}
                   <section className="own-split-hero">
@@ -1124,6 +1093,86 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
                       <span className="own-split-lbl">Tasks<br />Done</span>
                     </button>
                   </section>
+
+                  {/* Multi-Outlet Cards (shown when manager has 2+ assigned outlets) */}
+                  {mgrOutletScorecards.length > 1 && (
+                    <section className="own-d-section">
+                      <div className="own-d-sec-head">
+                        <h2 className="own-d-sec-title">Outlets</h2>
+                      </div>
+                      <div className="own-d-outlet-stack">
+                        {mgrOutletScorecards.map((card, idx) => {
+                          const tone = ['orange', 'blue', 'white'][idx % 3];
+                          const isExpanded = expandedOutletId === card.outlet.id;
+                          return (
+                            <div
+                              key={card.outlet.id}
+                              className={`own-d-outlet-card is-${tone} ${isExpanded ? 'expanded' : ''}`}
+                              style={{ cursor: 'pointer' }}
+                              role="button"
+                              tabIndex={0}
+                              onClick={() => {
+                                handleSelectOutlet(card.outlet.id);
+                                switchTab('tasks');
+                              }}
+                              aria-label={`View tasks for ${card.outlet.name}`}
+                            >
+                              <div className="own-d-outlet-top">
+                                <div style={{ minWidth: 0 }}>
+                                  <div className="own-d-outlet-title">{card.outlet.name}</div>
+                                  {isExpanded && (
+                                    <div className="own-d-outlet-desc w-num">
+                                      {card.presentCount}/{card.staffCount} in · {card.taskPct}% tasks
+                                    </div>
+                                  )}
+                                </div>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                  {!isExpanded && (
+                                    <span className="own-d-outlet-collapsed-pct w-num">
+                                      {card.taskPct}%
+                                    </span>
+                                  )}
+                                  <button
+                                    type="button"
+                                    className="own-d-chev-circle"
+                                    style={{ border: 0, cursor: 'pointer', color: 'inherit' }}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setExpandedOutletId((prev) =>
+                                        prev === card.outlet.id ? null : card.outlet.id
+                                      );
+                                    }}
+                                    aria-label={isExpanded ? 'Collapse checkpoints' : 'Expand checkpoints'}
+                                  >
+                                    {isExpanded ? <ChevronUp size={17} /> : <ChevronDown size={17} />}
+                                  </button>
+                                </div>
+                              </div>
+                              {isExpanded && (
+                                <>
+                                  <div className="own-d-levels-label">Today’s checkpoints:</div>
+                                  <div className="own-d-levels-row">
+                                    {card.milestones.map((m) => (
+                                      <div
+                                        key={m.num}
+                                        className={`own-d-level-bar ${m.done ? 'done' : ''}`}
+                                        title={`${m.num}: ${m.label}`}
+                                      >
+                                        <span className="own-d-level-check">
+                                          {m.done ? <Check size={14} strokeWidth={3} /> : null}
+                                        </span>
+                                        <span className="own-d-level-num w-num">{m.label}</span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  )}
 
                   {/* Color-Filled Progress Bars */}
                   <div className="own-d-fillbars">

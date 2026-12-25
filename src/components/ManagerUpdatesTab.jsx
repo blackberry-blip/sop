@@ -17,12 +17,13 @@ export default function ManagerUpdatesTab({
   restaurantId,
   managerId,
   leavesSyncNotice = '',
+  initialSection = 'queries',
   onQueriesChange,
   onNoticesChange,
   onHolidaysChange,
   onLeavesChange,
 }) {
-  const [section, setSection] = useState('queries'); // 'queries' | 'leave' | 'notices' | 'holidays'
+  const [section, setSection] = useState(initialSection || 'queries'); // 'queries' | 'leave' | 'notices' | 'holidays'
   const [showAlerts, setShowAlerts] = useState(false);
   const openQueryCount = queries.filter((q) => q.status === 'open').length;
   const pendingLeaveCount = leaves.filter((l) => l.status === 'pending').length;

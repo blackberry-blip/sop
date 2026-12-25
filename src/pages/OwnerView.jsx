@@ -1,7 +1,6 @@
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import {
   LayoutGrid,
-  Activity,
   BarChart3,
   Building2,
   ClipboardCheck,
@@ -13,11 +12,13 @@ import {
   Plus,
   X,
   AlertTriangle,
-  Users,
   MessageSquare,
-  Star,
   Clock,
   Megaphone,
+  Inbox,
+  Download,
+  FileSpreadsheet,
+  FileText,
   Trash2,
   ShieldCheck,
   XCircle,
@@ -27,8 +28,6 @@ import {
   ThumbsUp,
   Award,
   Smile,
-  Camera,
-  SlidersHorizontal,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
 import { supabase } from '../lib/supabase.js';
@@ -79,6 +78,7 @@ import OutletsModal from '../components/OutletsModal.jsx';
 import { NoticesSection } from '../components/ManagerNotices.jsx';
 import ReportsPage from '../components/ReportsPage.jsx';
 import StaffLogsPage from '../components/StaffLogsPage.jsx';
+import { buildMonthlyReportData, exportReportExcel, exportReportPdf } from '../lib/reports.js';
 
 const OWNER_LOGO_KEY_PREFIX = 'sop_fast_brand_logo_v1_';
 
@@ -112,19 +112,21 @@ function saveBrandLogoLocal(restaurantId, dataUrl) {
 
 export default function OwnerView() {
   const { profile, signOut } = useAuth();
-  const [tab, setTab] = useState('overview'); // 'overview' | 'progress' | 'stats' | 'outlets' | 'tasks'
+  const [tab, setTab] = useState('overview'); // 'overview' | 'stats' | 'outlets' | 'tasks'
   const [outletsSubTab, setOutletsSubTab] = useState('managers'); // 'managers' | 'outlets' | 'broadcast'
-  const [tasksSubTab, setTasksSubTab] = useState('checklists'); // 'checklists' | 'review' | 'leave'
+  const [tasksSubTab, setTasksSubTab] = useState('checklists'); // 'checklists' | 'review'
   const [statsChartMode, setStatsChartMode] = useState('hourly'); // 'hourly' | 'outlets'
   const [expandedOutletId, setExpandedOutletId] = useState(null);
   const [showDeepReport, setShowDeepReport] = useState(false);
   const [showLogs, setShowLogs] = useState(false);
+  const [showInbox, setShowInbox] = useState(false);
+  const [showExportMenu, setShowExportMenu] = useState(false);
+  const [exportNotice, setExportNotice] = useState(null);
 
   const [restaurant, setRestaurant] = useState(null);
   const [brandLogo, setBrandLogo] = useState(() => readSavedBrandLogo(profile.restaurant_id));
   const [outlets, setOutlets] = useState([]);
   const [selectedOutletId, setSelectedOutletId] = useState('all');
-  const [showOutletMenu, setShowOutletMenu] = useState(false);
   const [drillOutletId, setDrillOutletId] = useState(null);
 
   const [allProfiles, setAllProfiles] = useState([]);
@@ -173,7 +175,7 @@ export default function OwnerView() {
   const [leaveRejectReason, setLeaveRejectReason] = useState('');
   const [leaveBusyId, setLeaveBusyId] = useState(null);
 
-  const outletMenuRef = useRef(null);
+  const exportMenuRef = useRef(null);
   const logoInputRef = useRef(null);
   const today = todayKey();
 
@@ -182,10 +184,10 @@ export default function OwnerView() {
   }, [tab]);
 
   useEffect(() => {
-    if (!showOutletMenu) return undefined;
+    if (!showExportMenu) return undefined;
     const onPointerDown = (e) => {
-      if (outletMenuRef.current && !outletMenuRef.current.contains(e.target)) {
-        setShowOutletMenu(false);
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target)) {
+        setShowExportMenu(false);
       }
     };
     document.addEventListener('mousedown', onPointerDown);
@@ -194,7 +196,13 @@ export default function OwnerView() {
       document.removeEventListener('mousedown', onPointerDown);
       document.removeEventListener('touchstart', onPointerDown);
     };
-  }, [showOutletMenu]);
+  }, [showExportMenu]);
+
+  useEffect(() => {
+    if (!exportNotice) return undefined;
+    const t = window.setTimeout(() => setExportNotice(null), 3200);
+    return () => window.clearTimeout(t);
+  }, [exportNotice]);
 
   const loadRestaurant = useCallback(async () => {
     const { data } = await supabase
@@ -591,16 +599,36 @@ export default function OwnerView() {
   );
   const pendingManagerLeaves = managerLeaveRequests.filter((lv) => lv.status === 'pending').length;
 
-  // Top performers across all outlets (for overlapping avatar strip on Progress tab)
-  const topPerformers = useMemo(() => {
-    const rows = workers.map((w) => {
-      const wCompletions = completions.filter((c) => c.worker_id === w.id && c.day_key === today && c.completed_at).length;
-      const wAssigned = staffSops.filter((s) => (s.assigned_to || []).includes(w.id)).length;
-      const pct = wAssigned ? Math.round((wCompletions / wAssigned) * 100) : 0;
-      return { worker: w, done: wCompletions, assigned: wAssigned, pct };
-    });
-    return rows.sort((a, b) => b.pct - a.pct || b.done - a.done).slice(0, 5);
-  }, [workers, staffSops, completions, today]);
+  const handleExportStats = (format) => {
+    setShowExportMenu(false);
+    try {
+      const now = new Date();
+      const reportData = buildMonthlyReportData({
+        year: now.getFullYear(),
+        month: now.getMonth(),
+        workers: scopedWorkers,
+        sops: scopedStaffSops,
+        completions,
+        attendanceLogs,
+        queries,
+        leaves,
+        departmentFilter: 'All',
+      });
+      const opts = {
+        orgName: restaurant?.name || 'Your Brand',
+        outletName: selectedOutlet?.name || 'All Outlets',
+      };
+      if (format === 'excel') {
+        exportReportExcel(reportData, opts);
+        setExportNotice({ type: 'ok', text: `Excel exported · ${reportData.monthLabel}` });
+      } else {
+        exportReportPdf(reportData, opts);
+        setExportNotice({ type: 'ok', text: `PDF exported · ${reportData.monthLabel}` });
+      }
+    } catch (err) {
+      setExportNotice({ type: 'err', text: err?.message || 'Could not export report.' });
+    }
+  };
 
   // Hourly activity bars for the iconic Statistics Flame Orange vertical bar chart
   const hourlyBars = useMemo(() => {
@@ -655,7 +683,7 @@ export default function OwnerView() {
 
   const activeBars = statsChartMode === 'hourly' ? hourlyBars : outletChartBars;
 
-  // Smart improvement insights
+  // Smart improvement insights (styled as attractive Needs Attention cards)
   const smartInsights = useMemo(() => {
     const list = [];
     if (outletScorecards.length >= 2) {
@@ -664,7 +692,10 @@ export default function OwnerView() {
       if (low && (low.delayedTasks > 0 || low.lateCount > 0 || low.taskPct < 60)) {
         list.push({
           tone: 'orange',
-          text: `${low.outlet.name}: ${low.delayedTasks} delayed, ${low.lateCount} late check-ins`,
+          iconKey: 'alert',
+          title: low.outlet.name,
+          detail: `${low.delayedTasks} delayed · ${low.lateCount} late check-ins`,
+          badge: `${low.taskPct}%`,
           outletId: low.outlet.id,
         });
       }
@@ -672,13 +703,19 @@ export default function OwnerView() {
     if (execKpis.lateTotal > 0 && outletScorecards.length < 2) {
       list.push({
         tone: 'orange',
-        text: `${execKpis.lateTotal} late check-in${execKpis.lateTotal === 1 ? '' : 's'} today — review shift times`,
+        iconKey: 'clock',
+        title: 'Late check-ins',
+        detail: `${execKpis.lateTotal} staff arrived past shift time`,
+        badge: String(execKpis.lateTotal),
       });
     }
     if (pendingManagerReviews > 0) {
       list.push({
         tone: 'blue',
-        text: `${pendingManagerReviews} manager checklist${pendingManagerReviews === 1 ? '' : 's'} waiting approval`,
+        iconKey: 'review',
+        title: 'Manager checklists',
+        detail: 'Submitted and waiting for your approval',
+        badge: String(pendingManagerReviews),
         actionTab: 'tasks',
         actionSub: 'review',
       });
@@ -686,21 +723,29 @@ export default function OwnerView() {
     if (pendingManagerLeaves > 0) {
       list.push({
         tone: 'orange',
-        text: `${pendingManagerLeaves} manager leave request${pendingManagerLeaves === 1 ? '' : 's'} pending`,
-        actionTab: 'tasks',
-        actionSub: 'leave',
+        iconKey: 'leave',
+        title: 'Leave requests',
+        detail: 'Manager leave waiting for review',
+        badge: String(pendingManagerLeaves),
+        openInbox: true,
       });
     }
     if (execKpis.overtimeMins > 0) {
       list.push({
-        tone: 'white',
-        text: `${formatDurationMinutes(execKpis.overtimeMins)} overtime logged today`,
+        tone: 'light',
+        iconKey: 'clock',
+        title: 'Overtime today',
+        detail: 'Total extra shift duration logged',
+        badge: formatDurationMinutes(execKpis.overtimeMins),
       });
     }
     if (list.length === 0) {
       list.push({
         tone: 'blue',
-        text: 'All outlets are on track with zero urgent escalations.',
+        iconKey: 'ok',
+        title: 'All outlets on track',
+        detail: 'No overdue tasks, issues, or pending leave',
+        badge: 'Good',
       });
     }
     return list;
@@ -983,8 +1028,105 @@ export default function OwnerView() {
       : []),
   ];
 
-  // Deep report or logs overlay inside dark Owner shell
+  // Deep report, logs, or inbox overlay inside Owner shell
   const renderOverlayPanel = () => {
+    if (showInbox) {
+      return (
+        <div className="own-d-stack">
+          <header className="own-d-page-head">
+            <div className="own-d-page-title-wrap">
+              <button
+                type="button"
+                className="own-d-circle-back"
+                onClick={() => setShowInbox(false)}
+                aria-label="Back to home"
+              >
+                <ChevronRight size={19} style={{ transform: 'rotate(180deg)' }} />
+              </button>
+              <h1 className="own-d-page-title">Inbox</h1>
+            </div>
+          </header>
+
+          <section className="own-d-section">
+            <div className="own-d-sec-head">
+              <h2 className="own-d-sec-title">Leave requests</h2>
+              <span className="own-d-see-all w-num">{pendingManagerLeaves} pending</span>
+            </div>
+            {managerLeaveRequests.length === 0 ? (
+              <div className="own-d-empty">
+                <strong>No manager leave requests</strong>
+                <span>Leave requests submitted by managers appear here.</span>
+              </div>
+            ) : (
+              <div className="own-d-list">
+                {managerLeaveRequests.map((lv) => {
+                  const mgr = managers.find((m) => m.id === lv.worker_id);
+                  return (
+                    <div key={lv.id} className="own-d-item-card">
+                      <div className="own-d-item-main">
+                        <div className="own-d-avatar-sm is-orange">
+                          {(mgr?.full_name || 'M')[0].toUpperCase()}
+                        </div>
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div className="own-d-item-title">{mgr?.full_name || 'Manager'}</div>
+                          <div className="own-d-item-sub w-num">
+                            {formatDateRangeShort(lv.start_date, lv.end_date)}
+                          </div>
+                          <div className="own-d-item-meta">{lv.reason}</div>
+                        </div>
+                        <span className={`own-d-status ${lv.status === 'approved' ? 'is-ok' : lv.status === 'rejected' ? 'is-bad' : ''}`}>
+                          {lv.status}
+                        </span>
+                      </div>
+                      {lv.status === 'pending' &&
+                        (rejectingLeaveId === lv.id ? (
+                          <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                            <input
+                              className="w-input"
+                              placeholder="Reason for rejecting..."
+                              value={leaveRejectReason}
+                              onChange={(e) => setLeaveRejectReason(e.target.value)}
+                            />
+                            <button
+                              type="button"
+                              className="own-d-mini-btn is-danger"
+                              disabled={leaveBusyId === lv.id}
+                              onClick={() => handleRejectLeave(lv)}
+                            >
+                              Send
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="own-d-item-actions">
+                            <button
+                              type="button"
+                              className="own-cap-btn is-blue is-sm"
+                              disabled={leaveBusyId === lv.id}
+                              onClick={() => handleApproveLeave(lv)}
+                            >
+                              Approve
+                            </button>
+                            <button
+                              type="button"
+                              className="own-d-mini-btn is-danger"
+                              onClick={() => {
+                                setRejectingLeaveId(lv.id);
+                                setLeaveRejectReason('');
+                              }}
+                            >
+                              Reject
+                            </button>
+                          </div>
+                        ))}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
+      );
+    }
     if (showLogs) {
       return (
         <div className="own-light-island">
@@ -1029,12 +1171,12 @@ export default function OwnerView() {
   return (
     <div className="own-dark-app">
       <div className="own-dark-shell">
-        {/* Desktop Dark Floating Rail */}
+        {/* Desktop Sidebar */}
         <aside className="own-dark-sidebar" aria-label="Owner navigation">
           <div className="own-side-brand">{brandName}</div>
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
-            const badge = item.id === 'tasks' ? pendingManagerReviews + pendingManagerLeaves : 0;
+            const badge = item.id === 'tasks' ? pendingManagerReviews : 0;
             const active = tab === item.id;
             return (
               <button
@@ -1044,6 +1186,7 @@ export default function OwnerView() {
                 onClick={() => {
                   setShowDeepReport(false);
                   setShowLogs(false);
+                  setShowInbox(false);
                   setTab(item.id);
                 }}
               >
@@ -1064,7 +1207,7 @@ export default function OwnerView() {
         <main className="own-dark-main">
           {renderOverlayPanel() || (
             <>
-              {/* ==================== HOME / OVERVIEW TAB (Mike Johnson Screen) ==================== */}
+              {/* ==================== HOME / OVERVIEW TAB ==================== */}
               {tab === 'overview' && (
                 <div className="own-d-stack">
                   {/* Profile / Brand Header */}
@@ -1075,9 +1218,6 @@ export default function OwnerView() {
                       ) : (
                         <span className="own-d-logo-initials">{brandInitials}</span>
                       )}
-                      <span className="own-d-logo-edit" aria-hidden="true">
-                        <Camera size={12} />
-                      </span>
                       <input
                         ref={logoInputRef}
                         type="file"
@@ -1088,7 +1228,7 @@ export default function OwnerView() {
                     </div>
 
                     <div className="own-d-brand-meta">
-                      <div className="own-d-brand-top">
+                      <div className="own-d-brand-top" style={{ alignItems: 'center' }}>
                         <h1 className="own-d-brand-name">{brandName}</h1>
                         <div className="own-d-head-icons">
                           <button
@@ -1100,22 +1240,19 @@ export default function OwnerView() {
                           >
                             <Megaphone size={18} />
                           </button>
+                          <button
+                            type="button"
+                            className="own-d-icon-btn own-inbox-top-btn"
+                            onClick={() => setShowInbox(true)}
+                            aria-label="Open Inbox"
+                            title="Inbox & Leave Requests"
+                          >
+                            <Inbox size={18} />
+                            {pendingManagerLeaves > 0 && (
+                              <span className="own-top-badge w-num">{pendingManagerLeaves}</span>
+                            )}
+                          </button>
                         </div>
-                      </div>
-
-                      <div className="own-d-mini-metrics w-num">
-                        <span>
-                          <Users size={13} />
-                          {execKpis.staffTotal}
-                        </span>
-                        <span>
-                          <MessageSquare size={13} />
-                          {execKpis.openIssues}
-                        </span>
-                        <span>
-                          <Star size={13} />
-                          {managers.length}
-                        </span>
                       </div>
                     </div>
                   </header>
@@ -1170,17 +1307,19 @@ export default function OwnerView() {
                             <div
                               key={card.outlet.id}
                               className={`own-d-outlet-card is-${tone} ${isExpanded ? 'expanded' : ''}`}
-                            >
-                              <div
-                                className="own-d-outlet-top"
-                                onClick={() =>
-                                  setExpandedOutletId((prev) =>
-                                    prev === card.outlet.id ? null : card.outlet.id
-                                  )
+                              style={{ cursor: 'pointer' }}
+                              role="button"
+                              tabIndex={0}
+                              onClick={() => setDrillOutletId(card.outlet.id)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  setDrillOutletId(card.outlet.id);
                                 }
-                                role="button"
-                                tabIndex={0}
-                              >
+                              }}
+                              aria-label={`Open ${card.outlet.name}`}
+                            >
+                              <div className="own-d-outlet-top">
                                 <div style={{ minWidth: 0 }}>
                                   <div className="own-d-outlet-title">{card.outlet.name}</div>
                                   {isExpanded && (
@@ -1198,37 +1337,39 @@ export default function OwnerView() {
                                       {card.taskPct}%
                                     </span>
                                   )}
-                                  <span className="own-d-chev-circle">
+                                  <button
+                                    type="button"
+                                    className="own-d-chev-circle"
+                                    style={{ border: 0, cursor: 'pointer', color: 'inherit' }}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setExpandedOutletId((prev) =>
+                                        prev === card.outlet.id ? null : card.outlet.id
+                                      );
+                                    }}
+                                    aria-label={isExpanded ? 'Collapse milestones' : 'Expand milestones'}
+                                  >
                                     {isExpanded ? <ChevronUp size={17} /> : <ChevronDown size={17} />}
-                                  </span>
+                                  </button>
                                 </div>
                               </div>
 
                               {isExpanded && (
                                 <>
-                                  <div className="own-d-levels-label">Milestones:</div>
+                                  <div className="own-d-levels-label">Today’s checkpoints:</div>
                                   <div className="own-d-levels-row">
                                     {card.milestones.map((m) => (
                                       <div
                                         key={m.num}
                                         className={`own-d-level-bar ${m.done ? 'done' : ''}`}
+                                        title={`${m.num}: ${m.label}`}
                                       >
                                         <span className="own-d-level-check">
                                           {m.done ? <Check size={14} strokeWidth={3} /> : null}
                                         </span>
-                                        <span className="own-d-level-num w-num">{m.num}</span>
+                                        <span className="own-d-level-num w-num">{m.label}</span>
                                       </div>
                                     ))}
-                                  </div>
-                                  <div className="own-d-outlet-foot">
-                                    <button
-                                      type="button"
-                                      className="own-d-open-outlet-btn"
-                                      onClick={() => setDrillOutletId(card.outlet.id)}
-                                    >
-                                      <span>Open outlet view</span>
-                                      <ArrowUpRight size={15} />
-                                    </button>
                                   </div>
                                 </>
                               )}
@@ -1303,16 +1444,62 @@ export default function OwnerView() {
                       </button>
                       <h1 className="own-d-page-title">Statistics</h1>
                     </div>
-                    <button
-                      type="button"
-                      className="own-d-icon-btn"
-                      onClick={() => setShowLogs(true)}
-                      aria-label="Activity logs"
-                      title="Activity logs"
-                    >
-                      <ScrollText size={18} />
-                    </button>
+                    <div className="own-d-head-icons" style={{ position: 'relative' }} ref={exportMenuRef}>
+                      <button
+                        type="button"
+                        className="own-d-icon-btn"
+                        onClick={() => setShowExportMenu((v) => !v)}
+                        aria-label="Export report"
+                        title="Export report"
+                      >
+                        <Download size={18} />
+                      </button>
+                      <button
+                        type="button"
+                        className="own-d-icon-btn"
+                        onClick={() => setShowLogs(true)}
+                        aria-label="Activity logs"
+                        title="Activity logs"
+                      >
+                        <ScrollText size={18} />
+                      </button>
+
+                      {showExportMenu && (
+                        <div className="own-d-dropdown" role="menu" aria-label="Export report options">
+                          <button
+                            type="button"
+                            className="own-d-dd-item"
+                            onClick={() => handleExportStats('excel')}
+                          >
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                              <FileSpreadsheet size={15} color="#15803d" />
+                              Export Excel
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            className="own-d-dd-item"
+                            onClick={() => handleExportStats('pdf')}
+                          >
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                              <FileText size={15} color="#f1522a" />
+                              Export PDF
+                            </span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </header>
+
+                  {exportNotice && (
+                    <div
+                      className={`own-d-insight-row is-${exportNotice.type === 'err' ? 'orange' : 'blue'}`}
+                      style={{ padding: '10px 14px', cursor: 'default' }}
+                    >
+                      {exportNotice.type === 'err' ? <AlertTriangle size={15} /> : <Check size={15} strokeWidth={3} />}
+                      <span>{exportNotice.text}</span>
+                    </div>
+                  )}
 
                   {/* Hero Flame Orange Bar Chart Card */}
                   <section className="own-stats-orange-card">
@@ -1392,30 +1579,53 @@ export default function OwnerView() {
                     </div>
                   </section>
 
-                  {/* Needs Improvement Insights */}
+                  {/* Needs attention — bold tri-color Owner cards */}
                   <section className="own-d-section">
                     <div className="own-d-sec-head">
                       <h2 className="own-d-sec-title">Needs attention</h2>
                     </div>
-                    <div className="own-d-insight-stack">
-                      {smartInsights.map((ins, i) => (
-                        <button
-                          key={i}
-                          type="button"
-                          className={`own-d-insight-row is-${ins.tone}`}
-                          onClick={() => {
-                            if (ins.outletId) setDrillOutletId(ins.outletId);
-                            else if (ins.actionTab) {
-                              setTab(ins.actionTab);
-                              if (ins.actionSub) setTasksSubTab(ins.actionSub);
-                            }
-                          }}
-                        >
-                          <AlertTriangle size={15} />
-                          <span style={{ flex: 1, textAlign: 'left' }}>{ins.text}</span>
-                          {(ins.outletId || ins.actionTab) && <ChevronRight size={15} />}
-                        </button>
-                      ))}
+                    <div className="own-attn-grid">
+                      {smartInsights.map((ins, i) => {
+                        const IconComp =
+                          ins.iconKey === 'clock'
+                            ? Clock
+                            : ins.iconKey === 'review'
+                            ? ClipboardCheck
+                            : ins.iconKey === 'leave'
+                            ? MessageSquare
+                            : ins.iconKey === 'ok'
+                            ? ShieldCheck
+                            : AlertTriangle;
+                        const clickable = Boolean(ins.outletId || ins.actionTab || ins.openInbox);
+                        return (
+                          <button
+                            key={i}
+                            type="button"
+                            className={`own-attn-card is-${ins.tone}`}
+                            style={{ cursor: clickable ? 'pointer' : 'default' }}
+                            onClick={() => {
+                              if (ins.outletId) setDrillOutletId(ins.outletId);
+                              else if (ins.openInbox) setShowInbox(true);
+                              else if (ins.actionTab) {
+                                setTab(ins.actionTab);
+                                if (ins.actionSub) setTasksSubTab(ins.actionSub);
+                              }
+                            }}
+                          >
+                            <span className="own-attn-icon">
+                              <IconComp size={19} strokeWidth={2.3} />
+                            </span>
+                            <span className="own-attn-body">
+                              <strong className="own-attn-title">{ins.title}</strong>
+                              <span className="own-attn-sub">{ins.detail}</span>
+                            </span>
+                            <span className="own-attn-right">
+                              <span className="own-attn-val w-num">{ins.badge}</span>
+                              {clickable && <ChevronRight size={16} />}
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
                   </section>
                 </div>
@@ -1613,13 +1823,6 @@ export default function OwnerView() {
                     >
                       Review ({pendingManagerReviews})
                     </button>
-                    <button
-                      type="button"
-                      className={`own-d-subtab ${tasksSubTab === 'leave' ? 'active' : ''}`}
-                      onClick={() => setTasksSubTab('leave')}
-                    >
-                      Leave ({pendingManagerLeaves})
-                    </button>
                   </div>
 
                   {tasksSubTab === 'checklists' && (
@@ -1736,90 +1939,18 @@ export default function OwnerView() {
                     </div>
                   )}
 
-                  {tasksSubTab === 'leave' && (
-                    <div className="own-d-stack">
-                      {managerLeaveRequests.length === 0 ? (
-                        <div className="own-d-empty">
-                          <strong>No manager leave requests</strong>
-                          <span>Leave requests submitted by managers route here.</span>
-                        </div>
-                      ) : (
-                        <div className="own-d-list">
-                          {managerLeaveRequests.map((lv) => {
-                            const mgr = managers.find((m) => m.id === lv.worker_id);
-                            return (
-                              <div key={lv.id} className="own-d-item-card">
-                                <div className="own-d-item-main">
-                                  <div style={{ minWidth: 0, flex: 1 }}>
-                                    <div className="own-d-item-title">{mgr?.full_name || 'Manager'}</div>
-                                    <div className="own-d-item-sub w-num">
-                                      {formatDateRangeShort(lv.start_date, lv.end_date)}
-                                    </div>
-                                    <div className="own-d-item-meta">{lv.reason}</div>
-                                  </div>
-                                  <span className={`own-d-status ${lv.status === 'approved' ? 'is-ok' : lv.status === 'rejected' ? 'is-bad' : ''}`}>
-                                    {lv.status}
-                                  </span>
-                                </div>
-                                {lv.status === 'pending' &&
-                                  (rejectingLeaveId === lv.id ? (
-                                    <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-                                      <input
-                                        className="w-input"
-                                        placeholder="Reason for rejecting..."
-                                        value={leaveRejectReason}
-                                        onChange={(e) => setLeaveRejectReason(e.target.value)}
-                                      />
-                                      <button
-                                        type="button"
-                                        className="own-d-mini-btn is-danger"
-                                        disabled={leaveBusyId === lv.id}
-                                        onClick={() => handleRejectLeave(lv)}
-                                      >
-                                        Send
-                                      </button>
-                                    </div>
-                                  ) : (
-                                    <div className="own-d-item-actions">
-                                      <button
-                                        type="button"
-                                        className="own-cap-btn is-blue is-sm"
-                                        disabled={leaveBusyId === lv.id}
-                                        onClick={() => handleApproveLeave(lv)}
-                                      >
-                                        Approve
-                                      </button>
-                                      <button
-                                        type="button"
-                                        className="own-d-mini-btn is-danger"
-                                        onClick={() => {
-                                          setRejectingLeaveId(lv.id);
-                                          setLeaveRejectReason('');
-                                        }}
-                                      >
-                                        Reject
-                                      </button>
-                                    </div>
-                                  ))}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  )}
                 </div>
               )}
             </>
           )}
         </main>
 
-        {/* Bottom Dark Floating Navigation Bar */}
+        {/* Bottom Floating Navigation Bar */}
         <nav className="own-dark-bottom-nav" aria-label="Owner bottom navigation">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
-            const badge = item.id === 'tasks' ? pendingManagerReviews + pendingManagerLeaves : 0;
+            const badge = item.id === 'tasks' ? pendingManagerReviews : 0;
             return (
               <button
                 key={item.id}
@@ -1828,6 +1959,7 @@ export default function OwnerView() {
                 onClick={() => {
                   setShowDeepReport(false);
                   setShowLogs(false);
+                  setShowInbox(false);
                   setTab(item.id);
                 }}
               >

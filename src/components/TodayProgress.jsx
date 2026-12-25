@@ -353,22 +353,19 @@ export default function TodayProgress({
 
   return (
     <div>
-      {/* Solid filled greeting box on Today tab with Reports action inside */}
-      <section className="w-greeting-box">
-        <h1 className="w-greeting-title">
-          {greeting}, {firstName}
-        </h1>
-        <p className="w-greeting-sub">{formattedDate}</p>
+      {/* Clean Tasks header (greeting box moved to Manager Home) */}
+      <div className="own-d-page-head" style={{ marginBottom: 14 }}>
+        <h1 className="own-d-page-title">Tasks</h1>
         <button
           type="button"
-          className="w-greeting-checkin-btn"
+          className="own-d-mini-btn w-num"
           onClick={openReport}
-          aria-label={`Open reports (${taskDonePct}% done${attentionCount > 0 ? `, ${attentionCount} needing attention` : ''})`}
+          aria-label={`Open reports (${taskDonePct}% done)`}
         >
-          <BarChart3 size={17} strokeWidth={2.4} />
-          <span>Reports</span>
+          <BarChart3 size={14} />
+          <span>{taskDonePct}% done</span>
         </button>
-      </section>
+      </div>
 
       <div ref={listRef} style={{ scrollMarginTop: 72 }} />
 

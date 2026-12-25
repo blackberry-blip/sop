@@ -147,21 +147,29 @@ export async function createManagerAccount({
       writeJson(MANAGER_OUTLETS_KEY, map, true);
       return { data: { id: createdId }, error: null };
     }
-    const isOldWorkerOnlyFn =
-      error && /Only owners or managers can create workers/i.test(String(error.message || ''));
-    const isFetchError =
-      error &&
-      (error.name === 'FunctionsFetchError' ||
-        /Failed to send a request to the Edge Function/i.test(String(error.message || '')));
-    if (error && !isFetchError && !isOldWorkerOnlyFn) {
-      let detail = error.message;
+    if (error) {
+      let detail = String(error.message || '');
       try {
         const ctx = await error.context?.json();
-        if (ctx?.error) detail = ctx.error;
+        if (ctx?.error) detail = String(ctx.error);
       } catch {
-        // ignore
+        // ignore JSON parse errors
       }
-      return { error: new Error(detail) };
+      const isOldWorkerOnlyFn =
+        /Only (owners or )?managers can create workers/i.test(detail);
+      const isFetchError =
+        error.name === 'FunctionsFetchError' ||
+        /Failed to send a request to the Edge Function|not found|404/i.test(detail);
+      if (!isFetchError && !isOldWorkerOnlyFn) {
+        if (/already been registered|already exists/i.test(detail)) {
+          return {
+            error: new Error(
+              'This phone already has a login in Supabase Auth. Delete that unlinked user in Authentication → Users (or run the SQL cleanup) and try again.'
+            ),
+          };
+        }
+        return { error: new Error(detail || 'Could not create manager account.') };
+      }
     }
   } catch {
     // Fall back to client-side creation if Edge Function isn't deployed yet
