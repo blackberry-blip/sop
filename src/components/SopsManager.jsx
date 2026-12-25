@@ -35,6 +35,7 @@ import {
   deleteSopDepartmentFallback,
   isMissingDepartmentColumnError,
   addCustomDepartment,
+  getDepartmentColor,
 } from '../lib/departments.js';
 import { STEP_TYPES, getStepType } from '../lib/stepLogs.js';
 import {
@@ -692,11 +693,25 @@ export default function SopsManager({
           </button>
         </div>
       ) : (
-        groupedByDept.map(([deptName, items]) => (
+        groupedByDept.map(([deptName, items]) => {
+          const deptColor = getDepartmentColor(deptName);
+          return (
           <div key={deptName}>
-            <div className="m-dept-heading w-num">
-              <span>{deptName}</span>
-              <span>
+            <div className="m-dept-heading w-num" style={{ color: deptColor.text }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                <span
+                  aria-hidden="true"
+                  style={{
+                    width: 10,
+                    height: 10,
+                    borderRadius: 999,
+                    background: deptColor.accent,
+                    flexShrink: 0,
+                  }}
+                />
+                {deptName}
+              </span>
+              <span style={{ color: deptColor.accent, fontWeight: 800 }}>
                 {items.length} {items.length === 1 ? 'task' : 'tasks'}
               </span>
             </div>
@@ -719,8 +734,14 @@ export default function SopsManager({
                 return (
                   <div
                     key={sop.id}
-                    className="w-card"
-                    style={{ padding: '15px 18px' }}
+                    className="w-card dept-tinted-card"
+                    style={{
+                      padding: '15px 18px',
+                      background: deptColor.bg,
+                      borderColor: deptColor.border,
+                      borderLeftWidth: 5,
+                      borderLeftColor: deptColor.accent,
+                    }}
                   >
                     <div
                       style={{
@@ -793,7 +814,8 @@ export default function SopsManager({
               })}
             </div>
           </div>
-        ))
+          );
+        })
       )}
 
       {/* SOP Editor Modal with Pop-out / Pop-in Animation */}

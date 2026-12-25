@@ -459,6 +459,7 @@ export default function OwnerView() {
 
       let totalAssigned = 0;
       let doneTasks = 0;
+      let pendingReviewTasks = 0;
       let delayedTasks = 0;
       let redoTasks = 0;
 
@@ -473,6 +474,7 @@ export default function OwnerView() {
             redoTasks += 1;
           } else if (c?.completed_at) {
             doneTasks += 1;
+            if (!rev?.status || rev.status === 'pending') pendingReviewTasks += 1;
           } else if (isTaskOverdue(sop, c)) {
             delayedTasks += 1;
           }
@@ -487,14 +489,56 @@ export default function OwnerView() {
       const taskPct = totalAssigned ? Math.round((doneTasks / totalAssigned) * 100) : 0;
       const score = Math.round(attendancePct * 0.35 + taskPct * 0.45 + onTimePct * 0.2);
 
-      // 6 visual milestone bars (01–06) mirroring the iconic reference card
+      // 6 plain-English live workflow bars anyone can understand in 1 second
       const milestones = [
-        { num: '01', label: 'In', done: presentCount > 0 },
-        { num: '02', label: 'Att', done: attendancePct >= 80 },
-        { num: '03', label: 'Time', done: presentCount > 0 && lateCount === 0 },
-        { num: '04', label: 'Half', done: taskPct >= 50 },
-        { num: '05', label: 'Clear', done: openIssues === 0 && redoTasks === 0 },
-        { num: '06', label: 'Done', done: totalAssigned > 0 && taskPct === 100 },
+        {
+          num: '01',
+          label: 'Staff',
+          value: `${presentCount}/${oWorkers.length}`,
+          fillPct: oWorkers.length ? attendancePct : 0,
+          done: presentCount > 0 && attendancePct >= 80,
+          alert: oWorkers.length > 0 && presentCount === 0,
+        },
+        {
+          num: '02',
+          label: 'On time',
+          value: `${onTimePct}%`,
+          fillPct: presentCount ? onTimePct : 0,
+          done: presentCount > 0 && lateCount === 0,
+          alert: lateCount > 0,
+        },
+        {
+          num: '03',
+          label: 'Done',
+          value: `${doneTasks}/${totalAssigned}`,
+          fillPct: totalAssigned ? taskPct : 0,
+          done: totalAssigned > 0 && taskPct === 100,
+          alert: false,
+        },
+        {
+          num: '04',
+          label: 'Review',
+          value: String(pendingReviewTasks),
+          fillPct: pendingReviewTasks === 0 ? 100 : Math.max(24, 100 - pendingReviewTasks * 20),
+          done: pendingReviewTasks === 0,
+          alert: pendingReviewTasks > 0,
+        },
+        {
+          num: '05',
+          label: 'Late',
+          value: String(delayedTasks),
+          fillPct: delayedTasks === 0 ? 100 : Math.max(24, 100 - delayedTasks * 25),
+          done: delayedTasks === 0,
+          alert: delayedTasks > 0,
+        },
+        {
+          num: '06',
+          label: 'Issues',
+          value: String(openIssues),
+          fillPct: openIssues === 0 ? 100 : Math.max(24, 100 - openIssues * 25),
+          done: openIssues === 0,
+          alert: openIssues > 0,
+        },
       ];
 
       return {
@@ -1356,18 +1400,27 @@ export default function OwnerView() {
 
                               {isExpanded && (
                                 <>
-                                  <div className="own-d-levels-label">Today’s checkpoints:</div>
+                                  <div className="own-d-levels-label">Today at a glance:</div>
                                   <div className="own-d-levels-row">
                                     {card.milestones.map((m) => (
                                       <div
                                         key={m.num}
-                                        className={`own-d-level-bar ${m.done ? 'done' : ''}`}
-                                        title={`${m.num}: ${m.label}`}
+                                        className={`own-d-level-bar is-meter ${m.done ? 'done' : ''} ${m.alert ? 'is-alert' : ''}`}
+                                        title={`${m.label}: ${m.value}`}
                                       >
-                                        <span className="own-d-level-check">
-                                          {m.done ? <Check size={14} strokeWidth={3} /> : null}
+                                        <span
+                                          className="own-d-level-fill"
+                                          style={{ height: `${Math.max(12, Math.min(100, m.fillPct))}%` }}
+                                          aria-hidden="true"
+                                        />
+                                        <span className="own-d-level-val w-num">
+                                          {m.done && (m.num === '04' || m.num === '05' || m.num === '06') ? (
+                                            <Check size={14} strokeWidth={3} />
+                                          ) : (
+                                            m.value
+                                          )}
                                         </span>
-                                        <span className="own-d-level-num w-num">{m.label}</span>
+                                        <span className="own-d-level-num">{m.label}</span>
                                       </div>
                                     ))}
                                   </div>

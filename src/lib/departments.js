@@ -166,3 +166,33 @@ export function deleteWorkerDepartmentFallback(workerId) {
   }
 }
 
+const DEPT_COLOR_PRESETS = {
+  kitchen: { accent: '#f1522a', bg: '#fff5f2', border: '#ffd5c9', text: '#b43414', soft: '#ffe6de' },
+  service: { accent: '#4a66d6', bg: '#f2f5ff', border: '#cdd8fb', text: '#294099', soft: '#e0e7ff' },
+  cleaning: { accent: '#0d9488', bg: '#effcfb', border: '#b7ebe6', text: '#0f655e', soft: '#ccf5f1' },
+  bar: { accent: '#7c3aed', bg: '#f6f2ff', border: '#dfd2fb', text: '#5623b0', soft: '#ebe3ff' },
+  storage: { accent: '#d97706', bg: '#fff9ee', border: '#f8dfae', text: '#9a4e05', soft: '#fef0d1' },
+  general: { accent: '#334155', bg: '#f4f5f7', border: '#d8dde4', text: '#1e293b', soft: '#e6e9ee' },
+};
+
+const CUSTOM_DEPT_PALETTE = [
+  { accent: '#e11d48', bg: '#fff1f4', border: '#fecdd7', text: '#9f1239', soft: '#ffe0e7' },
+  { accent: '#0284c7', bg: '#f0f9ff', border: '#bae6fd', text: '#075985', soft: '#ddf2ff' },
+  { accent: '#16a34a', bg: '#f0fdf4', border: '#bbf7d0', text: '#166534', soft: '#dcfce7' },
+  { accent: '#ea580c', bg: '#fff7ed', border: '#fed7aa', text: '#9a3412', soft: '#ffedd5' },
+  { accent: '#4f46e5', bg: '#f1f2ff', border: '#c7d2fe', text: '#3730a3', soft: '#e0e7ff' },
+];
+
+/**
+ * Returns a consistent color token set for any department name.
+ * Used identically across Manager SOPs, Manager Tasks, and Worker task cards.
+ */
+export function getDepartmentColor(dept) {
+  const key = normalizeDepartment(dept).toLowerCase();
+  if (DEPT_COLOR_PRESETS[key]) return DEPT_COLOR_PRESETS[key];
+  let hash = 0;
+  for (let i = 0; i < key.length; i += 1) {
+    hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+  }
+  return CUSTOM_DEPT_PALETTE[hash % CUSTOM_DEPT_PALETTE.length];
+}

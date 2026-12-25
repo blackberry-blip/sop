@@ -29,7 +29,7 @@ import {
 } from 'lucide-react';
 import { todayKey, dayKeyFor, computeProgress } from '../lib/api.js';
 import { formatDueTime, getSopDueTime, isTaskOverdue } from '../lib/dueTime.js';
-import { getSopDepartment } from '../lib/departments.js';
+import { getSopDepartment, getDepartmentColor } from '../lib/departments.js';
 import { getTimeGreeting } from '../lib/workerStats.js';
 import { getCompletionReview, approveCompletion, rejectCompletion } from '../lib/reviews.js';
 import {
@@ -758,13 +758,20 @@ export default function TodayProgress({
             const isSubmitted = r.status === 'done' || r.status === 'done-prior';
             const isDone = isApproved || isSubmitted;
             const isRejected = r.status === 'rejected';
+            const deptColor = getDepartmentColor(r.department);
             return (
               <div
                 key={r.id}
                 className={`w-task-card ${isDone ? 'is-done' : ''} ${r.overdue || isRejected ? 'is-overdue' : ''}`}
                 role={r.completion ? 'button' : undefined}
                 tabIndex={r.completion ? 0 : undefined}
-                style={{ cursor: r.completion ? 'pointer' : 'default' }}
+                style={{
+                  cursor: r.completion ? 'pointer' : 'default',
+                  borderLeftWidth: 5,
+                  borderLeftColor: r.overdue || isRejected ? 'var(--w-red)' : deptColor.accent,
+                  background: isDone ? undefined : deptColor.bg,
+                  borderColor: r.overdue || isRejected ? undefined : deptColor.border,
+                }}
                 onClick={(e) => r.completion && openViewer(r, e)}
                 onKeyDown={(e) => {
                   if (r.completion && (e.key === 'Enter' || e.key === ' ')) {
@@ -785,7 +792,19 @@ export default function TodayProgress({
                     {r.sop.title}
                   </div>
                   <div className="m-meta-line w-num" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 5 }}>
-                    <span>{r.department}</span>
+                    <span style={{ color: deptColor.text, fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      <span
+                        aria-hidden="true"
+                        style={{
+                          width: 7,
+                          height: 7,
+                          borderRadius: 999,
+                          background: deptColor.accent,
+                          display: 'inline-block',
+                        }}
+                      />
+                      {r.department}
+                    </span>
                     {r.handedOverFrom ? (
                       <span
                         style={{

@@ -1709,18 +1709,90 @@ body {
    MANAGER APP — Same Frosted Glass UI & UX as Worker App
    ================================================================ */
 .w-app.w-theme-today,
+.w-app.w-theme-tasks,
 .w-app.w-theme-sops,
 .w-app.w-theme-team,
 .w-app.w-theme-inbox {
-  --w-bg: #f4f4f2;
-  --w-bg-grad:
-    radial-gradient(circle at 18% 12%, rgba(255, 255, 255, 0.92), transparent 46%),
-    radial-gradient(circle at 84% 82%, rgba(20, 20, 20, 0.065), transparent 50%),
-    linear-gradient(155deg, #f8f8f7 0%, #ededeb 54%, #f5f5f3 100%);
-  --w-bg-soft: #e7e7e4;
-  --w-tab-accent: #141414;
-  --w-tab-soft: rgba(20, 20, 20, 0.08);
-  --w-tab-border: rgba(20, 20, 20, 0.16);
+  --w-bg: #ffffff;
+  --w-bg-grad: #ffffff;
+  --w-bg-soft: #f3f4f6;
+  --w-tab-accent: #f1522a;
+  --w-tab-soft: #fff1ed;
+  --w-tab-border: #ffd5c9;
+  --w-ink: #111317;
+  --w-muted: #5a6270;
+}
+
+.w-app.w-theme-team {
+  --w-tab-accent: #4a66d6;
+  --w-tab-soft: #eef2ff;
+  --w-tab-border: #cdd8fb;
+}
+
+.w-app.w-theme-tasks,
+.w-app.w-theme-sops {
+  --w-tab-accent: #f1522a;
+  --w-tab-soft: #fff1ed;
+  --w-tab-border: #ffd5c9;
+}
+
+.w-app.w-theme-tasks .w-btn-primary,
+.w-app.w-theme-sops .w-btn-primary,
+.w-app.w-theme-today .w-btn-primary,
+.w-app.w-theme-inbox .w-btn-primary {
+  background: #f1522a;
+  border-color: #f1522a;
+  color: #ffffff;
+}
+
+.w-app.w-theme-team .w-btn-primary {
+  background: #4a66d6;
+  border-color: #4a66d6;
+  color: #ffffff;
+}
+
+.w-app.w-theme-today .w-nav-item.active,
+.w-app.w-theme-tasks .w-nav-item.active,
+.w-app.w-theme-sops .w-nav-item.active {
+  color: #f1522a;
+}
+
+.w-app.w-theme-team .w-nav-item.active {
+  color: #4a66d6;
+}
+
+.w-app.w-theme-today .w-nav-item.active .w-nav-indicator,
+.w-app.w-theme-tasks .w-nav-item.active .w-nav-indicator,
+.w-app.w-theme-sops .w-nav-item.active .w-nav-indicator {
+  background: #f1522a;
+}
+
+.w-app.w-theme-team .w-nav-item.active .w-nav-indicator {
+  background: #4a66d6;
+}
+
+.w-app.w-theme-today .w-filter-btn.active,
+.w-app.w-theme-tasks .w-filter-btn.active,
+.w-app.w-theme-sops .w-filter-btn.active,
+.w-app.w-theme-inbox .w-filter-btn.active {
+  background: #f1522a;
+  border-color: #f1522a;
+  color: #ffffff;
+}
+
+.w-app.w-theme-team .w-filter-btn.active {
+  background: #4a66d6;
+  border-color: #4a66d6;
+  color: #ffffff;
+}
+
+.w-app.w-theme-today .w-bottom-nav.is-manager,
+.w-app.w-theme-tasks .w-bottom-nav.is-manager,
+.w-app.w-theme-team .w-bottom-nav.is-manager,
+.w-app.w-theme-sops .w-bottom-nav.is-manager {
+  background: rgba(255, 255, 255, 0.96);
+  border-color: #e5e7eb;
+  box-shadow: 0 10px 28px rgba(17, 19, 23, 0.1);
 }
 
 /* Inline Filter Bar + Right-Edge Check-in Icon */
@@ -9951,7 +10023,7 @@ select.obm-input {
   width: 7px;
   height: 7px;
   border-radius: 999px;
-  background: #16a34a;
+  background: #f1522a;
   box-shadow: 0 0 0 1.5px #ffffff;
 }
 .rpt-menu-pop {
@@ -10021,12 +10093,12 @@ select.obm-input {
   font-weight: 700;
 }
 .rpt-notice.is-ok {
-  background: #ecfdf5;
-  color: #065f46;
+  background: #eef2ff;
+  color: #294099;
 }
 .rpt-notice.is-err {
-  background: #fef2f2;
-  color: #991b1b;
+  background: #fff1ed;
+  color: #b43414;
 }
 .rpt-controls {
   display: flex;
@@ -10096,13 +10168,13 @@ select.obm-input {
 }
 .rpt-metric-card {
   width: 100%;
-  border: 1px solid rgba(20, 20, 20, 0.08);
-  background: #ffffff;
-  border-radius: 20px;
+  border: 1px solid #e5e7eb;
+  background: #f8f9fb;
+  border-radius: 24px;
   padding: 20px 20px 18px;
   text-align: left;
   font-family: inherit;
-  color: var(--w-ink);
+  color: #111317;
   cursor: pointer;
   display: flex;
   flex-direction: column;
@@ -10110,8 +10182,8 @@ select.obm-input {
   transition: transform 0.14s ease, border-color 0.16s ease, box-shadow 0.16s ease;
 }
 .rpt-metric-card:hover {
-  border-color: rgba(20, 20, 20, 0.18);
-  box-shadow: 0 8px 24px rgba(20, 20, 20, 0.05);
+  border-color: #f1522a;
+  box-shadow: 0 8px 24px rgba(241, 82, 42, 0.08);
 }
 .rpt-metric-card:active {
   transform: scale(0.99);
@@ -10335,22 +10407,22 @@ select.obm-input {
   background: rgba(20, 20, 20, 0.06);
 }
 .rpt-chart-bar.is-current.is-indigo {
-  background: #4f46e5;
+  background: #4a66d6;
 }
 .rpt-chart-bar.is-indigo:not(.is-current):not(.is-empty) {
-  background: rgba(79, 70, 229, 0.22);
+  background: rgba(74, 102, 214, 0.25);
 }
 .rpt-chart-bar.is-current.is-green {
-  background: #16a34a;
+  background: #f1522a;
 }
 .rpt-chart-bar.is-green:not(.is-current):not(.is-empty) {
-  background: rgba(22, 163, 74, 0.22);
+  background: rgba(241, 82, 42, 0.24);
 }
 .rpt-chart-bar.is-current.is-ink {
-  background: #141414;
+  background: #111317;
 }
 .rpt-chart-bar.is-ink:not(.is-current):not(.is-empty) {
-  background: rgba(20, 20, 20, 0.2);
+  background: rgba(17, 19, 23, 0.18);
 }
 .rpt-chart-lbl {
   font-size: 11px;
@@ -10377,9 +10449,9 @@ select.obm-input {
   gap: 14px;
 }
 .rpt-detail-hero {
-  background: #ffffff;
-  border: 1px solid rgba(20, 20, 20, 0.08);
-  border-radius: 20px;
+  background: #f3f4f6;
+  border: 1px solid #e5e7eb;
+  border-radius: 24px;
   padding: 20px 22px;
   display: grid;
   grid-template-columns: minmax(180px, 1fr) minmax(180px, 1fr);
@@ -10405,9 +10477,9 @@ select.obm-input {
   font-weight: 800;
 }
 .rpt-clean-panel {
-  background: #ffffff;
-  border: 1px solid rgba(20, 20, 20, 0.08);
-  border-radius: 20px;
+  background: #f8f9fb;
+  border: 1px solid #e5e7eb;
+  border-radius: 24px;
   padding: 18px 20px;
 }
 .rpt-panel-head {
@@ -10431,10 +10503,10 @@ select.obm-input {
 .rpt-link-btn {
   border: none;
   background: transparent;
-  color: #065f46;
+  color: #f1522a;
   font-family: inherit;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 800;
   cursor: pointer;
   padding: 2px 4px;
   white-space: nowrap;
@@ -12917,8 +12989,86 @@ select.obm-input {
 }
 
 .own-d-level-num {
-  font-size: 10.5px;
+  font-size: 9.5px;
   font-weight: 800;
   white-space: nowrap;
+  position: relative;
+  z-index: 2;
+  letter-spacing: -0.01em;
 }
+
+/* 6-Column Live Workflow Meter Bars inside Outlet Cards */
+.own-d-level-bar.is-meter {
+  position: relative;
+  overflow: hidden;
+  height: 82px;
+  border-radius: 14px;
+  padding: 9px 2px 8px;
+  background: rgba(17, 19, 23, 0.16);
+}
+
+.own-d-outlet-card.is-white .own-d-level-bar.is-meter {
+  background: #e5e7eb;
+  color: #111317;
+}
+
+.own-d-level-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  border-radius: 10px 10px 0 0;
+  background: rgba(255, 255, 255, 0.24);
+  z-index: 1;
+  transition: height 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.own-d-level-bar.is-meter.done .own-d-level-fill {
+  background: rgba(17, 19, 23, 0.32);
+}
+
+.own-d-outlet-card.is-white .own-d-level-bar.is-meter .own-d-level-fill {
+  background: #d1d5db;
+}
+
+.own-d-outlet-card.is-white .own-d-level-bar.is-meter.done .own-d-level-fill {
+  background: #111317;
+}
+
+.own-d-outlet-card.is-white .own-d-level-bar.is-meter.done {
+  color: #ffffff;
+}
+
+.own-d-level-bar.is-meter.is-alert .own-d-level-fill {
+  background: rgba(255, 255, 255, 0.34);
+}
+
+.own-d-outlet-card.is-white .own-d-level-bar.is-meter.is-alert .own-d-level-fill {
+  background: #f1522a;
+}
+
+.own-d-outlet-card.is-white .own-d-level-bar.is-meter.is-alert .own-d-level-val,
+.own-d-outlet-card.is-white .own-d-level-bar.is-meter.is-alert .own-d-level-num {
+  color: #111317;
+}
+
+.own-d-level-val {
+  position: relative;
+  z-index: 2;
+  font-size: 13px;
+  font-weight: 900;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 16px;
+}
+
+/* Override light island inside Owner shell so Reports feels native white */
+.own-light-island {
+  background: #ffffff;
+  border: 0;
+  padding: 0;
+}
+
 

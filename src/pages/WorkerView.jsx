@@ -24,6 +24,7 @@ import { useAuth } from '../lib/auth.jsx';
 import { supabase } from '../lib/supabase.js';
 import { todayKey, dayKeyFor, computeProgress } from '../lib/api.js';
 import { computeWorkerMetrics } from '../lib/workerStats.js';
+import { getSopDepartment, getDepartmentColor } from '../lib/departments.js';
 import {
   LANGUAGES,
   getSavedLanguage,
@@ -1603,10 +1604,18 @@ export default function WorkerView() {
                                 review?.status === 'rejected'
                                   ? review.reason || 'Please review the instructions and redo this task.'
                                   : cleanHandoverNote || 'Please review the instructions and redo this task.';
+                              const deptName = getSopDepartment(sop);
+                              const deptColor = getDepartmentColor(deptName);
                               return (
                                 <div
                                   key={sop.id}
                                   className={`w-task-card ${isOverdue || isRejected ? 'is-overdue' : ''}`}
+                                  style={{
+                                    borderLeftWidth: 5,
+                                    borderLeftColor: isOverdue || isRejected ? 'var(--w-red)' : deptColor.accent,
+                                    background: isOverdue || isRejected ? undefined : deptColor.bg,
+                                    borderColor: isOverdue || isRejected ? undefined : deptColor.border,
+                                  }}
                                   role="button"
                                   tabIndex={0}
                                   onClick={(e) => openTask(sop, e)}
@@ -1638,13 +1647,32 @@ export default function WorkerView() {
                                         fontWeight: 700,
                                         color: 'var(--w-muted)',
                                         marginTop: 3,
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        flexWrap: 'wrap',
+                                        gap: 4,
                                       }}
                                     >
-                                      {sop.type === 'onetime' ? t('oneTime') : t('daily')}
-                                      {isSharedAnyOne ? ` · ${t('shared')}` : ''}
-                                      {' · '}
-                                      {prog.done}/{prog.total} {t('steps')}
-                                      {photoCount > 0 ? ` · ${t('photo')}` : ''}
+                                      <span style={{ color: deptColor.text, fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                        <span
+                                          aria-hidden="true"
+                                          style={{
+                                            width: 7,
+                                            height: 7,
+                                            borderRadius: 999,
+                                            background: deptColor.accent,
+                                            display: 'inline-block',
+                                          }}
+                                        />
+                                        {deptName}
+                                      </span>
+                                      <span>
+                                        · {sop.type === 'onetime' ? t('oneTime') : t('daily')}
+                                        {isSharedAnyOne ? ` · ${t('shared')}` : ''}
+                                        {' · '}
+                                        {prog.done}/{prog.total} {t('steps')}
+                                        {photoCount > 0 ? ` · ${t('photo')}` : ''}
+                                      </span>
                                     </div>
                                     {isRejected && (
                                       <div className="w-redo-reason-box">
@@ -1744,10 +1772,16 @@ export default function WorkerView() {
                           {doneTasks.map(({ sop, prog, review, dueRepeatCount, completedByTeammate }) => {
                             const isApproved = review?.status === 'approved';
                             const isDoneByMate = Boolean(completedByTeammate);
+                            const deptName = getSopDepartment(sop);
+                            const deptColor = getDepartmentColor(deptName);
                             return (
                               <div
                                 key={sop.id}
                                 className="w-task-card is-done"
+                                style={{
+                                  borderLeftWidth: 5,
+                                  borderLeftColor: deptColor.accent,
+                                }}
                                 role={isDoneByMate ? undefined : 'button'}
                                 tabIndex={isDoneByMate ? undefined : 0}
                                 onClick={(e) => !isDoneByMate && openTask(sop, e, true)}

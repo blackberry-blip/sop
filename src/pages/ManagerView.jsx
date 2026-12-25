@@ -858,7 +858,8 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
       });
       let assignedTotal = 0;
       let doneTotal = 0;
-      let redoTasks = 0;
+      let pendingReviewTasks = 0;
+      let delayedTasks = 0;
       oSops.forEach((sop) => {
         const dKey = dayKeyFor(sop.type);
         (sop.assigned_to || [])
@@ -867,20 +868,27 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
             assignedTotal += 1;
             const c = completions.find((x) => x.sop_id === sop.id && x.worker_id === wId && x.day_key === dKey);
             const rev = c ? getCompletionReview(c) : null;
-            if (rev?.status === 'rejected') redoTasks += 1;
-            else if (c?.completed_at) doneTotal += 1;
+            if (rev?.status === 'rejected') {
+              // waiting redo
+            } else if (c?.completed_at) {
+              doneTotal += 1;
+              if (!rev?.status || rev.status === 'pending') pendingReviewTasks += 1;
+            } else if (isTaskOverdue(sop, c)) {
+              delayedTasks += 1;
+            }
           });
       });
       const openIssues = queries.filter((q) => q.status === 'open' && oWorkerIds.has(q.worker_id)).length;
       const attendancePct = oWorkers.length ? Math.round((presentCount / oWorkers.length) * 100) : 0;
+      const onTimePct = presentCount ? Math.round((Math.max(0, presentCount - lateCount) / presentCount) * 100) : 0;
       const taskPct = assignedTotal ? Math.round((doneTotal / assignedTotal) * 100) : 0;
       const milestones = [
-        { num: '01', label: 'In', done: presentCount > 0 },
-        { num: '02', label: 'Att', done: attendancePct >= 80 },
-        { num: '03', label: 'Time', done: presentCount > 0 && lateCount === 0 },
-        { num: '04', label: 'Half', done: taskPct >= 50 },
-        { num: '05', label: 'Clear', done: openIssues === 0 && redoTasks === 0 },
-        { num: '06', label: 'Done', done: assignedTotal > 0 && taskPct === 100 },
+        { num: '01', label: 'Staff', value: `${presentCount}/${oWorkers.length}`, fillPct: oWorkers.length ? attendancePct : 0, done: presentCount > 0 && attendancePct >= 80, alert: oWorkers.length > 0 && presentCount === 0 },
+        { num: '02', label: 'On time', value: `${onTimePct}%`, fillPct: presentCount ? onTimePct : 0, done: presentCount > 0 && lateCount === 0, alert: lateCount > 0 },
+        { num: '03', label: 'Done', value: `${doneTotal}/${assignedTotal}`, fillPct: assignedTotal ? taskPct : 0, done: assignedTotal > 0 && taskPct === 100, alert: false },
+        { num: '04', label: 'Review', value: String(pendingReviewTasks), fillPct: pendingReviewTasks === 0 ? 100 : Math.max(24, 100 - pendingReviewTasks * 20), done: pendingReviewTasks === 0, alert: pendingReviewTasks > 0 },
+        { num: '05', label: 'Late', value: String(delayedTasks), fillPct: delayedTasks === 0 ? 100 : Math.max(24, 100 - delayedTasks * 25), done: delayedTasks === 0, alert: delayedTasks > 0 },
+        { num: '06', label: 'Issues', value: String(openIssues), fillPct: openIssues === 0 ? 100 : Math.max(24, 100 - openIssues * 25), done: openIssues === 0, alert: openIssues > 0 },
       ];
       return { outlet, staffCount: oWorkers.length, presentCount, taskPct, milestones };
     });
@@ -1150,18 +1158,27 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
                               </div>
                               {isExpanded && (
                                 <>
-                                  <div className="own-d-levels-label">Today’s checkpoints:</div>
+                                  <div className="own-d-levels-label">Today at a glance:</div>
                                   <div className="own-d-levels-row">
                                     {card.milestones.map((m) => (
                                       <div
                                         key={m.num}
-                                        className={`own-d-level-bar ${m.done ? 'done' : ''}`}
-                                        title={`${m.num}: ${m.label}`}
+                                        className={`own-d-level-bar is-meter ${m.done ? 'done' : ''} ${m.alert ? 'is-alert' : ''}`}
+                                        title={`${m.label}: ${m.value}`}
                                       >
-                                        <span className="own-d-level-check">
-                                          {m.done ? <Check size={14} strokeWidth={3} /> : null}
+                                        <span
+                                          className="own-d-level-fill"
+                                          style={{ height: `${Math.max(12, Math.min(100, m.fillPct))}%` }}
+                                          aria-hidden="true"
+                                        />
+                                        <span className="own-d-level-val w-num">
+                                          {m.done && (m.num === '04' || m.num === '05' || m.num === '06') ? (
+                                            <Check size={14} strokeWidth={3} />
+                                          ) : (
+                                            m.value
+                                          )}
                                         </span>
-                                        <span className="own-d-level-num w-num">{m.label}</span>
+                                        <span className="own-d-level-num">{m.label}</span>
                                       </div>
                                     ))}
                                   </div>

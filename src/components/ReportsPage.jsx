@@ -428,14 +428,14 @@ export default function ReportsPage({
   // Pie chart segments
   const onTimeCount = Math.max(0, kpis.totalPresent - kpis.totalLateCheckIns);
   const attendancePieSegments = [
-    { label: 'Present', value: kpis.totalPresent, color: '#16a34a' },
+    { label: 'Present', value: kpis.totalPresent, color: '#f1522a' },
     { label: 'Absent', value: kpis.totalAbsent, color: '#ef4444' },
     ...(kpis.totalLeaveDays > 0
       ? [{ label: 'Leave', value: kpis.totalLeaveDays, color: '#f59e0b' }]
       : []),
   ];
   const onTimePieSegments = [
-    { label: 'On time', value: onTimeCount, color: '#141414' },
+    { label: 'On time', value: onTimeCount, color: '#4a66d6' },
     { label: 'Late', value: kpis.totalLateCheckIns, color: '#f59e0b' },
   ];
 
@@ -668,7 +668,7 @@ export default function ReportsPage({
                   className="rpt-menu-item"
                   onClick={handleExportExcel}
                 >
-                  <FileSpreadsheet size={16} color="#065f46" />
+                  <FileSpreadsheet size={16} color="#4a66d6" />
                   <span>Excel (.xlsx)</span>
                 </button>
                 <button
@@ -677,7 +677,7 @@ export default function ReportsPage({
                   className="rpt-menu-item"
                   onClick={handleExportPdf}
                 >
-                  <FileText size={16} color="#141414" />
+                  <FileText size={16} color="#f1522a" />
                   <span>PDF (.pdf)</span>
                 </button>
               </div>
@@ -831,7 +831,7 @@ export default function ReportsPage({
             <div className="rpt-ratings-right">
               <MiniPieChart
                 segments={[
-                  { label: 'Good', value: ratingsSummary.good, color: '#16a34a' },
+                  { label: 'Good', value: ratingsSummary.good, color: '#4a66d6' },
                   { label: 'Okay', value: ratingsSummary.warn, color: '#f59e0b' },
                   { label: 'Needs work', value: ratingsSummary.bad, color: '#ef4444' },
                 ]}
@@ -937,7 +937,7 @@ export default function ReportsPage({
                     <div key={s.id} className="rpt-staff-pie-card">
                       <MiniPieChart
                         segments={[
-                          { label: 'Present', value: s.presentDays, color: '#16a34a' },
+                          { label: 'Present', value: s.presentDays, color: '#f1522a' },
                           { label: 'Absent', value: s.absentDays, color: '#ef4444' },
                           ...(s.leaveDays > 0
                             ? [{ label: 'Leave', value: s.leaveDays, color: '#f59e0b' }]
@@ -1085,7 +1085,7 @@ export default function ReportsPage({
                         <div key={s.id} className="rpt-staff-pie-card">
                           <MiniPieChart
                             segments={[
-                              { label: 'On time', value: staffOnTime, color: '#141414' },
+                              { label: 'On time', value: staffOnTime, color: '#4a66d6' },
                               { label: 'Late', value: s.lateCheckInDays, color: '#f59e0b' },
                             ]}
                             size={52}
@@ -1398,7 +1398,7 @@ export default function ReportsPage({
             <div className="rpt-detail-hero-pie">
               <MiniPieChart
                 segments={[
-                  { label: 'Good', value: ratingsSummary.good, color: '#16a34a' },
+                  { label: 'Good', value: ratingsSummary.good, color: '#4a66d6' },
                   { label: 'Okay', value: ratingsSummary.warn, color: '#f59e0b' },
                   { label: 'Needs work', value: ratingsSummary.bad, color: '#ef4444' },
                 ]}
