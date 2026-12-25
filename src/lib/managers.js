@@ -118,6 +118,56 @@ export async function createManagerAccount({
   assignedOutletIds = [],
   title = 'Outlet Manager',
 }) {
+  const cleanName = String(name || '').trim();
+  const cleanPhone = String(phone || '').replace(/\D/g, '');
+  const cleanPass = String(password || '');
+  const cleanOutlets = Array.from(new Set((assignedOutletIds || []).filter((id) => id && id !== 'all')));
+  const cleanTitle = String(title || 'Outlet Manager').trim();
+
+  if (!cleanName) return { error: new Error('Enter manager full name.') };
+  if (cleanPhone.length < 8) return { error: new Error('Enter a valid phone number.') };
+  if (cleanPass.length < 6) return { error: new Error('Password must be at least 6 characters.') };
+
+  // 1. Prefer server-side create-worker Edge Function (admin API with email_confirm: true, no rate limit)
+  try {
+    const { data, error } = await supabase.functions.invoke('create-worker', {
+      body: {
+        name: cleanName,
+        phone: cleanPhone,
+        password: cleanPass,
+        workerRole: cleanTitle,
+        role: 'manager',
+        assignedOutletIds: cleanOutlets,
+      },
+    });
+    if (!error && (data?.managerId || data?.workerId)) {
+      const createdId = data.managerId || data.workerId;
+      const map = readJson(MANAGER_OUTLETS_KEY, {});
+      map[createdId] = cleanOutlets;
+      writeJson(MANAGER_OUTLETS_KEY, map, true);
+      return { data: { id: createdId }, error: null };
+    }
+    const isOldWorkerOnlyFn =
+      error && /Only owners or managers can create workers/i.test(String(error.message || ''));
+    const isFetchError =
+      error &&
+      (error.name === 'FunctionsFetchError' ||
+        /Failed to send a request to the Edge Function/i.test(String(error.message || '')));
+    if (error && !isFetchError && !isOldWorkerOnlyFn) {
+      let detail = error.message;
+      try {
+        const ctx = await error.context?.json();
+        if (ctx?.error) detail = ctx.error;
+      } catch {
+        // ignore
+      }
+      return { error: new Error(detail) };
+    }
+  } catch {
+    // Fall back to client-side creation if Edge Function isn't deployed yet
+  }
+
+  // 2. Fallback: isolated client-side signUp (may hit Supabase email rate limit if Confirm Email is ON)
   const url =
     import.meta.env.VITE_SUPABASE_URL ||
     import.meta.env.NEXT_PUBLIC_SUPABASE_URL ||
@@ -128,14 +178,6 @@ export async function createManagerAccount({
     import.meta.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
     import.meta.env.SUPABASE_ANON_KEY;
 
-  const cleanName = String(name || '').trim();
-  const cleanPhone = String(phone || '').replace(/\D/g, '');
-  const cleanPass = String(password || '');
-  const cleanOutlets = Array.from(new Set((assignedOutletIds || []).filter((id) => id && id !== 'all')));
-
-  if (!cleanName) return { error: new Error('Enter manager full name.') };
-  if (cleanPhone.length < 8) return { error: new Error('Enter a valid phone number.') };
-  if (cleanPass.length < 6) return { error: new Error('Password must be at least 6 characters.') };
   if (!url || !anonKey) return { error: new Error('Missing Supabase environment variables.') };
 
   const email = phoneToEmail(cleanPhone);
@@ -150,6 +192,13 @@ export async function createManagerAccount({
   });
 
   if (signUpErr) {
+    if (/rate limit/i.test(String(signUpErr.message || ''))) {
+      return {
+        error: new Error(
+          'Email rate limit exceeded. Turn OFF "Confirm email" in Supabase Auth → Providers → Email (or deploy the updated create-worker Edge Function).'
+        ),
+      };
+    }
     return { error: new Error(signUpErr.message) };
   }
   const newUserId = authData?.user?.id;
@@ -163,7 +212,7 @@ export async function createManagerAccount({
     role: 'manager',
     full_name: cleanName,
     phone: cleanPhone,
-    worker_role: String(title || 'Outlet Manager').trim(),
+    worker_role: cleanTitle,
   };
 
   let insertRes = await supabase

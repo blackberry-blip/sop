@@ -1,5 +1,23 @@
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
-import { LogOut, BarChart3, ClipboardList, Users, Inbox, ChevronDown, Building2, ArrowLeft, ClipboardCheck, CalendarPlus, X } from 'lucide-react';
+import {
+  LogOut,
+  BarChart3,
+  ClipboardList,
+  Users,
+  Inbox,
+  ChevronDown,
+  ChevronRight,
+  Building2,
+  ArrowLeft,
+  ClipboardCheck,
+  CalendarPlus,
+  X,
+  LayoutGrid,
+  Smile,
+  Award,
+  ThumbsUp,
+  MessageSquare,
+} from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
 import { supabase } from '../lib/supabase.js';
 import { dayKeyFor } from '../lib/api.js';
@@ -17,7 +35,7 @@ import {
 import { REVIEW_CHANGED_EVENT, syncUnsyncedLocalReviews } from '../lib/reviews.js';
 import { Check } from 'lucide-react';
 import { listAttendanceLogs, ATTENDANCE_CHANGED_EVENT } from '../lib/attendance.js';
-import { getWorkerShift, buildAttendanceAlertCopy } from '../lib/shifts.js';
+import { getWorkerShift, evaluateShiftAttendance } from '../lib/shifts.js';
 import { listTaskHandovers, HANDOVERS_CHANGED_EVENT } from '../lib/handovers.js';
 import { listLeaveRequests, LEAVES_CHANGED_EVENT } from '../lib/leaves.js';
 import { emitInAppAlert } from '../lib/pushNotifications.js';
@@ -36,7 +54,7 @@ import AttendanceQrModal from '../components/AttendanceQrModal.jsx';
 import ReportsPage from '../components/ReportsPage.jsx';
 import StaffLogsPage from '../components/StaffLogsPage.jsx';
 
-const TAB_ORDER = ['today', 'sops', 'inbox', 'team'];
+const TAB_ORDER = ['today', 'tasks', 'team', 'sops'];
 
 export default function ManagerView({ ownerOutletOverride = null, onBackToOwner = null } = {}) {
   const { profile, signOut } = useAuth();
@@ -65,6 +83,7 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
   const [qrOrigin, setQrOrigin] = useState(null);
   const [showReports, setShowReports] = useState(false);
   const [showTeamLogs, setShowTeamLogs] = useState(false);
+  const [showInbox, setShowInbox] = useState(false);
   const [pendingReviewTarget, setPendingReviewTarget] = useState(null);
   const [activeManagerSop, setActiveManagerSop] = useState(null);
   const [showMgrLeaveModal, setShowMgrLeaveModal] = useState(false);
@@ -92,15 +111,24 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
       const reviewCompletion = parsed.searchParams.get('reviewCompletion');
       const sopId = parsed.searchParams.get('sop');
       const workerId = parsed.searchParams.get('worker');
+      if (nextTab === 'inbox') {
+        setShowReports(false);
+        setShowTeamLogs(false);
+        setTab('today');
+        setShowInbox(true);
+        return;
+      }
       if (nextTab && TAB_ORDER.includes(nextTab)) {
         setShowReports(false);
         setShowTeamLogs(false);
+        setShowInbox(false);
         setTab(nextTab);
       }
       if (reviewCompletion || (sopId && workerId)) {
         setShowReports(false);
         setShowTeamLogs(false);
-        setTab('today');
+        setShowInbox(false);
+        setTab('tasks');
         setPendingReviewTarget({
           completionId: reviewCompletion || null,
           sopId: sopId || null,
@@ -136,11 +164,19 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
 
   // Sync browser/PWA header & footer color with the active tab
   useEffect(() => {
-    applyThemeColor(TAB_THEME_COLORS[tab] || TAB_THEME_COLORS.today);
+    applyThemeColor('#ffffff');
   }, [tab]);
 
   const switchTab = useCallback(
     (nextTab) => {
+      if (nextTab === 'inbox') {
+        setShowReports(false);
+        setShowTeamLogs(false);
+        setTab('today');
+        setShowInbox(true);
+        return;
+      }
+      setShowInbox(false);
       if (nextTab === tab) {
         if (nextTab === 'today' && showReports) setShowReports(false);
         if (nextTab === 'team' && showTeamLogs) setShowTeamLogs(false);
@@ -765,12 +801,72 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
 
   const openQueryCount = queries.filter((q) => q.status === 'open').length;
   const pendingLeaveCount = staffLeaves.filter((l) => l.status === 'pending').length;
+  const inboxBadge = openQueryCount + pendingLeaveCount;
+
+  // Manager Home visual metrics (matches Owner Home tri-color language)
+  const mgrTodayStats = useMemo(() => {
+    const todayStr = todayKey();
+    const todayLogs = new Map();
+    attendanceLogs.forEach((l) => {
+      if (l.day_key === todayStr && l.worker_id && !todayLogs.has(l.worker_id)) {
+        todayLogs.set(l.worker_id, l);
+      }
+    });
+    let presentCount = 0;
+    let lateCount = 0;
+    visibleWorkers.forEach((w) => {
+      const log = todayLogs.get(w.id);
+      if (log) {
+        presentCount += 1;
+        const timing = evaluateShiftAttendance({ log, shift: getWorkerShift(w), dayKey: todayStr });
+        if (timing?.isLateCheckIn) lateCount += 1;
+      }
+    });
+    const visibleWorkerIds = new Set(visibleWorkers.map((w) => w.id));
+    let assignedTotal = 0;
+    let doneTotal = 0;
+    let pendingReviewCount = 0;
+    visibleSops.forEach((sop) => {
+      const dKey = dayKeyFor(sop.type);
+      (sop.assigned_to || [])
+        .filter((id) => visibleWorkerIds.has(id))
+        .forEach((wId) => {
+          assignedTotal += 1;
+          const c = completions.find((x) => x.sop_id === sop.id && x.worker_id === wId && x.day_key === dKey);
+          const rev = c ? getCompletionReview(c) : null;
+          if (c?.completed_at && rev?.status !== 'rejected') {
+            doneTotal += 1;
+            if (!rev?.status || rev.status === 'pending') pendingReviewCount += 1;
+          }
+        });
+    });
+    const onTimeCount = Math.max(0, presentCount - lateCount);
+    return {
+      staffTotal: visibleWorkers.length,
+      presentCount,
+      lateCount,
+      attendancePct: visibleWorkers.length ? Math.round((presentCount / visibleWorkers.length) * 100) : 0,
+      onTimePct: presentCount ? Math.round((onTimeCount / presentCount) * 100) : 0,
+      assignedTotal,
+      doneTotal,
+      pendingReviewCount,
+      taskPct: assignedTotal ? Math.round((doneTotal / assignedTotal) * 100) : 0,
+    };
+  }, [visibleWorkers, visibleSops, completions, attendanceLogs]);
+
+  const mgrBrandName = activeOutlet?.name || restaurant?.name || 'Outlet';
+  const mgrInitials = mgrBrandName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase())
+    .join('') || 'MG';
 
   const navItems = [
-    { id: 'today', label: 'Today', icon: BarChart3 },
-    { id: 'sops', label: 'SOPs', icon: ClipboardList },
-    { id: 'inbox', label: 'Inbox', icon: Inbox, badge: openQueryCount + pendingLeaveCount },
+    { id: 'today', label: 'Home', icon: LayoutGrid },
+    { id: 'tasks', label: 'Tasks', icon: ClipboardCheck, badge: mgrTodayStats.pendingReviewCount },
     { id: 'team', label: 'Team', icon: Users },
+    { id: 'sops', label: 'SOPs', icon: ClipboardList },
   ];
 
   return (
@@ -897,7 +993,7 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
                 )}
               </div>
             </div>
-            {tab === 'team' && (
+            {tab === 'sops' && (
               <button
                 type="button"
                 className="w-attendance-strip w-signout-icon-btn"
@@ -916,7 +1012,7 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
             onTouchStart={handleTouchStart}
             onTouchEnd={handleTouchEnd}
           >
-            <div key={showReports && tab === 'today' ? 'reports' : tab} className={`w-tab-panel ${slideDir}`}>
+            <div key={showInbox ? 'inbox' : showReports && tab === 'today' ? 'reports' : tab} className={`w-tab-panel ${slideDir}`}>
               {tab === 'today' && showReports && (
                 <ReportsPage
                   onBack={() => setShowReports(false)}
@@ -933,8 +1029,160 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
                   leaves={leaves}
                 />
               )}
-              {tab === 'today' && !showReports && (
-                <>
+
+              {tab === 'today' && showInbox && !showReports && (
+                <div className="own-d-stack" style={{ gap: 14 }}>
+                  <div className="own-d-page-head">
+                    <div className="own-d-page-title-wrap">
+                      <button
+                        type="button"
+                        className="own-d-circle-back"
+                        onClick={() => setShowInbox(false)}
+                        aria-label="Back to Home"
+                      >
+                        <ArrowLeft size={18} />
+                      </button>
+                      <h1 className="own-d-page-title" style={{ fontSize: 22 }}>Inbox</h1>
+                    </div>
+                  </div>
+                  <ManagerUpdatesTab
+                    queries={queries}
+                    notices={notices}
+                    acks={noticeAcks}
+                    holidays={holidays}
+                    leaves={staffLeaves}
+                    sops={staffOnlySops}
+                    completions={completions}
+                    workers={workers}
+                    restaurantId={profile.restaurant_id}
+                    managerId={profile.id}
+                    leavesSyncNotice={leavesSyncNotice}
+                    onQueriesChange={loadQueries}
+                    onNoticesChange={loadNotices}
+                    onHolidaysChange={loadHolidays}
+                    onLeavesChange={() => {
+                      loadLeaves();
+                      loadHandovers();
+                    }}
+                  />
+                </div>
+              )}
+
+              {/* ==================== MANAGER HOME (matches Owner Home tri-color layout) ==================== */}
+              {tab === 'today' && !showReports && !showInbox && (
+                <div className="own-d-stack" style={{ gap: 18 }}>
+                  {/* Header with logo tile + Brand/Outlet name + Inbox button at top */}
+                  <header className="own-d-profile-head">
+                    <div className="own-d-logo-tile">
+                      <span className="own-d-logo-initials">{mgrInitials}</span>
+                    </div>
+                    <div className="own-d-brand-meta">
+                      <div className="own-d-brand-top">
+                        <h1 className="own-d-brand-name" style={{ fontSize: 23 }}>{mgrBrandName}</h1>
+                        <button
+                          type="button"
+                          className="own-d-icon-btn own-inbox-top-btn"
+                          onClick={() => setShowInbox(true)}
+                          aria-label="Open Inbox"
+                          title="Inbox"
+                        >
+                          <Inbox size={18} />
+                          {inboxBadge > 0 && <span className="own-top-badge w-num">{inboxBadge}</span>}
+                        </button>
+                      </div>
+                      <div className="own-d-mini-metrics w-num">
+                        <span><Users size={13} /> {mgrTodayStats.staffTotal}</span>
+                        <span><MessageSquare size={13} /> {openQueryCount}</span>
+                        <button
+                          type="button"
+                          className="own-d-see-all"
+                          style={{ padding: 0, fontSize: 12.5, fontWeight: 700 }}
+                          onClick={() => setShowReports(true)}
+                        >
+                          <BarChart3 size={13} /> Reports
+                        </button>
+                      </div>
+                    </div>
+                  </header>
+
+                  {/* Split Hero Card: % Checked in + % Tasks done */}
+                  <section className="own-split-hero">
+                    <button
+                      type="button"
+                      className="own-split-half is-light"
+                      onClick={() => switchTab('team')}
+                    >
+                      <span className="own-split-big w-num">{mgrTodayStats.attendancePct}%</span>
+                      <span className="own-split-lbl">Employees<br />Checked in</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="own-split-half is-blue"
+                      onClick={() => switchTab('tasks')}
+                    >
+                      <span className="own-split-big w-num">{mgrTodayStats.taskPct}%</span>
+                      <span className="own-split-lbl">Tasks<br />Done</span>
+                    </button>
+                  </section>
+
+                  {/* Color-Filled Progress Bars */}
+                  <div className="own-d-fillbars">
+                    <button
+                      type="button"
+                      className="own-fillbar-card is-orange"
+                      onClick={() => switchTab('team')}
+                    >
+                      <div className="own-fillbar-fill" style={{ width: `${Math.min(100, Math.max(mgrTodayStats.attendancePct, 34))}%` }} />
+                      <div className="own-fillbar-content">
+                        <div className="own-fillbar-top">
+                          <span className="own-fillbar-label">Check-in</span>
+                          <span className="own-fillbar-sub w-num">{mgrTodayStats.presentCount}/{mgrTodayStats.staffTotal} in</span>
+                        </div>
+                        <div className="own-fillbar-bottom">
+                          <span className="own-fillbar-icon"><Smile size={20} /></span>
+                          <span className="own-fillbar-pct w-num">{mgrTodayStats.attendancePct}<small>%</small></span>
+                        </div>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="own-fillbar-card is-blue"
+                      onClick={() => switchTab('tasks')}
+                    >
+                      <div className="own-fillbar-fill" style={{ width: `${Math.min(100, Math.max(mgrTodayStats.taskPct, 34))}%` }} />
+                      <div className="own-fillbar-content">
+                        <div className="own-fillbar-top">
+                          <span className="own-fillbar-label">Tasks done</span>
+                          <span className="own-fillbar-sub w-num">{mgrTodayStats.doneTotal}/{mgrTodayStats.assignedTotal} done</span>
+                        </div>
+                        <div className="own-fillbar-bottom">
+                          <span className="own-fillbar-icon"><Award size={20} /></span>
+                          <span className="own-fillbar-pct w-num">{mgrTodayStats.taskPct}<small>%</small></span>
+                        </div>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="own-fillbar-card is-white"
+                      onClick={() => setShowReports(true)}
+                    >
+                      <div className="own-fillbar-fill" style={{ width: `${Math.min(100, Math.max(mgrTodayStats.onTimePct, 34))}%` }} />
+                      <div className="own-fillbar-content">
+                        <div className="own-fillbar-top">
+                          <span className="own-fillbar-label">On-time</span>
+                          <span className="own-fillbar-sub w-num">{mgrTodayStats.lateCount} late</span>
+                        </div>
+                        <div className="own-fillbar-bottom">
+                          <span className="own-fillbar-icon"><ThumbsUp size={20} /></span>
+                          <span className="own-fillbar-pct w-num">{mgrTodayStats.onTimePct}<small>%</small></span>
+                        </div>
+                      </div>
+                    </button>
+                  </div>
+
+                  {/* Owner-assigned Manager Checklists */}
                   {myManagerTasks.length > 0 && !onBackToOwner && (
                     <section className="own-mgr-tasks-card">
                       <div className="own-section-head" style={{ marginBottom: 8 }}>
@@ -991,11 +1239,16 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
                       </div>
                     </section>
                   )}
-                  <TodayProgress
-                    sops={visibleSops}
-                    workers={visibleWorkers}
-                    allWorkers={workers}
-                    completions={completions}
+                </div>
+              )}
+
+              {/* ==================== TASKS TO REVIEW TAB ==================== */}
+              {tab === 'tasks' && (
+                <TodayProgress
+                  sops={visibleSops}
+                  workers={visibleWorkers}
+                  allWorkers={workers}
+                  completions={completions}
                   queries={queries}
                   notices={notices}
                   handovers={handovers}
@@ -1007,8 +1260,14 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
                     loadCompletions();
                     loadNotices();
                   }}
-                  onOpenInbox={() => switchTab('inbox')}
-                  onOpenReports={() => setShowReports(true)}
+                  onOpenInbox={() => {
+                    setTab('today');
+                    setShowInbox(true);
+                  }}
+                  onOpenReports={() => {
+                    setTab('today');
+                    setShowReports(true);
+                  }}
                   initialReviewTarget={pendingReviewTarget}
                   onConsumeReviewTarget={() => {
                     setPendingReviewTarget(null);
@@ -1022,9 +1281,9 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
                       // ignore history errors
                     }
                   }}
-                  />
-                </>
+                />
               )}
+
               {tab === 'sops' && (
                 <SopsManager
                   sops={visibleSops}
@@ -1034,28 +1293,6 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
                   outlets={outlets}
                   activeOutletId={activeOutletId}
                   onChange={loadSops}
-                />
-              )}
-              {tab === 'inbox' && (
-                <ManagerUpdatesTab
-                  queries={queries}
-                  notices={notices}
-                  acks={noticeAcks}
-                  holidays={holidays}
-                  leaves={staffLeaves}
-                  sops={staffOnlySops}
-                  completions={completions}
-                  workers={workers}
-                  restaurantId={profile.restaurant_id}
-                  managerId={profile.id}
-                  leavesSyncNotice={leavesSyncNotice}
-                  onQueriesChange={loadQueries}
-                  onNoticesChange={loadNotices}
-                  onHolidaysChange={loadHolidays}
-                  onLeavesChange={() => {
-                    loadLeaves();
-                    loadHandovers();
-                  }}
                 />
               )}
               {tab === 'team' && showTeamLogs && (

@@ -11633,12 +11633,12 @@ select.obm-input {
 
 
 /* ============================================================================
-   Owner Dashboard — Dark Slate + Flame Orange / Cobalt Blue / Off-White Theme
+   Owner & Manager Dashboard — White Canvas + Flame Orange / Cobalt Blue / Light
    ============================================================================ */
 .own-dark-app {
   min-height: 100vh;
-  background: #1a1e24;
-  color: #f9fafb;
+  background: #ffffff;
+  color: #111317;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
@@ -11661,7 +11661,8 @@ select.obm-input {
     gap: 6px;
     width: 220px;
     padding: 26px 14px;
-    border-right: 1px solid #2b313a;
+    background: #f7f8fa;
+    border-right: 1px solid #e5e7eb;
     position: sticky;
     top: 0;
     height: 100vh;
@@ -11672,7 +11673,7 @@ select.obm-input {
 .own-side-brand {
   font-size: 18px;
   font-weight: 800;
-  color: #ffffff;
+  color: #111317;
   padding: 0 12px 20px;
   letter-spacing: -0.02em;
 }
@@ -11683,7 +11684,7 @@ select.obm-input {
   gap: 11px;
   border: 0;
   background: transparent;
-  color: #9ba3af;
+  color: #4b5563;
   font-family: inherit;
   font-size: 14px;
   font-weight: 700;
@@ -11694,8 +11695,8 @@ select.obm-input {
 }
 
 .own-side-btn:hover {
-  background: #232830;
-  color: #ffffff;
+  background: #ebedf2;
+  color: #111317;
 }
 
 .own-side-btn.active {
@@ -11704,17 +11705,27 @@ select.obm-input {
 }
 
 .own-side-btn.is-signout {
-  color: #f87171;
+  color: #dc2626;
+}
+
+.own-side-btn.is-signout:hover {
+  background: #fef2f2;
+  color: #b91c1c;
 }
 
 .own-badge-dot {
   margin-left: auto;
   font-size: 11px;
   font-weight: 800;
-  background: #ffffff;
-  color: #111317;
+  background: #111317;
+  color: #ffffff;
   padding: 2px 7px;
   border-radius: 999px;
+}
+
+.own-side-btn.active .own-badge-dot {
+  background: #ffffff;
+  color: #f1522a;
 }
 
 .own-dark-main {
@@ -11741,11 +11752,12 @@ select.obm-input {
 .own-light-island {
   background: #f4f4f5;
   color: #141414;
+  border: 1px solid #e5e7eb;
   border-radius: 24px;
   padding: 14px;
 }
 
-/* Profile / Brand Header (Mike Johnson screen) */
+/* Profile / Brand Header */
 .own-d-profile-head {
   display: flex;
   align-items: center;
@@ -11764,7 +11776,7 @@ select.obm-input {
   flex-shrink: 0;
   cursor: pointer;
   overflow: hidden;
-  box-shadow: 0 8px 20px rgba(74, 102, 214, 0.3);
+  box-shadow: 0 8px 20px rgba(74, 102, 214, 0.24);
 }
 
 .own-d-logo-img {
@@ -11815,7 +11827,7 @@ select.obm-input {
   line-height: 1.08;
   font-weight: 800;
   letter-spacing: -0.03em;
-  color: #ffffff;
+  color: #111317;
 }
 
 .own-d-head-icons {
@@ -11825,29 +11837,63 @@ select.obm-input {
 }
 
 .own-d-icon-btn {
-  width: 36px;
-  height: 36px;
+  width: 38px;
+  height: 38px;
   border-radius: 999px;
-  border: 0;
-  background: #252b34;
-  color: #e5e7eb;
+  border: 1px solid #e5e7eb;
+  background: #f3f4f6;
+  color: #111317;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  transition: background 140ms ease;
 }
 
 .own-d-icon-btn:hover {
-  background: #303744;
+  background: #e5e7eb;
+}
+
+.own-d-icon-btn.is-danger-icon {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #dc2626;
+}
+
+.own-d-icon-btn.is-danger-icon:hover {
+  background: #fee2e2;
+}
+
+.own-inbox-top-btn {
+  position: relative;
+}
+
+.own-top-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: #f1522a;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  border: 2px solid #ffffff;
 }
 
 .own-d-mini-metrics {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 14px;
   font-size: 13px;
   font-weight: 600;
-  color: #d1d5db;
+  color: #4b5563;
+  flex-wrap: wrap;
 }
 
 .own-d-mini-metrics span {
@@ -11861,11 +11907,11 @@ select.obm-input {
   top: calc(100% + 6px);
   right: 0;
   min-width: 180px;
-  background: #232830;
-  border: 1px solid #323945;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
   border-radius: 16px;
   padding: 6px;
-  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 16px 36px rgba(17, 19, 23, 0.14);
   z-index: 60;
 }
 
@@ -11873,7 +11919,7 @@ select.obm-input {
   width: 100%;
   border: 0;
   background: transparent;
-  color: #e5e7eb;
+  color: #111317;
   font-family: inherit;
   font-size: 13.5px;
   font-weight: 700;
@@ -11890,12 +11936,13 @@ select.obm-input {
   color: #ffffff;
 }
 
-/* Iconic Split Hero Card: White + Cobalt Blue */
+/* Iconic Split Hero Card: Soft Light + Cobalt Blue */
 .own-split-hero {
   display: flex;
   border-radius: 28px;
   overflow: hidden;
   background: #f3f4f6;
+  border: 1px solid #e5e7eb;
 }
 
 .own-split-half {
@@ -11911,7 +11958,8 @@ select.obm-input {
   transition: transform 140ms ease;
 }
 
-.own-split-half.is-white {
+.own-split-half.is-white,
+.own-split-half.is-light {
   background: #f3f4f6;
   color: #111317;
   padding-right: 22px;
@@ -11959,7 +12007,7 @@ select.obm-input {
   font-size: 20px;
   font-weight: 800;
   letter-spacing: -0.02em;
-  color: #ffffff;
+  color: #111317;
   line-height: 1.15;
 }
 
@@ -11969,7 +12017,7 @@ select.obm-input {
   gap: 2px;
   border: 0;
   background: transparent;
-  color: #9ba3af;
+  color: #6b7280;
   font-family: inherit;
   font-size: 13px;
   font-weight: 700;
@@ -11977,7 +12025,11 @@ select.obm-input {
   padding: 4px 2px;
 }
 
-/* Expandable Tri-Color Outlet Cards ("Popular exercises" style) */
+.own-d-see-all:hover {
+  color: #111317;
+}
+
+/* Expandable Tri-Color Outlet Cards */
 .own-d-outlet-stack {
   display: flex;
   flex-direction: column;
@@ -12003,6 +12055,7 @@ select.obm-input {
 .own-d-outlet-card.is-white {
   background: #f3f4f6;
   color: #111317;
+  border: 1px solid #e5e7eb;
 }
 
 .own-d-outlet-top {
@@ -12044,7 +12097,7 @@ select.obm-input {
 }
 
 .own-d-outlet-card.is-white .own-d-chev-circle {
-  background: rgba(17, 19, 23, 0.1);
+  background: rgba(17, 19, 23, 0.08);
 }
 
 .own-d-levels-label {
@@ -12073,7 +12126,7 @@ select.obm-input {
 }
 
 .own-d-outlet-card.is-white .own-d-level-bar {
-  background: rgba(17, 19, 23, 0.1);
+  background: rgba(17, 19, 23, 0.08);
 }
 
 .own-d-level-bar.done {
@@ -12108,7 +12161,7 @@ select.obm-input {
   align-items: center;
   gap: 5px;
   border: 0;
-  background: rgba(17, 19, 23, 0.86);
+  background: rgba(17, 19, 23, 0.88);
   color: #ffffff;
   font-family: inherit;
   font-size: 12.5px;
@@ -12118,7 +12171,7 @@ select.obm-input {
   cursor: pointer;
 }
 
-/* Page Header (Progress / Statistics) */
+/* Page Header (Statistics / Outlets / Tasks / Team / SOPs) */
 .own-d-page-head {
   display: flex;
   align-items: center;
@@ -12136,13 +12189,17 @@ select.obm-input {
   width: 38px;
   height: 38px;
   border-radius: 999px;
-  border: 0;
-  background: #2b313a;
-  color: #ffffff;
+  border: 1px solid #e5e7eb;
+  background: #f3f4f6;
+  color: #111317;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
+}
+
+.own-d-circle-back:hover {
+  background: #e5e7eb;
 }
 
 .own-d-page-title {
@@ -12150,21 +12207,21 @@ select.obm-input {
   font-size: 26px;
   font-weight: 800;
   letter-spacing: -0.02em;
-  color: #ffffff;
+  color: #111317;
 }
 
-/* Progress Tab — Full-Width Color-Filled Bar Cards */
+/* Full-Width Color-Filled Progress Bar Cards */
 .own-d-fillbars {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 
 .own-fillbar-card {
   position: relative;
   border: 0;
   width: 100%;
-  height: 112px;
+  height: 110px;
   border-radius: 26px;
   overflow: hidden;
   cursor: pointer;
@@ -12174,7 +12231,7 @@ select.obm-input {
 }
 
 .own-fillbar-card.is-orange {
-  background: #6f2d1c;
+  background: #78311f;
   color: #ffffff;
 }
 .own-fillbar-card.is-orange .own-fillbar-fill {
@@ -12182,7 +12239,7 @@ select.obm-input {
 }
 
 .own-fillbar-card.is-blue {
-  background: #263360;
+  background: #283668;
   color: #ffffff;
 }
 .own-fillbar-card.is-blue .own-fillbar-fill {
@@ -12190,8 +12247,9 @@ select.obm-input {
 }
 
 .own-fillbar-card.is-white {
-  background: #5f656e;
+  background: #d5d9e0;
   color: #111317;
+  border: 1px solid #cbd1da;
 }
 .own-fillbar-card.is-white .own-fillbar-fill {
   background: #f3f4f6;
@@ -12229,12 +12287,11 @@ select.obm-input {
 .own-fillbar-sub {
   font-size: 12px;
   font-weight: 700;
-  opacity: 0.85;
-  color: #ffffff;
+  color: rgba(255, 255, 255, 0.92);
 }
 
 .own-fillbar-card.is-white .own-fillbar-sub {
-  color: #e5e7eb;
+  color: #374151;
 }
 
 .own-fillbar-bottom {
@@ -12261,47 +12318,6 @@ select.obm-input {
   margin-left: 2px;
   opacity: 0.85;
 }
-
-/* Top performers overlapping avatars */
-.own-d-performers-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-}
-
-.own-d-perf-caption {
-  font-size: 13px;
-  font-weight: 600;
-  color: #9ba3af;
-  line-height: 1.3;
-}
-
-.own-d-avatar-stack {
-  display: flex;
-  align-items: center;
-}
-
-.own-d-perf-avatar {
-  width: 48px;
-  height: 48px;
-  border-radius: 999px;
-  border: 3px solid #1a1e24;
-  margin-left: -12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 17px;
-  font-weight: 900;
-}
-
-.own-d-perf-avatar:first-child {
-  margin-left: 0;
-}
-
-.own-d-perf-avatar.is-orange { background: #f1522a; color: #ffffff; }
-.own-d-perf-avatar.is-blue { background: #4a66d6; color: #ffffff; }
-.own-d-perf-avatar.is-white { background: #f3f4f6; color: #111317; }
 
 /* Statistics Tab — Hero Orange Vertical Bar Chart */
 .own-stats-orange-card {
@@ -12331,7 +12347,7 @@ select.obm-input {
   align-items: center;
   gap: 4px;
   border: 0;
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.22);
   color: #ffffff;
   font-family: inherit;
   font-size: 12.5px;
@@ -12395,15 +12411,19 @@ select.obm-input {
 .own-stats-bar-lbl {
   font-size: 10.5px;
   font-weight: 700;
-  color: rgba(255, 255, 255, 0.9);
+  color: rgba(255, 255, 255, 0.92);
   white-space: nowrap;
 }
 
-/* 3 Capsule Action Pills */
+/* Capsule Action Pills */
 .own-stats-pills {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
+}
+
+.own-stats-pills.is-two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .own-cap-btn {
@@ -12425,13 +12445,19 @@ select.obm-input {
   font-size: 12.5px;
 }
 
-.own-cap-btn.is-white { background: #f3f4f6; color: #111317; }
+.own-cap-btn.is-white {
+  background: #f3f4f6;
+  color: #111317;
+  border: 1px solid #e5e7eb;
+}
+.own-cap-btn.is-dark { background: #111317; color: #ffffff; }
 .own-cap-btn.is-blue { background: #4a66d6; color: #ffffff; }
 .own-cap-btn.is-orange { background: #f1522a; color: #ffffff; }
 
-/* White 3-Column KPI Card */
+/* 3-Column KPI Card */
 .own-stats-white-card {
   background: #f3f4f6;
+  border: 1px solid #e5e7eb;
   color: #111317;
   border-radius: 26px;
   padding: 20px 16px;
@@ -12481,15 +12507,15 @@ select.obm-input {
   cursor: pointer;
 }
 
-.own-d-insight-row.is-orange { background: rgba(241, 82, 42, 0.18); color: #ffad96; }
-.own-d-insight-row.is-blue { background: rgba(74, 102, 214, 0.22); color: #bfd0ff; }
-.own-d-insight-row.is-white { background: #232830; color: #e5e7eb; }
+.own-d-insight-row.is-orange { background: #fff1ed; color: #b43414; }
+.own-d-insight-row.is-blue { background: #eef2ff; color: #294099; }
+.own-d-insight-row.is-white { background: #f3f4f6; color: #111317; border: 1px solid #e5e7eb; }
 
-/* Dark Subtabs & List Cards (Outlets & Manager Tasks) */
+/* Subtabs & List Cards (Outlets & Manager Tasks) */
 .own-d-subtabs {
   display: flex;
   gap: 6px;
-  background: #232830;
+  background: #f1f2f5;
   padding: 4px;
   border-radius: 16px;
 }
@@ -12498,7 +12524,7 @@ select.obm-input {
   flex: 1;
   border: 0;
   background: transparent;
-  color: #9ba3af;
+  color: #4b5563;
   font-family: inherit;
   font-size: 13px;
   font-weight: 800;
@@ -12519,8 +12545,8 @@ select.obm-input {
 }
 
 .own-d-item-card {
-  background: #232830;
-  border: 1px solid #2e3440;
+  background: #f8f9fb;
+  border: 1px solid #e5e7eb;
   border-radius: 20px;
   padding: 15px 16px;
 }
@@ -12547,25 +12573,25 @@ select.obm-input {
 
 .own-d-avatar-sm.is-orange { background: #f1522a; }
 .own-d-avatar-sm.is-blue { background: #4a66d6; }
-.own-d-avatar-sm.is-white { background: #f3f4f6; color: #111317; }
+.own-d-avatar-sm.is-white { background: #e5e7eb; color: #111317; }
 
 .own-d-item-title {
   font-size: 15.5px;
   font-weight: 800;
-  color: #ffffff;
+  color: #111317;
 }
 
 .own-d-item-sub {
   font-size: 12.5px;
   font-weight: 600;
-  color: #9ba3af;
+  color: #6b7280;
   margin-top: 2px;
 }
 
 .own-d-item-meta {
   font-size: 12px;
   font-weight: 700;
-  color: #d1d5db;
+  color: #374151;
   margin-top: 3px;
 }
 
@@ -12573,28 +12599,28 @@ select.obm-input {
   font-size: 12px;
   font-weight: 800;
   text-transform: capitalize;
-  color: #fbbf24;
+  color: #b45309;
   white-space: nowrap;
 }
 
-.own-d-status.is-ok { color: #4ade80; }
-.own-d-status.is-bad { color: #f87171; }
+.own-d-status.is-ok { color: #15803d; }
+.own-d-status.is-bad { color: #dc2626; }
 
 .own-d-item-actions {
   display: flex;
   gap: 8px;
   margin-top: 12px;
   padding-top: 10px;
-  border-top: 1px solid #2e3440;
+  border-top: 1px solid #e5e7eb;
 }
 
 .own-d-mini-btn {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  border: 1px solid #3a4250;
-  background: transparent;
-  color: #e5e7eb;
+  border: 1px solid #d1d5db;
+  background: #ffffff;
+  color: #111317;
   font-family: inherit;
   font-size: 12px;
   font-weight: 800;
@@ -12603,11 +12629,12 @@ select.obm-input {
   cursor: pointer;
 }
 
-.own-d-mini-btn.is-muted { color: #9ba3af; }
-.own-d-mini-btn.is-danger { color: #f87171; border-color: rgba(248, 113, 113, 0.35); }
+.own-d-mini-btn.is-muted { color: #6b7280; }
+.own-d-mini-btn.is-danger { color: #dc2626; border-color: #fecaca; background: #fef2f2; }
 
 .own-d-empty {
-  background: #232830;
+  background: #f8f9fb;
+  border: 1px solid #e5e7eb;
   border-radius: 20px;
   padding: 36px 20px;
   text-align: center;
@@ -12618,31 +12645,31 @@ select.obm-input {
 
 .own-d-empty strong {
   font-size: 16px;
-  color: #ffffff;
+  color: #111317;
 }
 
 .own-d-empty span {
   font-size: 13px;
-  color: #9ba3af;
+  color: #6b7280;
 }
 
-/* Dark Bottom Navigation Bar */
+/* Crisp Light Floating Bottom Navigation Bar (4 Tabs) */
 .own-dark-bottom-nav {
   position: fixed;
   left: 12px;
   right: 12px;
   bottom: 12px;
   height: 66px;
-  background: rgba(26, 30, 36, 0.94);
+  background: rgba(255, 255, 255, 0.94);
   backdrop-filter: blur(18px);
-  border: 1px solid #2e3440;
+  border: 1px solid #e5e7eb;
   border-radius: 24px;
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   align-items: center;
   padding: 0 6px;
   z-index: 50;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 10px 28px rgba(17, 19, 23, 0.1);
 }
 
 @media (min-width: 900px) {
@@ -12655,7 +12682,7 @@ select.obm-input {
   position: relative;
   border: 0;
   background: transparent;
-  color: #9ba3af;
+  color: #6b7280;
   font-family: inherit;
   font-size: 10.5px;
   font-weight: 700;

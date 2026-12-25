@@ -84,7 +84,6 @@ const OWNER_LOGO_KEY_PREFIX = 'sop_fast_brand_logo_v1_';
 
 const NAV_ITEMS = [
   { id: 'overview', label: 'Home', icon: LayoutGrid },
-  { id: 'progress', label: 'Progress', icon: Activity },
   { id: 'stats', label: 'Stats', icon: BarChart3 },
   { id: 'outlets', label: 'Outlets', icon: Building2 },
   { id: 'tasks', label: 'Tasks', icon: ClipboardCheck },
@@ -179,7 +178,7 @@ export default function OwnerView() {
   const today = todayKey();
 
   useEffect(() => {
-    applyThemeColor('#1a1e24');
+    applyThemeColor('#ffffff');
   }, [tab]);
 
   useEffect(() => {
@@ -1092,54 +1091,14 @@ export default function OwnerView() {
                       <div className="own-d-brand-top">
                         <h1 className="own-d-brand-name">{brandName}</h1>
                         <div className="own-d-head-icons">
-                          <div className="m-outlet-menu-wrap" ref={outletMenuRef}>
-                            <button
-                              type="button"
-                              className="own-d-icon-btn"
-                              onClick={() => setShowOutletMenu((v) => !v)}
-                              aria-label="Filter outlet"
-                              title={selectedOutletId === 'all' ? 'All outlets' : selectedOutlet?.name}
-                            >
-                              <SlidersHorizontal size={18} />
-                            </button>
-                            {showOutletMenu && (
-                              <div className="own-d-dropdown" role="menu">
-                                <button
-                                  type="button"
-                                  className={`own-d-dd-item ${selectedOutletId === 'all' ? 'active' : ''}`}
-                                  onClick={() => {
-                                    setSelectedOutletId('all');
-                                    setShowOutletMenu(false);
-                                  }}
-                                >
-                                  <span>All outlets ({outlets.length})</span>
-                                  {selectedOutletId === 'all' && <Check size={14} />}
-                                </button>
-                                {outlets.map((o) => (
-                                  <button
-                                    key={o.id}
-                                    type="button"
-                                    className={`own-d-dd-item ${selectedOutletId === o.id ? 'active' : ''}`}
-                                    onClick={() => {
-                                      setSelectedOutletId(o.id);
-                                      setShowOutletMenu(false);
-                                    }}
-                                  >
-                                    <span>{o.name}</span>
-                                    {selectedOutletId === o.id && <Check size={14} />}
-                                  </button>
-                                ))}
-                              </div>
-                            )}
-                          </div>
                           <button
                             type="button"
                             className="own-d-icon-btn"
-                            onClick={signOut}
-                            aria-label="Sign out"
-                            title="Sign out"
+                            onClick={() => setShowBroadcastModal(true)}
+                            aria-label="Broadcast notice"
+                            title="Broadcast notice"
                           >
-                            <LogOut size={18} />
+                            <Megaphone size={18} />
                           </button>
                         </div>
                       </div>
@@ -1166,7 +1125,7 @@ export default function OwnerView() {
                     <button
                       type="button"
                       className="own-split-half is-white"
-                      onClick={() => setTab('progress')}
+                      onClick={() => setTab('outlets')}
                     >
                       <span className="own-split-big w-num">{execKpis.attendancePct}%</span>
                       <span className="own-split-lbl">
@@ -1278,50 +1237,23 @@ export default function OwnerView() {
                         })}
                     </div>
                   </section>
-                </div>
-              )}
-
-              {/* ==================== PROGRESS TAB (Squats / Jogging / Plank Color-Filled Bars) ==================== */}
-              {tab === 'progress' && (
-                <div className="own-d-stack">
-                  <header className="own-d-page-head">
-                    <div className="own-d-page-title-wrap">
-                      <button
-                        type="button"
-                        className="own-d-circle-back"
-                        onClick={() => setTab('overview')}
-                        aria-label="Back to home"
-                      >
-                        <ChevronRight size={19} style={{ transform: 'rotate(180deg)' }} />
-                      </button>
-                      <h1 className="own-d-page-title">Progress</h1>
-                    </div>
-                    <button
-                      type="button"
-                      className="own-d-icon-btn"
-                      onClick={() => setShowBroadcastModal(true)}
-                      aria-label="Broadcast notice"
-                    >
-                      <Megaphone size={18} />
-                    </button>
-                  </header>
-
+                  {/* Color-Filled Progress Bars (right below Outlets) */}
                   <section className="own-d-section">
                     <div className="own-d-sec-head">
-                      <h2 className="own-d-sec-title">Operations</h2>
+                      <h2 className="own-d-sec-title">Progress</h2>
                       <button
                         type="button"
                         className="own-d-see-all"
                         onClick={() => setTab('stats')}
                       >
-                        Details <ChevronRight size={15} />
+                        Stats <ChevronRight size={15} />
                       </button>
                     </div>
 
                     <div className="own-d-fillbars">
                       {progressBars.map((bar) => {
                         const Icon = bar.icon;
-                        const fillWidth = Math.max(bar.pct, 34); // keep label cleanly visible inside fill
+                        const fillWidth = Math.max(bar.pct, 34);
                         return (
                           <button
                             key={bar.id}
@@ -1353,40 +1285,6 @@ export default function OwnerView() {
                       })}
                     </div>
                   </section>
-
-                  {/* Top Performers Avatar Row */}
-                  {topPerformers.length > 0 && (
-                    <section className="own-d-section">
-                      <div className="own-d-sec-head">
-                        <h2 className="own-d-sec-title">Top performers<br />today</h2>
-                        <button
-                          type="button"
-                          className="own-d-see-all"
-                          onClick={() => {
-                            setShowDeepReport(true);
-                          }}
-                        >
-                          Full list <ChevronRight size={15} />
-                        </button>
-                      </div>
-                      <div className="own-d-performers-row">
-                        <span className="own-d-perf-caption">
-                          Keep up the<br />momentum
-                        </span>
-                        <div className="own-d-avatar-stack">
-                          {topPerformers.map((p, i) => (
-                            <div
-                              key={p.worker.id}
-                              className={`own-d-perf-avatar is-${CARD_TONES[i % 3]}`}
-                              title={`${p.worker.full_name} — ${p.pct}%`}
-                            >
-                              {(p.worker.full_name || 'S')[0].toUpperCase()}
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    </section>
-                  )}
                 </div>
               )}
 
@@ -1460,11 +1358,11 @@ export default function OwnerView() {
                     </div>
                   </section>
 
-                  {/* 3 Capsule Action Buttons */}
-                  <div className="own-stats-pills">
+                  {/* 2 Capsule Action Buttons (Broadcast moved to Home header) */}
+                  <div className="own-stats-pills is-two">
                     <button
                       type="button"
-                      className="own-cap-btn is-white"
+                      className="own-cap-btn is-dark"
                       onClick={() => setShowDeepReport(true)}
                     >
                       Report
@@ -1474,14 +1372,7 @@ export default function OwnerView() {
                       className="own-cap-btn is-blue"
                       onClick={() => setTab('tasks')}
                     >
-                      Manager
-                    </button>
-                    <button
-                      type="button"
-                      className="own-cap-btn is-orange"
-                      onClick={() => setShowBroadcastModal(true)}
-                    >
-                      Broadcast
+                      Manager tasks
                     </button>
                   </div>
 
@@ -1691,11 +1582,20 @@ export default function OwnerView() {
                 </div>
               )}
 
-              {/* ==================== MANAGER TASKS & LEAVE TAB ==================== */}
+              {/* ==================== MANAGER TASKS & LEAVE TAB (last tab with Logout) ==================== */}
               {tab === 'tasks' && (
                 <div className="own-d-stack">
                   <header className="own-d-page-head">
                     <h1 className="own-d-page-title">Manager Tasks</h1>
+                    <button
+                      type="button"
+                      className="own-d-icon-btn is-danger-icon"
+                      onClick={signOut}
+                      aria-label="Sign out"
+                      title="Sign out"
+                    >
+                      <LogOut size={18} />
+                    </button>
                   </header>
 
                   <div className="own-d-subtabs">

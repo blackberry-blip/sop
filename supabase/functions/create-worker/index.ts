@@ -23,7 +23,7 @@ Deno.serve(async (req) => {
 
   try {
     // Parse request body
-    const { name, phone, password, workerRole } = await req.json();
+    const { name, phone, password, workerRole, role: requestedRole, assignedOutletIds } = await req.json();
 
     if (!name || !phone || !password) {
       return json({ error: "name, phone, and password are required" }, 400);
@@ -60,10 +60,15 @@ Deno.serve(async (req) => {
       return json({ error: "Caller has no profile" }, 403);
     }
     if (callerProfile.role !== "manager" && callerProfile.role !== "owner") {
-      return json({ error: "Only owners or managers can create workers" }, 403);
+      return json({ error: "Only owners or managers can create accounts" }, 403);
     }
 
-    // ----- Now use the service role to atomically create the worker -----
+    const targetRole = requestedRole === "manager" ? "manager" : "worker";
+    if (targetRole === "manager" && callerProfile.role !== "owner") {
+      return json({ error: "Only owners can create manager accounts" }, 403);
+    }
+
+    // ----- Now use the service role to atomically create the user -----
     const adminClient = createClient(
       Deno.env.get("SUPABASE_URL")!,
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
@@ -73,7 +78,7 @@ Deno.serve(async (req) => {
     const cleanPhone = String(phone).replace(/\D/g, "");
     const email = `${cleanPhone}@sopfast.app`;
 
-    // 1. Create the auth user (admin API — does NOT sign anyone in)
+    // 1. Create the auth user (admin API — bypasses email rate limits & confirms instantly)
     const { data: authData, error: authErr } =
       await adminClient.auth.admin.createUser({
         email,
@@ -89,27 +94,37 @@ Deno.serve(async (req) => {
     }
 
     const newUserId = authData.user.id;
-
-    // 2. Insert the profile row
-    const { error: insertErr } = await adminClient.from("profiles").insert({
+    const baseProfile = {
       id: newUserId,
       restaurant_id: callerProfile.restaurant_id,
-      role: "worker",
+      role: targetRole,
       full_name: name,
       phone: cleanPhone,
-      worker_role: workerRole || null,
-    });
+      worker_role: workerRole || (targetRole === "manager" ? "Outlet Manager" : null),
+    };
+    const cleanOutlets = Array.isArray(assignedOutletIds)
+      ? Array.from(new Set(assignedOutletIds.filter((id: unknown) => typeof id === "string" && id && id !== "all")))
+      : [];
 
-    if (insertErr) {
+    // 2. Insert the profile row (gracefully omit assigned_outlet_ids if column not migrated yet)
+    let insertRes = await adminClient
+      .from("profiles")
+      .insert(targetRole === "manager" ? { ...baseProfile, assigned_outlet_ids: cleanOutlets } : baseProfile);
+
+    if (insertRes.error && targetRole === "manager" && /assigned_outlet_ids|PGRST204|42703/i.test(`${insertRes.error.code || ""} ${insertRes.error.message || ""}`)) {
+      insertRes = await adminClient.from("profiles").insert(baseProfile);
+    }
+
+    if (insertRes.error) {
       // Roll back the orphaned auth user
       await adminClient.auth.admin.deleteUser(newUserId);
       return json(
-        { error: `Profile insert failed: ${insertErr.message}` },
+        { error: `Profile insert failed: ${insertRes.error.message}` },
         500,
       );
     }
 
-    return json({ workerId: newUserId }, 200);
+    return json({ workerId: newUserId, managerId: targetRole === "manager" ? newUserId : undefined }, 200);
   } catch (e) {
     return json(
       { error: e instanceof Error ? e.message : "Unknown error" },
