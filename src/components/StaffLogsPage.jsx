@@ -391,7 +391,7 @@ export default function StaffLogsPage({
             {range === 'today' ? 'No logs today' : 'No matching logs'}
           </div>
           <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--w-muted)' }}>
-            Try widening the date range in the filter button or clearing your search.
+            Try widening the date range or clearing your search.
           </div>
         </div>
       ) : (
@@ -402,26 +402,52 @@ export default function StaffLogsPage({
                 <span>{formatDayHeading(dayKey)}</span>
                 <span>{entries.length}</span>
               </div>
-              <div className="rpt-clean-panel logs-list-card">
+              <div className="logs-solid-stack">
                 {entries.map((entry) => {
                   const meta = CATEGORY_META[entry.category] || CATEGORY_META.attendance;
-                  const Icon = meta.icon;
+                  const Icon = entry.isIssue ? AlertTriangle : meta.icon;
+                  const cardBg =
+                    entry.isIssue || entry.severity === 'danger'
+                      ? '#dc2626'
+                      : entry.category === 'handover'
+                      ? '#7c3aed'
+                      : entry.category === 'leave'
+                      ? '#d97706'
+                      : entry.category === 'lunch'
+                      ? '#f1522a'
+                      : entry.category === 'notice'
+                      ? '#0d9488'
+                      : entry.category === 'sop'
+                      ? entry.severity === 'ok'
+                        ? '#16a34a'
+                        : '#4a66d6'
+                      : entry.category === 'query'
+                      ? '#4a66d6'
+                      : entry.severity === 'ok'
+                      ? '#16a34a'
+                      : '#111317';
                   return (
-                    <div key={entry.id} className="logs-row">
-                      <span className={`logs-icon is-${entry.severity}`} aria-hidden="true">
-                        <Icon size={14} strokeWidth={2.4} />
+                    <div
+                      key={entry.id}
+                      className="logs-solid-card"
+                      style={{ background: cardBg }}
+                    >
+                      <span className="logs-solid-icon" aria-hidden="true">
+                        <Icon size={16} strokeWidth={2.5} />
                       </span>
-                      <div className="logs-body">
-                        <div className="logs-top">
-                          <span className="logs-title">{entry.title}</span>
-                          <span className="logs-time w-num">{formatLogTime(entry.timestamp)}</span>
+                      <div className="logs-solid-body">
+                        <div className="logs-solid-what">{entry.title}</div>
+                        <div className="logs-solid-who">
+                          <span>{entry.workerName}</span>
+                          {entry.department ? <span>· {entry.department}</span> : null}
                         </div>
-                        <div className="logs-meta">
-                          <strong>{entry.workerName}</strong> · {meta.label}
-                          {entry.department ? ` · ${entry.department}` : ''}
-                        </div>
-                        {entry.reason && <div className="logs-reason">{entry.reason}</div>}
+                        {entry.reason ? (
+                          <div className="logs-solid-reason">{entry.reason}</div>
+                        ) : null}
                       </div>
+                      <span className="logs-solid-when w-num">
+                        {formatLogTime(entry.timestamp)}
+                      </span>
                     </div>
                   );
                 })}

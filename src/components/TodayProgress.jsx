@@ -353,17 +353,53 @@ export default function TodayProgress({
 
   return (
     <div>
-      {/* Clean Tasks header (greeting box moved to Manager Home) */}
+      {/* Clean Tasks header with Reports button */}
       <div className="own-d-page-head" style={{ marginBottom: 14 }}>
         <h1 className="own-d-page-title">Tasks</h1>
         <button
           type="button"
-          className="own-d-mini-btn w-num"
+          className="own-cap-btn is-dark is-sm"
           onClick={openReport}
-          aria-label={`Open reports (${taskDonePct}% done)`}
+          aria-label="Open reports"
         >
           <BarChart3 size={14} />
-          <span>{taskDonePct}% done</span>
+          <span>Reports</span>
+        </button>
+      </div>
+
+      {/* Big Solid Cobalt Blue Today's Task Progress Bar */}
+      <div style={{ marginBottom: 16 }}>
+        <button
+          type="button"
+          className="own-fillbar-card is-blue"
+          onClick={(e) => {
+            if (reportCloseTimerRef.current) {
+              window.clearTimeout(reportCloseTimerRef.current);
+              reportCloseTimerRef.current = null;
+            }
+            setReportOrigin(getOriginFromEvent(e));
+            setReportClosing(false);
+            setShowReport(true);
+          }}
+          aria-label={`Today's task progress: ${taskDonePct}% done`}
+        >
+          <div
+            className="own-fillbar-fill"
+            style={{ width: `${Math.min(100, Math.max(taskDonePct, 28))}%` }}
+          />
+          <div className="own-fillbar-content">
+            <div className="own-fillbar-top">
+              <span className="own-fillbar-label">Today&apos;s task</span>
+              <span className="own-fillbar-sub w-num">
+                {totalFinishedCount}/{totalAssigned} done
+                {overdueRows.length > 0 ? ` · ${overdueRows.length} delayed` : ''}
+              </span>
+            </div>
+            <div className="own-fillbar-bottom">
+              <span className="own-fillbar-icon"><Check size={22} strokeWidth={2.8} /></span>
+              <span className="own-fillbar-pct w-num">{taskDonePct}<small>%</small></span>
+            </div>
+          </div>
         </button>
       </div>
 
@@ -758,13 +794,20 @@ export default function TodayProgress({
             const isSubmitted = r.status === 'done' || r.status === 'done-prior';
             const isDone = isApproved || isSubmitted;
             const isRejected = r.status === 'rejected';
+            const isDelayed = Boolean(r.overdue && !isDone && !isRejected);
             const isSolid = !isApproved;
             const deptColor = getDepartmentColor(r.department);
-            const cardBg = isRejected ? '#dc2626' : isSolid ? deptColor.accent : undefined;
+            const cardBg = isRejected
+              ? '#b91c1c'
+              : isDelayed
+              ? '#dc2626'
+              : isSolid
+              ? deptColor.accent
+              : undefined;
             return (
               <div
                 key={r.id}
-                className={`w-task-card ${isApproved ? 'is-done' : ''} ${isSolid ? 'dept-solid-card' : ''} ${r.overdue && isSolid ? 'is-overdue-ring' : ''}`}
+                className={`w-task-card ${isApproved ? 'is-done' : ''} ${isSolid ? 'dept-solid-card' : ''}`}
                 role={r.completion ? 'button' : undefined}
                 tabIndex={r.completion ? 0 : undefined}
                 style={{
@@ -796,6 +839,7 @@ export default function TodayProgress({
                     }}
                   >
                     {isRejected && <span className="w-redo-badge">Redo</span>}
+                    {isDelayed && <span className="w-redo-badge">Delayed</span>}
                     {r.sop.title}
                   </div>
                   <div

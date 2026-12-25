@@ -7,7 +7,6 @@ import {
   Inbox,
   ChevronDown,
   ChevronUp,
-  ChevronRight,
   Eye,
   ArrowLeft,
   ClipboardCheck,
@@ -92,6 +91,19 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
   const [mgrLeaveReason, setMgrLeaveReason] = useState('');
   const [mgrLeaveBusy, setMgrLeaveBusy] = useState(false);
   const [mgrLeaveErr, setMgrLeaveErr] = useState('');
+  const [mgrPhoto, setMgrPhoto] = useState(() => {
+    try {
+      return (
+        localStorage.getItem(`sop_fast_mgr_photo_${profile?.id}`) ||
+        profile?.avatar_url ||
+        profile?.photo_url ||
+        ''
+      );
+    } catch {
+      return profile?.avatar_url || profile?.photo_url || '';
+    }
+  });
+  const mgrPhotoInputRef = useRef(null);
   const completionsSeededRef = useRef(false);
   const seenCompletedKeysRef = useRef(new Set());
   const queriesSeededRef = useRef(false);
@@ -1066,14 +1078,65 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
               {/* ==================== MANAGER HOME (Greeting hero + split stats + outlets + fill bars) ==================== */}
               {tab === 'today' && !showReports && !showInbox && (
                 <div className="own-d-stack" style={{ gap: 18 }}>
-                  {/* Bold Flame-Orange Greeting Box (moved from Tasks tab) with Announcement + Inbox buttons */}
+                  {/* Bold Flame-Orange Greeting Box with one-time profile photo + Announcement + Inbox buttons */}
                   <section className="own-mgr-greeting-card">
                     <div className="own-mgr-greeting-top">
-                      <div style={{ minWidth: 0 }}>
-                        <h1 className="own-mgr-greeting-title">
-                          {greeting}, {mgrFirstName}
-                        </h1>
-                        <p className="own-mgr-greeting-sub">{formattedToday}</p>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 13, minWidth: 0, flex: 1 }}>
+                        {mgrPhoto ? (
+                          <div className="own-mgr-photo-box is-set" aria-label={`${mgrFirstName} profile photo`}>
+                            <img src={mgrPhoto} alt={profile?.full_name || 'Manager'} />
+                          </div>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              className="own-mgr-photo-box is-empty"
+                              onClick={() => mgrPhotoInputRef.current?.click()}
+                              aria-label="Set profile photo once"
+                              title="Tap to set profile photo (one-time)"
+                            >
+                              <span>{(mgrFirstName || 'M')[0].toUpperCase()}</span>
+                            </button>
+                            <input
+                              ref={mgrPhotoInputRef}
+                              type="file"
+                              accept="image/*"
+                              style={{ display: 'none' }}
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (!file || mgrPhoto) return;
+                                if (file.size > 1.5 * 1024 * 1024) return;
+                                const reader = new FileReader();
+                                reader.onload = async () => {
+                                  const dataUrl = String(reader.result || '');
+                                  if (!dataUrl) return;
+                                  setMgrPhoto(dataUrl);
+                                  try {
+                                    localStorage.setItem(`sop_fast_mgr_photo_${profile.id}`, dataUrl);
+                                  } catch {
+                                    // ignore quota errors
+                                  }
+                                  try {
+                                    await supabase
+                                      .from('profiles')
+                                      .update({ avatar_url: dataUrl })
+                                      .eq('id', profile.id);
+                                  } catch {
+                                    // gracefully keep local copy
+                                  }
+                                };
+                                reader.readAsDataURL(file);
+                                e.target.value = '';
+                              }}
+                            />
+                          </>
+                        )}
+                        <div style={{ minWidth: 0 }}>
+                          <h1 className="own-mgr-greeting-title">
+                            {greeting}, {mgrFirstName}
+                          </h1>
+                          <p className="own-mgr-greeting-sub">{formattedToday}</p>
+                        </div>
                       </div>
                       <div className="own-d-head-icons">
                         <button
@@ -1250,13 +1313,6 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
                       <h2 className="own-d-section-title">
                         Tasks to review{pendingReviewItems.length > 0 ? ` (${pendingReviewItems.length})` : ''}
                       </h2>
-                      <button
-                        type="button"
-                        className="own-d-seeall"
-                        onClick={() => switchTab('tasks')}
-                      >
-                        See all <ChevronRight size={14} />
-                      </button>
                     </div>
                     {pendingReviewItems.length === 0 ? (
                       <div className="own-review-empty">

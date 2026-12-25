@@ -197,21 +197,42 @@ export function NoticesSection({ notices, acks, workers, restaurantId, managerId
                   : targetWorkers.map((w) => w.full_name).join(', ') || 'Selected staff';
 
               return (
-                <div key={n.id} className="w-card">
+                <div
+                  key={n.id}
+                  className="w-card dept-solid-card"
+                  style={{ background: '#4a66d6', padding: '15px 16px' }}
+                >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div className="m-meta-line w-num" style={{ marginTop: 0 }}>
-                        {audienceLabel} · {ackedCount}/{targetWorkers.length} acknowledged
+                      <div
+                        className="w-num"
+                        style={{
+                          fontSize: 12,
+                          fontWeight: 800,
+                          color: 'rgba(255, 255, 255, 0.88)',
+                        }}
+                      >
+                        {audienceLabel} · {ackedCount}/{targetWorkers.length} seen
                       </div>
                       {n.title && (
-                        <div style={{ fontWeight: 900, fontSize: 16.5, marginTop: 4 }}>{n.title}</div>
+                        <div style={{ fontWeight: 900, fontSize: 16, marginTop: 4, color: '#ffffff' }}>
+                          {n.title}
+                        </div>
                       )}
-                      <div style={{ fontSize: 14.5, fontWeight: 700, lineHeight: 1.45, marginTop: 4 }}>
+                      <div style={{ fontSize: 14, fontWeight: 700, lineHeight: 1.4, marginTop: 4, color: '#ffffff' }}>
                         {n.message}
                       </div>
-                      <div className="m-meta-line w-num" style={{ marginTop: 6 }}>
+                      <div
+                        className="w-num"
+                        style={{
+                          marginTop: 6,
+                          fontSize: 12,
+                          fontWeight: 700,
+                          color: 'rgba(255, 255, 255, 0.85)',
+                        }}
+                      >
                         {formatWhen(n.created_at)}
-                        {pendingNames.length > 0 ? ` · Waiting: ${pendingNames.join(', ')}` : ' · Everyone acknowledged'}
+                        {pendingNames.length > 0 ? ` · Waiting: ${pendingNames.length}` : ' · All seen'}
                       </div>
                     </div>
 
@@ -219,14 +240,16 @@ export function NoticesSection({ notices, acks, workers, restaurantId, managerId
                       <div className="m-confirm-bar">
                         <button
                           type="button"
-                          className="w-btn w-btn-danger w-btn-sm"
+                          className="w-btn w-btn-sm"
+                          style={{ background: '#ffffff', color: '#dc2626', border: 0 }}
                           onClick={() => handleDelete(n.id)}
                         >
                           Remove
                         </button>
                         <button
                           type="button"
-                          className="w-btn w-btn-subtle w-btn-sm"
+                          className="w-btn w-btn-sm"
+                          style={{ background: 'rgba(255,255,255,0.2)', color: '#ffffff', border: 0 }}
                           onClick={() => setConfirmDeleteId(null)}
                         >
                           Cancel
@@ -235,7 +258,8 @@ export function NoticesSection({ notices, acks, workers, restaurantId, managerId
                     ) : (
                       <button
                         type="button"
-                        className="w-btn w-btn-danger w-btn-sm"
+                        className="w-btn w-btn-sm"
+                        style={{ background: 'rgba(255,255,255,0.2)', color: '#ffffff', border: 0 }}
                         onClick={() => setConfirmDeleteId(n.id)}
                         aria-label="Delete notice"
                       >

@@ -122,7 +122,7 @@ export default function LeaveRequestsSection({
 
       {sortedLeaves.map((leave) => {
         const staff = workerMap.get(leave.worker_id);
-        const staffName = staff?.full_name || 'Staff member';
+        const staffName = staff?.full_name || 'Staff';
         const isPending = leave.status === 'pending';
         const isApproved = leave.status === 'approved';
         const isRejecting = rejectingId === leave.id;
@@ -130,40 +130,72 @@ export default function LeaveRequestsSection({
         const otherWorkers = workers.filter((w) => w.id !== leave.worker_id);
         const assignedCount = sops.filter((s) => (s.assigned_to || []).includes(leave.worker_id)).length;
         const targetNames = targets.map((id) => workerMap.get(id)?.full_name).filter(Boolean);
+        const cardBg = isApproved ? '#16a34a' : isPending ? '#f1522a' : '#dc2626';
 
         return (
-          <div key={leave.id} className="w-card m-leave-card">
+          <div
+            key={leave.id}
+            className="w-card dept-solid-card"
+            style={{ background: cardBg, padding: '16px 16px' }}
+          >
             <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 }}>
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 16.5, fontWeight: 900, color: 'var(--w-ink)' }}>
+                <div style={{ fontSize: 16.5, fontWeight: 900, color: '#ffffff' }}>
                   {staffName}
                 </div>
-                <div className="m-meta-line w-num" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginTop: 3 }}>
+                <div
+                  className="w-num"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 5,
+                    marginTop: 3,
+                    fontSize: 12.5,
+                    fontWeight: 700,
+                    color: 'rgba(255, 255, 255, 0.92)',
+                  }}
+                >
                   <CalendarDays size={13} />
                   <span>{formatDateRangeShort(leave.start_date, leave.end_date)}</span>
                   {assignedCount > 0 && <span>· {assignedCount} {assignedCount === 1 ? 'task' : 'tasks'}</span>}
                 </div>
               </div>
-              <span
-                className={`m-status-tag ${
-                  isApproved ? 'is-duty' : isPending ? 'is-lunch' : 'is-absent'
-                }`}
-              >
+              <span className="logs-solid-when">
                 {isApproved ? 'Approved' : isPending ? 'Pending' : 'Rejected'}
               </span>
             </div>
 
             {leave.reason && (
-              <div className="m-leave-reason">
-                &ldquo;{leave.reason}&rdquo;
+              <div
+                style={{
+                  marginTop: 9,
+                  padding: '8px 11px',
+                  borderRadius: 12,
+                  background: 'rgba(255, 255, 255, 0.16)',
+                  fontSize: 13,
+                  fontWeight: 700,
+                  color: '#ffffff',
+                }}
+              >
+                {leave.reason}
               </div>
             )}
 
             {isPending && otherWorkers.length > 0 && !isRejecting && (
-              <div style={{ marginTop: 10 }}>
-                <div className="w-label" style={{ fontSize: 12, marginBottom: 6, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <div style={{ marginTop: 11 }}>
+                <div
+                  style={{
+                    fontSize: 11.5,
+                    fontWeight: 800,
+                    color: 'rgba(255, 255, 255, 0.9)',
+                    marginBottom: 6,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 5,
+                  }}
+                >
                   <ArrowRightLeft size={13} />
-                  <span>Hand over tasks during leave to:</span>
+                  <span>Hand over to:</span>
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                   {otherWorkers.map((ow) => {
@@ -172,9 +204,18 @@ export default function LeaveRequestsSection({
                       <button
                         key={ow.id}
                         type="button"
-                        className={`m-chip-btn ${active ? 'active' : ''}`}
-                        style={{ padding: '5px 11px', fontSize: 12.5 }}
                         onClick={() => toggleTarget(leave, ow.id)}
+                        style={{
+                          border: active ? '1.5px solid #ffffff' : '1px solid rgba(255,255,255,0.34)',
+                          background: active ? '#ffffff' : 'rgba(255,255,255,0.16)',
+                          color: active ? '#111317' : '#ffffff',
+                          borderRadius: 999,
+                          padding: '5px 11px',
+                          fontSize: 12,
+                          fontWeight: 800,
+                          fontFamily: 'inherit',
+                          cursor: 'pointer',
+                        }}
                       >
                         {active ? '✓ ' : ''}
                         {ow.full_name}
@@ -186,15 +227,32 @@ export default function LeaveRequestsSection({
             )}
 
             {!isPending && targetNames.length > 0 && isApproved && (
-              <div className="m-meta-line" style={{ marginTop: 8, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <div
+                style={{
+                  marginTop: 8,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  fontSize: 12.5,
+                  fontWeight: 700,
+                  color: 'rgba(255, 255, 255, 0.92)',
+                }}
+              >
                 <ArrowRightLeft size={13} />
-                <span>Tasks handed over to {targetNames.join(', ')}</span>
+                <span>Handed to {targetNames.join(', ')}</span>
               </div>
             )}
 
             {!isPending && leave.status === 'rejected' && leave.manager_reason && (
-              <div className="m-leave-reject-note">
-                Reason: {leave.manager_reason}
+              <div
+                style={{
+                  marginTop: 8,
+                  fontSize: 12.5,
+                  fontWeight: 700,
+                  color: 'rgba(255, 255, 255, 0.92)',
+                }}
+              >
+                Note: {leave.manager_reason}
               </div>
             )}
 
@@ -204,17 +262,17 @@ export default function LeaveRequestsSection({
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                     <input
                       className="w-input"
-                      style={{ minHeight: 40, fontSize: 13.5, background: '#f8fafc' }}
+                      style={{ minHeight: 40, fontSize: 13.5, background: '#ffffff', color: '#111317', border: 0 }}
                       value={rejectReason}
                       onChange={(e) => setRejectReason(e.target.value)}
-                      placeholder="Write reason for rejecting leave..."
+                      placeholder="Short reason..."
                       aria-label="Rejection reason"
                     />
                     <div style={{ display: 'flex', gap: 8 }}>
                       <button
                         type="button"
-                        className="w-btn w-btn-subtle w-btn-sm"
-                        style={{ flex: 1 }}
+                        className="w-btn w-btn-sm"
+                        style={{ flex: 1, background: 'rgba(255,255,255,0.2)', color: '#ffffff', border: 0 }}
                         disabled={busyId === leave.id}
                         onClick={() => {
                           setRejectingId(null);
@@ -226,13 +284,13 @@ export default function LeaveRequestsSection({
                       </button>
                       <button
                         type="button"
-                        className="w-btn w-btn-danger w-btn-sm"
-                        style={{ flex: 2, background: '#dc2626', color: '#fff', borderColor: '#dc2626' }}
+                        className="w-btn w-btn-sm"
+                        style={{ flex: 2, background: '#111317', color: '#ffffff', border: 0 }}
                         disabled={busyId === leave.id}
                         onClick={() => handleReject(leave)}
                       >
                         <XCircle size={15} />
-                        <span>{busyId === leave.id ? 'Rejecting...' : 'Confirm reject'}</span>
+                        <span>{busyId === leave.id ? '...' : 'Reject'}</span>
                       </button>
                     </div>
                   </div>
@@ -240,8 +298,8 @@ export default function LeaveRequestsSection({
                   <div style={{ display: 'flex', gap: 8 }}>
                     <button
                       type="button"
-                      className="w-btn w-btn-danger w-btn-sm"
-                      style={{ flex: 1 }}
+                      className="w-btn w-btn-sm"
+                      style={{ flex: 1, background: 'rgba(17,19,23,0.28)', color: '#ffffff', border: 0 }}
                       disabled={busyId === leave.id}
                       onClick={() => {
                         setRejectingId(leave.id);
@@ -254,13 +312,13 @@ export default function LeaveRequestsSection({
                     </button>
                     <button
                       type="button"
-                      className="w-btn w-btn-green w-btn-sm"
-                      style={{ flex: 1.5 }}
+                      className="w-btn w-btn-sm"
+                      style={{ flex: 1.5, background: '#ffffff', color: '#111317', border: 0 }}
                       disabled={busyId === leave.id}
                       onClick={() => handleApprove(leave)}
                     >
-                      <Check size={15} strokeWidth={2.6} />
-                      <span>{busyId === leave.id ? 'Approving...' : 'Approve leave'}</span>
+                      <Check size={15} strokeWidth={2.8} />
+                      <span>{busyId === leave.id ? '...' : 'Approve'}</span>
                     </button>
                   </div>
                 )}

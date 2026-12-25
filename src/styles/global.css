@@ -13309,5 +13309,243 @@ select.obm-input {
   font-weight: 700;
 }
 
+/* ============================================================================
+   Manager Home — One-Time Profile Photo inside Orange Greeting Box
+   ============================================================================ */
+.own-mgr-photo-box {
+  width: 56px;
+  height: 56px;
+  border-radius: 18px;
+  flex-shrink: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: inherit;
+  font-size: 22px;
+  font-weight: 900;
+  color: #ffffff;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  background: rgba(17, 19, 23, 0.24);
+  padding: 0;
+}
+.own-mgr-photo-box.is-empty {
+  cursor: pointer;
+  transition: transform 0.14s ease, background 0.14s ease;
+}
+.own-mgr-photo-box.is-empty:active {
+  transform: scale(0.95);
+}
+.own-mgr-photo-box.is-set {
+  border-color: rgba(255, 255, 255, 0.55);
+  background: #111317;
+}
+.own-mgr-photo-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* ============================================================================
+   Solid Visual Cards for Logs, Queries & Leave (What / Who / When)
+   ============================================================================ */
+.logs-solid-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.logs-solid-card {
+  width: 100%;
+  border-radius: 20px;
+  padding: 13px 14px;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  box-shadow: 0 5px 16px rgba(17, 19, 23, 0.08);
+}
+.logs-solid-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.logs-solid-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.logs-solid-what {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: #ffffff;
+  line-height: 1.25;
+}
+.logs-solid-who {
+  font-size: 12px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.88);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.logs-solid-reason {
+  margin-top: 3px;
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.92);
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 9px;
+  padding: 4px 8px;
+}
+.logs-solid-when {
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+  border-radius: 999px;
+  padding: 5px 9px;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.solid-white-btn {
+  border: 0;
+  background: #ffffff;
+  color: #111317;
+  border-radius: 999px;
+  padding: 7px 12px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: transform 0.12s ease;
+}
+.solid-white-btn:active {
+  transform: scale(0.96);
+}
+.solid-white-btn:disabled {
+  opacity: 0.7;
+}
+
+/* ============================================================================
+   Team Member Profile — Solid Rating Hero & 7-Day Visual Strip
+   ============================================================================ */
+.staff-rating-hero {
+  border-radius: 24px;
+  padding: 18px 20px;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.staff-rating-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: rgba(255, 255, 255, 0.86);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.staff-rating-label {
+  font-size: 24px;
+  font-weight: 900;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+  margin-top: 4px;
+}
+.staff-rating-sub {
+  font-size: 12px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.9);
+  margin-top: 5px;
+}
+.staff-rating-score {
+  font-size: 42px;
+  font-weight: 900;
+  letter-spacing: -0.04em;
+  line-height: 0.95;
+  flex-shrink: 0;
+}
+.staff-rating-score small {
+  font-size: 18px;
+  font-weight: 700;
+  opacity: 0.85;
+  margin-left: 1px;
+}
+.staff-7day-card {
+  margin-top: 12px;
+  background: #111317;
+  color: #ffffff;
+  border-radius: 22px;
+  padding: 14px 14px 15px;
+}
+.staff-7day-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 800;
+  color: rgba(255, 255, 255, 0.85);
+  margin-bottom: 10px;
+}
+.staff-7day-row {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+.staff-7day-pill {
+  border-radius: 12px;
+  padding: 8px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.78);
+}
+.staff-7day-pill.is-present {
+  background: #16a34a;
+  color: #ffffff;
+}
+.staff-7day-pill.is-leave {
+  background: #d97706;
+  color: #ffffff;
+}
+.staff-7day-pill.is-absent {
+  background: rgba(220, 38, 38, 0.82);
+  color: #ffffff;
+}
+.staff-7day-pill.is-today {
+  box-shadow: 0 0 0 2px #ffffff;
+}
+.staff-7day-lbl {
+  font-size: 10px;
+  font-weight: 800;
+  opacity: 0.9;
+}
+.staff-7day-num {
+  font-size: 13px;
+  font-weight: 900;
+}
+
+
 
 
