@@ -1,31 +1,38 @@
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import {
-  LayoutDashboard,
+  LayoutGrid,
+  Activity,
+  BarChart3,
   Building2,
   ClipboardCheck,
-  BarChart3,
   LogOut,
   ChevronDown,
+  ChevronUp,
   ChevronRight,
   Check,
   Plus,
   X,
   AlertTriangle,
-  TrendingUp,
-  Clock,
   Users,
+  MessageSquare,
+  Star,
+  Clock,
   Megaphone,
-  CalendarOff,
   Trash2,
   ShieldCheck,
   XCircle,
   Edit3,
   ScrollText,
+  ArrowUpRight,
+  ThumbsUp,
+  Award,
+  Smile,
+  Camera,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
 import { supabase } from '../lib/supabase.js';
 import { todayKey, dayKeyFor, uid } from '../lib/api.js';
-import { getTimeGreeting } from '../lib/workerStats.js';
 import {
   listOutlets,
   getEntityOutletId,
@@ -51,14 +58,20 @@ import {
   rejectLeaveRequest,
   LEAVES_CHANGED_EVENT,
 } from '../lib/leaves.js';
-import { isTaskOverdue, getSopDueTime, formatDueTime, saveSopDueTimeFallback, isMissingDueTimeColumnError } from '../lib/dueTime.js';
+import {
+  isTaskOverdue,
+  getSopDueTime,
+  formatDueTime,
+  saveSopDueTimeFallback,
+  isMissingDueTimeColumnError,
+} from '../lib/dueTime.js';
 import {
   getCompletionReview,
   approveCompletion,
   rejectCompletion,
   REVIEW_CHANGED_EVENT,
 } from '../lib/reviews.js';
-import { applyThemeColor, TAB_THEME_COLORS } from '../lib/themeColor.js';
+import { applyThemeColor } from '../lib/themeColor.js';
 import { saveSopMetaFallback } from '../lib/sopEngine.js';
 import { getWorkerShift, evaluateShiftAttendance } from '../lib/shifts.js';
 import ManagerView from './ManagerView.jsx';
@@ -67,25 +80,53 @@ import { NoticesSection } from '../components/ManagerNotices.jsx';
 import ReportsPage from '../components/ReportsPage.jsx';
 import StaffLogsPage from '../components/StaffLogsPage.jsx';
 
+const OWNER_LOGO_KEY_PREFIX = 'sop_fast_brand_logo_v1_';
+
 const NAV_ITEMS = [
-  { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+  { id: 'overview', label: 'Home', icon: LayoutGrid },
+  { id: 'progress', label: 'Progress', icon: Activity },
+  { id: 'stats', label: 'Stats', icon: BarChart3 },
   { id: 'outlets', label: 'Outlets', icon: Building2 },
   { id: 'tasks', label: 'Tasks', icon: ClipboardCheck },
-  { id: 'reports', label: 'Reports', icon: BarChart3 },
 ];
+
+const CARD_TONES = ['orange', 'blue', 'white'];
+
+function readSavedBrandLogo(restaurantId) {
+  if (!restaurantId) return '';
+  try {
+    return localStorage.getItem(`${OWNER_LOGO_KEY_PREFIX}${restaurantId}`) || '';
+  } catch {
+    return '';
+  }
+}
+
+function saveBrandLogoLocal(restaurantId, dataUrl) {
+  if (!restaurantId) return;
+  try {
+    if (dataUrl) localStorage.setItem(`${OWNER_LOGO_KEY_PREFIX}${restaurantId}`, dataUrl);
+    else localStorage.removeItem(`${OWNER_LOGO_KEY_PREFIX}${restaurantId}`);
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 export default function OwnerView() {
   const { profile, signOut } = useAuth();
-  const [tab, setTab] = useState('overview');
+  const [tab, setTab] = useState('overview'); // 'overview' | 'progress' | 'stats' | 'outlets' | 'tasks'
   const [outletsSubTab, setOutletsSubTab] = useState('managers'); // 'managers' | 'outlets' | 'broadcast'
   const [tasksSubTab, setTasksSubTab] = useState('checklists'); // 'checklists' | 'review' | 'leave'
+  const [statsChartMode, setStatsChartMode] = useState('hourly'); // 'hourly' | 'outlets'
+  const [expandedOutletId, setExpandedOutletId] = useState(null);
+  const [showDeepReport, setShowDeepReport] = useState(false);
   const [showLogs, setShowLogs] = useState(false);
 
   const [restaurant, setRestaurant] = useState(null);
+  const [brandLogo, setBrandLogo] = useState(() => readSavedBrandLogo(profile.restaurant_id));
   const [outlets, setOutlets] = useState([]);
   const [selectedOutletId, setSelectedOutletId] = useState('all');
   const [showOutletMenu, setShowOutletMenu] = useState(false);
-  const [drillOutletId, setDrillOutletId] = useState(null); // When set, renders ManagerView scoped to outlet
+  const [drillOutletId, setDrillOutletId] = useState(null);
 
   const [allProfiles, setAllProfiles] = useState([]);
   const [sops, setSops] = useState([]);
@@ -134,11 +175,11 @@ export default function OwnerView() {
   const [leaveBusyId, setLeaveBusyId] = useState(null);
 
   const outletMenuRef = useRef(null);
+  const logoInputRef = useRef(null);
   const today = todayKey();
 
   useEffect(() => {
-    const themeKey = tab === 'overview' ? 'today' : tab === 'outlets' ? 'team' : tab === 'tasks' ? 'sops' : 'today';
-    applyThemeColor(TAB_THEME_COLORS[themeKey] || TAB_THEME_COLORS.today);
+    applyThemeColor('#1a1e24');
   }, [tab]);
 
   useEffect(() => {
@@ -162,12 +203,18 @@ export default function OwnerView() {
       .select('*')
       .eq('id', profile.restaurant_id)
       .single();
-    if (data) setRestaurant(data);
+    if (data) {
+      setRestaurant(data);
+      const dbLogo = data.logo_url || data.logo || '';
+      if (dbLogo) setBrandLogo(dbLogo);
+    }
   }, [profile.restaurant_id]);
 
   const loadOutlets = useCallback(async () => {
     const { data } = await listOutlets(profile.restaurant_id, restaurant?.name || 'Main Outlet');
-    setOutlets(data || []);
+    const list = data || [];
+    setOutlets(list);
+    setExpandedOutletId((prev) => prev || list[0]?.id || null);
   }, [profile.restaurant_id, restaurant?.name]);
 
   const loadProfiles = useCallback(async () => {
@@ -251,8 +298,7 @@ export default function OwnerView() {
   ]);
 
   useEffect(() => {
-    if (restaurant?.name) loadOutlets();
-    else loadOutlets();
+    loadOutlets();
   }, [restaurant?.name, loadOutlets]);
 
   // Realtime + local event refresh
@@ -315,6 +361,30 @@ export default function OwnerView() {
     loadLeaves,
   ]);
 
+  const handleUploadBrandLogo = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 1.5 * 1024 * 1024) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const dataUrl = String(reader.result || '');
+      if (!dataUrl) return;
+      setBrandLogo(dataUrl);
+      saveBrandLogoLocal(profile.restaurant_id, dataUrl);
+      // Best-effort sync to restaurants table if logo_url exists
+      try {
+        await supabase
+          .from('restaurants')
+          .update({ logo_url: dataUrl })
+          .eq('id', profile.restaurant_id);
+      } catch {
+        // gracefully keep local copy
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
   const primaryOutletId = outlets[0]?.id || null;
   const workers = useMemo(() => allProfiles.filter((p) => p.role === 'worker'), [allProfiles]);
   const managers = useMemo(() => allProfiles.filter((p) => p.role === 'manager'), [allProfiles]);
@@ -329,7 +399,6 @@ export default function OwnerView() {
     [sops, managers]
   );
 
-  // Scoped workers/sops when user picks an outlet in top dropdown (for Reports/Overview)
   const scopedWorkers = useMemo(
     () => workers.filter((w) => matchesOutletFilter('worker', w, selectedOutletId, primaryOutletId)),
     [workers, selectedOutletId, primaryOutletId]
@@ -338,7 +407,6 @@ export default function OwnerView() {
     () => staffSops.filter((s) => matchesOutletFilter('sop', s, selectedOutletId, primaryOutletId)),
     [staffSops, selectedOutletId, primaryOutletId]
   );
-
   const selectedOutlet = useMemo(
     () => (selectedOutletId === 'all' ? null : outlets.find((o) => o.id === selectedOutletId) || null),
     [outlets, selectedOutletId]
@@ -354,7 +422,7 @@ export default function OwnerView() {
     return map;
   }, [attendanceLogs, today]);
 
-  // Compute per-outlet scorecard
+  // Compute per-outlet scorecards with 6 milestone checks for the visual level strip
   const outletScorecards = useMemo(() => {
     return outlets.map((outlet) => {
       const oWorkers = workers.filter((w) => getEntityOutletId('worker', w, primaryOutletId) === outlet.id);
@@ -404,17 +472,23 @@ export default function OwnerView() {
         });
       });
 
-      const openIssues = queries.filter((q) => {
-        if (q.status !== 'open') return false;
-        return oWorkerIds.has(q.worker_id);
-      }).length;
-
+      const openIssues = queries.filter((q) => q.status === 'open' && oWorkerIds.has(q.worker_id)).length;
       const pendingLeaves = leaves.filter((lv) => lv.status === 'pending' && oWorkerIds.has(lv.worker_id)).length;
 
       const attendancePct = oWorkers.length ? Math.round((presentCount / oWorkers.length) * 100) : 0;
-      const onTimePct = presentCount ? Math.round((onTimeCount / presentCount) * 100) : 100;
+      const onTimePct = presentCount ? Math.round((onTimeCount / presentCount) * 100) : 0;
       const taskPct = totalAssigned ? Math.round((doneTasks / totalAssigned) * 100) : 0;
       const score = Math.round(attendancePct * 0.35 + taskPct * 0.45 + onTimePct * 0.2);
+
+      // 6 visual milestone bars (01–06) mirroring the iconic reference card
+      const milestones = [
+        { num: '01', label: 'In', done: presentCount > 0 },
+        { num: '02', label: 'Att', done: attendancePct >= 80 },
+        { num: '03', label: 'Time', done: presentCount > 0 && lateCount === 0 },
+        { num: '04', label: 'Half', done: taskPct >= 50 },
+        { num: '05', label: 'Clear', done: openIssues === 0 && redoTasks === 0 },
+        { num: '06', label: 'Done', done: totalAssigned > 0 && taskPct === 100 },
+      ];
 
       return {
         outlet,
@@ -433,11 +507,11 @@ export default function OwnerView() {
         pendingLeaves,
         managers: oManagers,
         score,
+        milestones,
       };
     });
   }, [outlets, workers, managers, staffSops, completions, queries, leaves, primaryOutletId, todayLogsByUser, today]);
 
-  // Executive KPIs across selectedOutletId (or all)
   const execKpis = useMemo(() => {
     const cards =
       selectedOutletId === 'all'
@@ -454,6 +528,9 @@ export default function OwnerView() {
     const redoTotal = cards.reduce((s, c) => s + c.redoTasks, 0);
     const overtimeMins = cards.reduce((s, c) => s + c.overtimeMinutes, 0);
     const openIssues = cards.reduce((s, c) => s + c.openIssues, 0);
+    const totalQueries = queries.length;
+    const resolvedQueries = queries.filter((q) => q.status !== 'open').length;
+    const resolvedPct = totalQueries ? Math.round((resolvedQueries / totalQueries) * 100) : 100;
     const pendingLeavesAll = leaves.filter((lv) => lv.status === 'pending').length;
 
     return {
@@ -469,17 +546,17 @@ export default function OwnerView() {
       redoTotal,
       overtimeMins,
       openIssues,
+      resolvedPct,
       pendingLeavesAll,
     };
-  }, [outletScorecards, selectedOutletId, leaves]);
+  }, [outletScorecards, selectedOutletId, leaves, queries]);
 
-  // Manager task review queue (submissions from managers)
+  // Manager checklists completion rate
   const managerReviewItems = useMemo(() => {
     const items = [];
     managerSops.forEach((sop) => {
       const dKey = dayKeyFor(sop.type);
-      const assignees = sop.assigned_to || [];
-      assignees.forEach((mgrId) => {
+      (sop.assigned_to || []).forEach((mgrId) => {
         const mgr = managers.find((m) => m.id === mgrId);
         if (!mgr) return;
         const c = completions.find((x) => x.sop_id === sop.id && x.worker_id === mgrId && x.day_key === dKey);
@@ -494,6 +571,20 @@ export default function OwnerView() {
     });
   }, [managerSops, managers, completions]);
 
+  const managerTaskPct = useMemo(() => {
+    let total = 0;
+    let done = 0;
+    managerSops.forEach((sop) => {
+      const dKey = dayKeyFor(sop.type);
+      (sop.assigned_to || []).forEach((mgrId) => {
+        total += 1;
+        const c = completions.find((x) => x.sop_id === sop.id && x.worker_id === mgrId && x.day_key === dKey);
+        if (c?.completed_at) done += 1;
+      });
+    });
+    return total ? Math.round((done / total) * 100) : 0;
+  }, [managerSops, completions]);
+
   const pendingManagerReviews = managerReviewItems.filter((i) => !i.review?.status || i.review.status === 'pending').length;
   const managerLeaveRequests = useMemo(
     () => leaves.filter((lv) => managerIdSet.has(lv.worker_id)),
@@ -501,68 +592,116 @@ export default function OwnerView() {
   );
   const pendingManagerLeaves = managerLeaveRequests.filter((lv) => lv.status === 'pending').length;
 
-  // Smart executive insights
+  // Top performers across all outlets (for overlapping avatar strip on Progress tab)
+  const topPerformers = useMemo(() => {
+    const rows = workers.map((w) => {
+      const wCompletions = completions.filter((c) => c.worker_id === w.id && c.day_key === today && c.completed_at).length;
+      const wAssigned = staffSops.filter((s) => (s.assigned_to || []).includes(w.id)).length;
+      const pct = wAssigned ? Math.round((wCompletions / wAssigned) * 100) : 0;
+      return { worker: w, done: wCompletions, assigned: wAssigned, pct };
+    });
+    return rows.sort((a, b) => b.pct - a.pct || b.done - a.done).slice(0, 5);
+  }, [workers, staffSops, completions, today]);
+
+  // Hourly activity bars for the iconic Statistics Flame Orange vertical bar chart
+  const hourlyBars = useMemo(() => {
+    const buckets = [
+      { label: '8 AM', hour: 8, count: 0 },
+      { label: '10 AM', hour: 10, count: 0 },
+      { label: '12 PM', hour: 12, count: 0 },
+      { label: '2 PM', hour: 14, count: 0 },
+      { label: '4 PM', hour: 16, count: 0 },
+      { label: '6 PM', hour: 18, count: 0 },
+    ];
+    const allowedIds = new Set(scopedWorkers.map((w) => w.id));
+    const bump = (iso) => {
+      if (!iso) return;
+      const h = new Date(iso).getHours();
+      let best = buckets[0];
+      let minDiff = Infinity;
+      buckets.forEach((b) => {
+        const diff = Math.abs(h - b.hour);
+        if (diff < minDiff) {
+          minDiff = diff;
+          best = b;
+        }
+      });
+      if (best) best.count += 1;
+    };
+    attendanceLogs.forEach((l) => {
+      if (l.day_key === today && allowedIds.has(l.worker_id)) bump(l.checked_in_at);
+    });
+    completions.forEach((c) => {
+      if (c.day_key === today && c.completed_at && allowedIds.has(c.worker_id)) bump(c.completed_at);
+    });
+    const maxCount = Math.max(1, ...buckets.map((b) => b.count));
+    return buckets.map((b) => ({
+      ...b,
+      pct: b.count > 0 ? Math.max(22, Math.round((b.count / maxCount) * 100)) : 12,
+      isPeak: b.count > 0 && b.count === maxCount,
+    }));
+  }, [attendanceLogs, completions, scopedWorkers, today]);
+
+  const outletChartBars = useMemo(() => {
+    const maxScore = Math.max(1, ...outletScorecards.map((c) => c.score));
+    return outletScorecards.slice(0, 6).map((c) => ({
+      label: c.outlet.name.split(' ')[0].slice(0, 7),
+      count: c.score,
+      unit: '%',
+      pct: c.score > 0 ? Math.max(20, Math.round((c.score / maxScore) * 100)) : 12,
+      isPeak: c.score > 0 && c.score === maxScore,
+      outletId: c.outlet.id,
+    }));
+  }, [outletScorecards]);
+
+  const activeBars = statsChartMode === 'hourly' ? hourlyBars : outletChartBars;
+
+  // Smart improvement insights
   const smartInsights = useMemo(() => {
     const list = [];
     if (outletScorecards.length >= 2) {
       const sorted = [...outletScorecards].sort((a, b) => b.score - a.score);
-      const top = sorted[0];
       const low = sorted[sorted.length - 1];
-      if (top && top.staffCount > 0) {
+      if (low && (low.delayedTasks > 0 || low.lateCount > 0 || low.taskPct < 60)) {
         list.push({
-          tone: 'green',
-          icon: TrendingUp,
-          text: `${top.outlet.name} leads today — ${top.attendancePct}% attendance, ${top.taskPct}% tasks done.`,
-          outletId: top.outlet.id,
-        });
-      }
-      if (low && low.outlet.id !== top.outlet.id && (low.delayedTasks > 0 || low.lateCount > 0 || low.taskPct < 60)) {
-        list.push({
-          tone: 'amber',
-          icon: AlertTriangle,
-          text: `${low.outlet.name} needs attention — ${low.delayedTasks} delayed, ${low.lateCount} late check-in${low.lateCount === 1 ? '' : 's'}.`,
+          tone: 'orange',
+          text: `${low.outlet.name}: ${low.delayedTasks} delayed, ${low.lateCount} late check-ins`,
           outletId: low.outlet.id,
         });
       }
     }
     if (execKpis.lateTotal > 0 && outletScorecards.length < 2) {
       list.push({
-        tone: 'amber',
-        icon: Clock,
-        text: `${execKpis.lateTotal} late check-in${execKpis.lateTotal === 1 ? '' : 's'} today across your team.`,
+        tone: 'orange',
+        text: `${execKpis.lateTotal} late check-in${execKpis.lateTotal === 1 ? '' : 's'} today — review shift times`,
       });
     }
     if (pendingManagerReviews > 0) {
       list.push({
         tone: 'blue',
-        icon: ClipboardCheck,
-        text: `${pendingManagerReviews} manager checklist${pendingManagerReviews === 1 ? '' : 's'} waiting for your approval.`,
+        text: `${pendingManagerReviews} manager checklist${pendingManagerReviews === 1 ? '' : 's'} waiting approval`,
         actionTab: 'tasks',
         actionSub: 'review',
       });
     }
     if (pendingManagerLeaves > 0) {
       list.push({
-        tone: 'amber',
-        icon: CalendarOff,
-        text: `${pendingManagerLeaves} manager leave request${pendingManagerLeaves === 1 ? '' : 's'} awaiting decision.`,
+        tone: 'orange',
+        text: `${pendingManagerLeaves} manager leave request${pendingManagerLeaves === 1 ? '' : 's'} pending`,
         actionTab: 'tasks',
         actionSub: 'leave',
       });
     }
-    if (execKpis.pendingLeavesAll - pendingManagerLeaves > 0) {
-      const staffLeaves = execKpis.pendingLeavesAll - pendingManagerLeaves;
+    if (execKpis.overtimeMins > 0) {
       list.push({
-        tone: 'neutral',
-        icon: Users,
-        text: `${staffLeaves} staff leave request${staffLeaves === 1 ? '' : 's'} pending inside outlets.`,
+        tone: 'white',
+        text: `${formatDurationMinutes(execKpis.overtimeMins)} overtime logged today`,
       });
     }
     if (list.length === 0) {
       list.push({
-        tone: 'green',
-        icon: Check,
-        text: 'All outlets are running smoothly with no escalations right now.',
+        tone: 'blue',
+        text: 'All outlets are on track with zero urgent escalations.',
       });
     }
     return list;
@@ -673,7 +812,12 @@ export default function OwnerView() {
     e.preventDefault();
     const cleanTitle = taskTitle.trim();
     const cleanSteps = taskSteps
-      .map((s) => ({ id: s.id || uid(), text: s.text.trim(), requirePhoto: Boolean(s.requirePhoto), stepType: s.requirePhoto ? 'photo' : 'check' }))
+      .map((s) => ({
+        id: s.id || uid(),
+        text: s.text.trim(),
+        requirePhoto: Boolean(s.requirePhoto),
+        stepType: s.requirePhoto ? 'photo' : 'check',
+      }))
       .filter((s) => s.text);
 
     if (!cleanTitle) {
@@ -751,10 +895,7 @@ export default function OwnerView() {
 
   const handleApproveManagerSub = async (item) => {
     setReviewBusy(true);
-    await approveCompletion({
-      completion: item.completion,
-      managerId: profile.id,
-    });
+    await approveCompletion({ completion: item.completion, managerId: profile.id });
     setReviewBusy(false);
     setReviewingItem(null);
     loadCompletions();
@@ -778,230 +919,599 @@ export default function OwnerView() {
 
   const handleApproveLeave = async (leave) => {
     setLeaveBusyId(leave.id);
-    await approveLeaveRequest({
-      leave,
-      managerId: profile.id,
-      sops: managerSops,
-    });
+    await approveLeaveRequest({ leave, managerId: profile.id, sops: managerSops });
     setLeaveBusyId(null);
     loadLeaves();
   };
 
   const handleRejectLeave = async (leave) => {
     setLeaveBusyId(leave.id);
-    await rejectLeaveRequest({
-      leave,
-      managerId: profile.id,
-      reason: leaveRejectReason,
-    });
+    await rejectLeaveRequest({ leave, managerId: profile.id, reason: leaveRejectReason });
     setLeaveBusyId(null);
     setRejectingLeaveId(null);
     setLeaveRejectReason('');
     loadLeaves();
   };
 
-  const greeting = getTimeGreeting();
-  const firstName = (profile?.full_name || 'Owner').split(' ')[0];
+  const brandName = restaurant?.name || 'Your Brand';
+  const brandInitials = brandName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase())
+    .join('') || 'OB';
+
+  const progressBars = [
+    {
+      id: 'checkin',
+      label: 'Check-in',
+      pct: execKpis.attendancePct,
+      tone: 'orange',
+      icon: Smile,
+      sub: `${execKpis.presentTotal}/${execKpis.staffTotal} in`,
+      onClick: () => setTab('outlets'),
+    },
+    {
+      id: 'tasks',
+      label: 'Tasks done',
+      pct: execKpis.taskPct,
+      tone: 'blue',
+      icon: Award,
+      sub: `${execKpis.doneTotal}/${execKpis.assignedTotal} done`,
+      onClick: () => setTab('stats'),
+    },
+    {
+      id: 'ontime',
+      label: 'On-time',
+      pct: execKpis.onTimePct,
+      tone: 'white',
+      icon: ThumbsUp,
+      sub: `${execKpis.lateTotal} late`,
+      onClick: () => setTab('stats'),
+    },
+    ...(managerSops.length > 0
+      ? [
+          {
+            id: 'mgr',
+            label: 'Manager tasks',
+            pct: managerTaskPct,
+            tone: 'orange',
+            icon: ClipboardCheck,
+            sub: `${pendingManagerReviews} to review`,
+            onClick: () => setTab('tasks'),
+          },
+        ]
+      : []),
+  ];
+
+  // Deep report or logs overlay inside dark Owner shell
+  const renderOverlayPanel = () => {
+    if (showLogs) {
+      return (
+        <div className="own-light-island">
+          <StaffLogsPage
+            onBack={() => setShowLogs(false)}
+            workers={allProfiles.filter((p) => p.role !== 'owner')}
+            sops={sops}
+            completions={completions}
+            attendanceLogs={attendanceLogs}
+            queries={queries}
+            notices={notices}
+            noticeAcks={noticeAcks}
+            handovers={handovers}
+            leaves={leaves}
+          />
+        </div>
+      );
+    }
+    if (showDeepReport) {
+      return (
+        <div className="own-light-island">
+          <ReportsPage
+            onBack={() => setShowDeepReport(false)}
+            restaurant={restaurant}
+            outlet={selectedOutlet || outlets[0] || null}
+            workers={scopedWorkers}
+            allWorkers={workers}
+            sops={scopedStaffSops}
+            completions={completions}
+            attendanceLogs={attendanceLogs}
+            queries={queries}
+            notices={notices}
+            handovers={handovers}
+            leaves={leaves}
+          />
+        </div>
+      );
+    }
+    return null;
+  };
 
   return (
-    <div className="w-app w-theme-today own-app">
-      <div className="w-shell is-manager">
-        {/* Desktop Floating Rail */}
-        <aside className="w-sidebar is-manager" aria-label="Owner navigation">
+    <div className="own-dark-app">
+      <div className="own-dark-shell">
+        {/* Desktop Dark Floating Rail */}
+        <aside className="own-dark-sidebar" aria-label="Owner navigation">
+          <div className="own-side-brand">{brandName}</div>
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const badge = item.id === 'tasks' ? pendingManagerReviews + pendingManagerLeaves : 0;
+            const active = tab === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
-                className={`w-side-btn ${tab === item.id ? 'active' : ''}`}
+                className={`own-side-btn ${active ? 'active' : ''}`}
                 onClick={() => {
+                  setShowDeepReport(false);
                   setShowLogs(false);
                   setTab(item.id);
                 }}
               >
-                <span className="w-side-btn-inner">
-                  <Icon size={20} strokeWidth={tab === item.id ? 2.4 : 2} />
-                  <span>{item.label}</span>
-                </span>
-                {badge > 0 && <span className="w-side-badge w-num">{badge}</span>}
+                <Icon size={19} strokeWidth={active ? 2.4 : 2} />
+                <span>{item.label}</span>
+                {badge > 0 && <span className="own-badge-dot w-num">{badge}</span>}
               </button>
             );
           })}
+          <div style={{ flex: 1 }} />
+          <button type="button" className="own-side-btn is-signout" onClick={signOut}>
+            <LogOut size={18} />
+            <span>Sign out</span>
+          </button>
         </aside>
 
-        <div style={{ flex: 1, minWidth: 0 }}>
-          {/* Minimal Executive Top Bar */}
-          <header className="w-topbar m-topbar">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-              <span className="w-brand">{restaurant?.name || 'Owner'}</span>
-              <span className="own-role-tag">Owner</span>
+        {/* Main Content Area */}
+        <main className="own-dark-main">
+          {renderOverlayPanel() || (
+            <>
+              {/* ==================== HOME / OVERVIEW TAB (Mike Johnson Screen) ==================== */}
+              {tab === 'overview' && (
+                <div className="own-d-stack">
+                  {/* Profile / Brand Header */}
+                  <header className="own-d-profile-head">
+                    <div className="own-d-logo-tile" onClick={() => logoInputRef.current?.click()} role="button" tabIndex={0} title="Tap to set outlet logo">
+                      {brandLogo ? (
+                        <img src={brandLogo} alt={brandName} className="own-d-logo-img" />
+                      ) : (
+                        <span className="own-d-logo-initials">{brandInitials}</span>
+                      )}
+                      <span className="own-d-logo-edit" aria-hidden="true">
+                        <Camera size={12} />
+                      </span>
+                      <input
+                        ref={logoInputRef}
+                        type="file"
+                        accept="image/*"
+                        style={{ display: 'none' }}
+                        onChange={handleUploadBrandLogo}
+                      />
+                    </div>
 
-              <div className="m-outlet-menu-wrap" ref={outletMenuRef}>
-                <button
-                  type="button"
-                  className="m-chip-btn own-outlet-btn"
-                  onClick={() => setShowOutletMenu((v) => !v)}
-                  aria-haspopup="menu"
-                  aria-expanded={showOutletMenu}
-                >
-                  <Building2 size={13} />
-                  <span className="own-outlet-btn-label">
-                    {selectedOutletId === 'all' ? 'All outlets' : selectedOutlet?.name || 'Outlet'}
-                  </span>
-                  <ChevronDown size={13} />
-                </button>
+                    <div className="own-d-brand-meta">
+                      <div className="own-d-brand-top">
+                        <h1 className="own-d-brand-name">{brandName}</h1>
+                        <div className="own-d-head-icons">
+                          <div className="m-outlet-menu-wrap" ref={outletMenuRef}>
+                            <button
+                              type="button"
+                              className="own-d-icon-btn"
+                              onClick={() => setShowOutletMenu((v) => !v)}
+                              aria-label="Filter outlet"
+                              title={selectedOutletId === 'all' ? 'All outlets' : selectedOutlet?.name}
+                            >
+                              <SlidersHorizontal size={18} />
+                            </button>
+                            {showOutletMenu && (
+                              <div className="own-d-dropdown" role="menu">
+                                <button
+                                  type="button"
+                                  className={`own-d-dd-item ${selectedOutletId === 'all' ? 'active' : ''}`}
+                                  onClick={() => {
+                                    setSelectedOutletId('all');
+                                    setShowOutletMenu(false);
+                                  }}
+                                >
+                                  <span>All outlets ({outlets.length})</span>
+                                  {selectedOutletId === 'all' && <Check size={14} />}
+                                </button>
+                                {outlets.map((o) => (
+                                  <button
+                                    key={o.id}
+                                    type="button"
+                                    className={`own-d-dd-item ${selectedOutletId === o.id ? 'active' : ''}`}
+                                    onClick={() => {
+                                      setSelectedOutletId(o.id);
+                                      setShowOutletMenu(false);
+                                    }}
+                                  >
+                                    <span>{o.name}</span>
+                                    {selectedOutletId === o.id && <Check size={14} />}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            className="own-d-icon-btn"
+                            onClick={signOut}
+                            aria-label="Sign out"
+                            title="Sign out"
+                          >
+                            <LogOut size={18} />
+                          </button>
+                        </div>
+                      </div>
 
-                {showOutletMenu && (
-                  <div className="m-outlet-dropdown" role="menu">
+                      <div className="own-d-mini-metrics w-num">
+                        <span>
+                          <Users size={13} />
+                          {execKpis.staffTotal}
+                        </span>
+                        <span>
+                          <MessageSquare size={13} />
+                          {execKpis.openIssues}
+                        </span>
+                        <span>
+                          <Star size={13} />
+                          {managers.length}
+                        </span>
+                      </div>
+                    </div>
+                  </header>
+
+                  {/* Iconic Split Hero Card: White (% Checked In) + Cobalt Blue (% Tasks Done) */}
+                  <section className="own-split-hero" aria-label="Today's summary">
                     <button
                       type="button"
-                      className={`m-outlet-option ${selectedOutletId === 'all' ? 'active' : ''}`}
-                      onClick={() => {
-                        setSelectedOutletId('all');
-                        setShowOutletMenu(false);
-                      }}
+                      className="own-split-half is-white"
+                      onClick={() => setTab('progress')}
                     >
-                      <span>All outlets ({outlets.length})</span>
-                      {selectedOutletId === 'all' && <Check size={15} strokeWidth={2.6} />}
+                      <span className="own-split-big w-num">{execKpis.attendancePct}%</span>
+                      <span className="own-split-lbl">
+                        Employees<br />Checked in
+                      </span>
                     </button>
-                    {outlets.map((o) => (
+                    <button
+                      type="button"
+                      className="own-split-half is-blue"
+                      onClick={() => setTab('stats')}
+                    >
+                      <span className="own-split-big w-num">{execKpis.taskPct}%</span>
+                      <span className="own-split-lbl">
+                        Tasks<br />Done
+                      </span>
+                    </button>
+                  </section>
+
+                  {/* Expandable Colored Outlet Cards ("Popular exercises" style) */}
+                  <section className="own-d-section">
+                    <div className="own-d-sec-head">
+                      <h2 className="own-d-sec-title">Outlets</h2>
                       <button
-                        key={o.id}
                         type="button"
-                        className={`m-outlet-option ${selectedOutletId === o.id ? 'active' : ''}`}
+                        className="own-d-see-all"
                         onClick={() => {
-                          setSelectedOutletId(o.id);
-                          setShowOutletMenu(false);
+                          setOutletsSubTab('outlets');
+                          setTab('outlets');
                         }}
                       >
-                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {o.name}
-                        </span>
-                        {selectedOutletId === o.id && <Check size={15} strokeWidth={2.6} />}
+                        See all <ChevronRight size={15} />
                       </button>
-                    ))}
-                    <div className="m-outlet-divider" />
-                    <button
-                      type="button"
-                      className="m-outlet-option is-manage"
-                      onClick={() => {
-                        setShowOutletMenu(false);
-                        setShowOutletsModal(true);
-                      }}
-                    >
-                      <span>Manage outlets</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
+                    </div>
 
-            <button
-              type="button"
-              className="w-attendance-strip w-signout-icon-btn"
-              onClick={signOut}
-              aria-label="Sign out"
-              title="Sign out"
-            >
-              <LogOut size={19} color="var(--w-red)" />
-            </button>
-          </header>
+                    <div className="own-d-outlet-stack">
+                      {outletScorecards
+                        .filter((c) => selectedOutletId === 'all' || c.outlet.id === selectedOutletId)
+                        .map((card, idx) => {
+                          const tone = CARD_TONES[idx % CARD_TONES.length];
+                          const isExpanded = expandedOutletId === card.outlet.id;
+                          return (
+                            <div
+                              key={card.outlet.id}
+                              className={`own-d-outlet-card is-${tone} ${isExpanded ? 'expanded' : ''}`}
+                            >
+                              <div
+                                className="own-d-outlet-top"
+                                onClick={() =>
+                                  setExpandedOutletId((prev) =>
+                                    prev === card.outlet.id ? null : card.outlet.id
+                                  )
+                                }
+                                role="button"
+                                tabIndex={0}
+                              >
+                                <div style={{ minWidth: 0 }}>
+                                  <div className="own-d-outlet-title">{card.outlet.name}</div>
+                                  {isExpanded && (
+                                    <div className="own-d-outlet-desc w-num">
+                                      {card.managers.length > 0
+                                        ? `Mgr: ${card.managers.map((m) => m.full_name.split(' ')[0]).join(', ')}`
+                                        : 'No manager assigned'}{' '}
+                                      · {card.presentCount}/{card.staffCount} in · {card.taskPct}% tasks
+                                    </div>
+                                  )}
+                                </div>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                  {!isExpanded && (
+                                    <span className="own-d-outlet-collapsed-pct w-num">
+                                      {card.taskPct}%
+                                    </span>
+                                  )}
+                                  <span className="own-d-chev-circle">
+                                    {isExpanded ? <ChevronUp size={17} /> : <ChevronDown size={17} />}
+                                  </span>
+                                </div>
+                              </div>
 
-          <main className="w-main m-main own-main">
-            {/* ==================== OVERVIEW TAB ==================== */}
-            {tab === 'overview' && (
-              <div className="own-stack">
-                <section className="own-hero">
-                  <div>
-                    <h1 className="own-hero-title">
-                      {greeting}, {firstName}
-                    </h1>
-                    <p className="own-hero-sub w-num">
-                      {selectedOutletId === 'all'
-                        ? `${outlets.length} ${outlets.length === 1 ? 'outlet' : 'outlets'} · ${workers.length} staff · ${managers.length} ${managers.length === 1 ? 'manager' : 'managers'}`
-                        : `${selectedOutlet?.name || 'Outlet'} live snapshot`}
-                    </p>
-                  </div>
-                  <div className="own-hero-actions">
-                    <button
-                      type="button"
-                      className="own-action-btn"
-                      onClick={() => setShowBroadcastModal(true)}
-                    >
-                      <Megaphone size={15} />
-                      <span>Broadcast</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="own-action-btn is-primary"
-                      onClick={() => setTab('reports')}
-                    >
-                      <BarChart3 size={15} />
-                      <span>Reports</span>
-                    </button>
-                  </div>
-                </section>
-
-                {/* Minimal 2x2 Executive KPI Grid */}
-                <section className="own-kpi-grid" aria-label="Key metrics">
-                  <div className="own-kpi-card">
-                    <span className="own-kpi-label">Attendance</span>
-                    <strong className="own-kpi-value w-num">{execKpis.attendancePct}%</strong>
-                    <span className="own-kpi-sub w-num">
-                      {execKpis.presentTotal}/{execKpis.staffTotal} checked in
-                    </span>
-                  </div>
-                  <div className="own-kpi-card">
-                    <span className="own-kpi-label">On-time</span>
-                    <strong className="own-kpi-value w-num">{execKpis.onTimePct}%</strong>
-                    <span className="own-kpi-sub w-num">
-                      {execKpis.lateTotal} late today
-                    </span>
-                  </div>
-                  <div className="own-kpi-card">
-                    <span className="own-kpi-label">Tasks done</span>
-                    <strong className="own-kpi-value w-num">{execKpis.taskPct}%</strong>
-                    <span className="own-kpi-sub w-num">
-                      {execKpis.doneTotal}/{execKpis.assignedTotal} completed
-                    </span>
-                  </div>
-                  <div className="own-kpi-card">
-                    <span className="own-kpi-label">Delayed &amp; redo</span>
-                    <strong
-                      className={`own-kpi-value w-num ${
-                        execKpis.delayedTotal + execKpis.redoTotal > 0 ? 'is-alert' : ''
-                      }`}
-                    >
-                      {execKpis.delayedTotal + execKpis.redoTotal}
-                    </strong>
-                    <span className="own-kpi-sub w-num">
-                      {execKpis.openIssues} open {execKpis.openIssues === 1 ? 'issue' : 'issues'}
-                    </span>
-                  </div>
-                </section>
-
-                {/* Compact secondary metrics strip */}
-                <div className="own-meta-strip w-num">
-                  <span>Overtime today: <strong>{formatDurationMinutes(execKpis.overtimeMins)}</strong></span>
-                  <span className="own-dot">·</span>
-                  <span>Pending leaves: <strong>{execKpis.pendingLeavesAll}</strong></span>
-                  <span className="own-dot">·</span>
-                  <span>Manager reviews: <strong>{pendingManagerReviews}</strong></span>
+                              {isExpanded && (
+                                <>
+                                  <div className="own-d-levels-label">Milestones:</div>
+                                  <div className="own-d-levels-row">
+                                    {card.milestones.map((m) => (
+                                      <div
+                                        key={m.num}
+                                        className={`own-d-level-bar ${m.done ? 'done' : ''}`}
+                                      >
+                                        <span className="own-d-level-check">
+                                          {m.done ? <Check size={14} strokeWidth={3} /> : null}
+                                        </span>
+                                        <span className="own-d-level-num w-num">{m.num}</span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                  <div className="own-d-outlet-foot">
+                                    <button
+                                      type="button"
+                                      className="own-d-open-outlet-btn"
+                                      onClick={() => setDrillOutletId(card.outlet.id)}
+                                    >
+                                      <span>Open outlet view</span>
+                                      <ArrowUpRight size={15} />
+                                    </button>
+                                  </div>
+                                </>
+                              )}
+                            </div>
+                          );
+                        })}
+                    </div>
+                  </section>
                 </div>
+              )}
 
-                {/* Smart Actionable Insights */}
-                <section className="own-section">
-                  <h2 className="own-section-title">Insights</h2>
-                  <div className="own-insights-list">
-                    {smartInsights.map((ins, i) => {
-                      const Icon = ins.icon;
-                      return (
+              {/* ==================== PROGRESS TAB (Squats / Jogging / Plank Color-Filled Bars) ==================== */}
+              {tab === 'progress' && (
+                <div className="own-d-stack">
+                  <header className="own-d-page-head">
+                    <div className="own-d-page-title-wrap">
+                      <button
+                        type="button"
+                        className="own-d-circle-back"
+                        onClick={() => setTab('overview')}
+                        aria-label="Back to home"
+                      >
+                        <ChevronRight size={19} style={{ transform: 'rotate(180deg)' }} />
+                      </button>
+                      <h1 className="own-d-page-title">Progress</h1>
+                    </div>
+                    <button
+                      type="button"
+                      className="own-d-icon-btn"
+                      onClick={() => setShowBroadcastModal(true)}
+                      aria-label="Broadcast notice"
+                    >
+                      <Megaphone size={18} />
+                    </button>
+                  </header>
+
+                  <section className="own-d-section">
+                    <div className="own-d-sec-head">
+                      <h2 className="own-d-sec-title">Operations</h2>
+                      <button
+                        type="button"
+                        className="own-d-see-all"
+                        onClick={() => setTab('stats')}
+                      >
+                        Details <ChevronRight size={15} />
+                      </button>
+                    </div>
+
+                    <div className="own-d-fillbars">
+                      {progressBars.map((bar) => {
+                        const Icon = bar.icon;
+                        const fillWidth = Math.max(bar.pct, 34); // keep label cleanly visible inside fill
+                        return (
+                          <button
+                            key={bar.id}
+                            type="button"
+                            className={`own-fillbar-card is-${bar.tone}`}
+                            onClick={bar.onClick}
+                          >
+                            <div
+                              className="own-fillbar-fill"
+                              style={{ width: `${Math.min(100, fillWidth)}%` }}
+                            />
+                            <div className="own-fillbar-content">
+                              <div className="own-fillbar-top">
+                                <span className="own-fillbar-label">{bar.label}</span>
+                                <span className="own-fillbar-sub w-num">{bar.sub}</span>
+                              </div>
+                              <div className="own-fillbar-bottom">
+                                <span className="own-fillbar-icon">
+                                  <Icon size={20} strokeWidth={2.2} />
+                                </span>
+                                <span className="own-fillbar-pct w-num">
+                                  {bar.pct}
+                                  <small>%</small>
+                                </span>
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+
+                  {/* Top Performers Avatar Row */}
+                  {topPerformers.length > 0 && (
+                    <section className="own-d-section">
+                      <div className="own-d-sec-head">
+                        <h2 className="own-d-sec-title">Top performers<br />today</h2>
+                        <button
+                          type="button"
+                          className="own-d-see-all"
+                          onClick={() => {
+                            setShowDeepReport(true);
+                          }}
+                        >
+                          Full list <ChevronRight size={15} />
+                        </button>
+                      </div>
+                      <div className="own-d-performers-row">
+                        <span className="own-d-perf-caption">
+                          Keep up the<br />momentum
+                        </span>
+                        <div className="own-d-avatar-stack">
+                          {topPerformers.map((p, i) => (
+                            <div
+                              key={p.worker.id}
+                              className={`own-d-perf-avatar is-${CARD_TONES[i % 3]}`}
+                              title={`${p.worker.full_name} — ${p.pct}%`}
+                            >
+                              {(p.worker.full_name || 'S')[0].toUpperCase()}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </section>
+                  )}
+                </div>
+              )}
+
+              {/* ==================== STATISTICS TAB (Orange Bar Chart + 3 Pills + 3-Col Summary) ==================== */}
+              {tab === 'stats' && (
+                <div className="own-d-stack">
+                  <header className="own-d-page-head">
+                    <div className="own-d-page-title-wrap">
+                      <button
+                        type="button"
+                        className="own-d-circle-back"
+                        onClick={() => setTab('overview')}
+                        aria-label="Back to home"
+                      >
+                        <ChevronRight size={19} style={{ transform: 'rotate(180deg)' }} />
+                      </button>
+                      <h1 className="own-d-page-title">Statistics</h1>
+                    </div>
+                    <button
+                      type="button"
+                      className="own-d-icon-btn"
+                      onClick={() => setShowLogs(true)}
+                      aria-label="Activity logs"
+                      title="Activity logs"
+                    >
+                      <ScrollText size={18} />
+                    </button>
+                  </header>
+
+                  {/* Hero Flame Orange Bar Chart Card */}
+                  <section className="own-stats-orange-card">
+                    <div className="own-stats-head">
+                      <h2 className="own-stats-title">
+                        {statsChartMode === 'hourly' ? 'Activity by hour' : 'Outlet scores'}
+                      </h2>
+                      <button
+                        type="button"
+                        className="own-stats-mode-btn"
+                        onClick={() =>
+                          setStatsChartMode((m) => (m === 'hourly' ? 'outlets' : 'hourly'))
+                        }
+                      >
+                        {statsChartMode === 'hourly' ? 'Today' : 'Outlets'} <ChevronDown size={13} />
+                      </button>
+                    </div>
+
+                    <div className="own-stats-bars-grid">
+                      {activeBars.map((bar, i) => (
                         <button
                           key={i}
                           type="button"
-                          className={`own-insight-row is-${ins.tone}`}
+                          className="own-stats-bar-col"
+                          onClick={() => {
+                            if (bar.outletId) setDrillOutletId(bar.outletId);
+                          }}
+                        >
+                          <div className="own-stats-bar-track">
+                            <div
+                              className={`own-stats-bar-fill ${bar.isPeak ? 'is-peak' : ''}`}
+                              style={{ height: `${bar.pct}%` }}
+                            >
+                              <span className="own-stats-bar-val w-num">
+                                {bar.count}
+                                {bar.unit || ''}
+                              </span>
+                            </div>
+                          </div>
+                          <span className="own-stats-bar-lbl w-num">{bar.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+
+                  {/* 3 Capsule Action Buttons */}
+                  <div className="own-stats-pills">
+                    <button
+                      type="button"
+                      className="own-cap-btn is-white"
+                      onClick={() => setShowDeepReport(true)}
+                    >
+                      Report
+                    </button>
+                    <button
+                      type="button"
+                      className="own-cap-btn is-blue"
+                      onClick={() => setTab('tasks')}
+                    >
+                      Manager
+                    </button>
+                    <button
+                      type="button"
+                      className="own-cap-btn is-orange"
+                      onClick={() => setShowBroadcastModal(true)}
+                    >
+                      Broadcast
+                    </button>
+                  </div>
+
+                  {/* Off-White 3-Column KPI Footer Card */}
+                  <section className="own-stats-white-card w-num">
+                    <div className="own-sw-col">
+                      <strong>{execKpis.presentTotal}</strong>
+                      <span>checked in</span>
+                    </div>
+                    <div className="own-sw-col">
+                      <strong>{execKpis.onTimePct}%</strong>
+                      <span>On-time</span>
+                    </div>
+                    <div className="own-sw-col">
+                      <strong>{execKpis.taskPct}%</strong>
+                      <span>Achieved</span>
+                    </div>
+                  </section>
+
+                  {/* Needs Improvement Insights */}
+                  <section className="own-d-section">
+                    <div className="own-d-sec-head">
+                      <h2 className="own-d-sec-title">Needs attention</h2>
+                    </div>
+                    <div className="own-d-insight-stack">
+                      {smartInsights.map((ins, i) => (
+                        <button
+                          key={i}
+                          type="button"
+                          className={`own-d-insight-row is-${ins.tone}`}
                           onClick={() => {
                             if (ins.outletId) setDrillOutletId(ins.outletId);
                             else if (ins.actionTab) {
@@ -1010,547 +1520,402 @@ export default function OwnerView() {
                             }
                           }}
                         >
-                          <Icon size={16} className="own-insight-icon" />
-                          <span className="own-insight-text">{ins.text}</span>
-                          {(ins.outletId || ins.actionTab) && <ChevronRight size={15} opacity={0.5} />}
+                          <AlertTriangle size={15} />
+                          <span style={{ flex: 1, textAlign: 'left' }}>{ins.text}</span>
+                          {(ins.outletId || ins.actionTab) && <ChevronRight size={15} />}
                         </button>
-                      );
-                    })}
-                  </div>
-                </section>
-
-                {/* Outlets Scorecard */}
-                <section className="own-section">
-                  <div className="own-section-head">
-                    <h2 className="own-section-title">Outlets scorecard</h2>
-                    <button
-                      type="button"
-                      className="own-text-btn"
-                      onClick={() => {
-                        setOutletsSubTab('outlets');
-                        setTab('outlets');
-                      }}
-                    >
-                      Manage
-                    </button>
-                  </div>
-
-                  <div className="own-scorecard-list">
-                    {outletScorecards
-                      .filter((c) => selectedOutletId === 'all' || c.outlet.id === selectedOutletId)
-                      .map((card) => {
-                        const alerts = card.delayedTasks + card.redoTasks + card.openIssues;
-                        return (
-                          <button
-                            key={card.outlet.id}
-                            type="button"
-                            className="own-outlet-card"
-                            onClick={() => setDrillOutletId(card.outlet.id)}
-                          >
-                            <div className="own-outlet-card-top">
-                              <div style={{ minWidth: 0, textAlign: 'left' }}>
-                                <div className="own-outlet-name">{card.outlet.name}</div>
-                                <div className="own-outlet-meta w-num">
-                                  {card.managers.length > 0
-                                    ? card.managers.map((m) => m.full_name.split(' ')[0]).join(', ')
-                                    : 'No manager assigned'}
-                                  {' · '}
-                                  {card.presentCount}/{card.staffCount} staff in
-                                </div>
-                              </div>
-                              <div className="own-outlet-right">
-                                {alerts > 0 && (
-                                  <span className="own-alert-num w-num">{alerts} alert{alerts === 1 ? '' : 's'}</span>
-                                )}
-                                <ChevronRight size={18} color="var(--w-muted)" />
-                              </div>
-                            </div>
-
-                            <div className="own-progress-pair">
-                              <div className="own-bar-group">
-                                <div className="own-bar-labels w-num">
-                                  <span>Attendance</span>
-                                  <strong>{card.attendancePct}%</strong>
-                                </div>
-                                <div className="own-bar-track">
-                                  <div className="own-bar-fill" style={{ width: `${card.attendancePct}%` }} />
-                                </div>
-                              </div>
-                              <div className="own-bar-group">
-                                <div className="own-bar-labels w-num">
-                                  <span>Tasks</span>
-                                  <strong>{card.taskPct}%</strong>
-                                </div>
-                                <div className="own-bar-track">
-                                  <div className="own-bar-fill is-green" style={{ width: `${card.taskPct}%` }} />
-                                </div>
-                              </div>
-                            </div>
-                          </button>
-                        );
-                      })}
-                  </div>
-                </section>
-              </div>
-            )}
-
-            {/* ==================== OUTLETS & MANAGERS TAB ==================== */}
-            {tab === 'outlets' && (
-              <div className="own-stack">
-                <div className="own-subtabs">
-                  <button
-                    type="button"
-                    className={`own-subtab ${outletsSubTab === 'managers' ? 'active' : ''}`}
-                    onClick={() => setOutletsSubTab('managers')}
-                  >
-                    Managers ({managers.length})
-                  </button>
-                  <button
-                    type="button"
-                    className={`own-subtab ${outletsSubTab === 'outlets' ? 'active' : ''}`}
-                    onClick={() => setOutletsSubTab('outlets')}
-                  >
-                    Outlets ({outlets.length})
-                  </button>
-                  <button
-                    type="button"
-                    className={`own-subtab ${outletsSubTab === 'broadcast' ? 'active' : ''}`}
-                    onClick={() => setOutletsSubTab('broadcast')}
-                  >
-                    Broadcast
-                  </button>
-                </div>
-
-                {outletsSubTab === 'managers' && (
-                  <div className="own-stack">
-                    <div className="own-section-head">
-                      <h2 className="own-section-title">Managers</h2>
-                      <button type="button" className="own-action-btn is-primary" onClick={openAddManager}>
-                        <Plus size={15} />
-                        <span>Add manager</span>
-                      </button>
-                    </div>
-
-                    {managers.length === 0 ? (
-                      <div className="own-empty-card">
-                        <div className="own-empty-title">No managers yet</div>
-                        <div className="own-empty-sub">Add one or more managers and assign each to specific outlets.</div>
-                      </div>
-                    ) : (
-                      <div className="own-list">
-                        {managers.map((mgr) => {
-                          const assignedIds = getManagerOutletIds(mgr);
-                          const assignedNames =
-                            assignedIds.length === 0
-                              ? 'All outlets'
-                              : assignedIds
-                                  .map((id) => outlets.find((o) => o.id === id)?.name)
-                                  .filter(Boolean)
-                                  .join(', ') || 'All outlets';
-                          const logToday = todayLogsByUser.get(mgr.id);
-                          const statusText = logToday?.checked_out_at
-                            ? 'Checked out'
-                            : logToday
-                            ? 'Checked in'
-                            : 'Offline';
-                          const statusClass = logToday?.checked_out_at
-                            ? 'is-neutral'
-                            : logToday
-                            ? 'is-green'
-                            : 'is-muted';
-
-                          return (
-                            <div key={mgr.id} className="own-item-card">
-                              <div className="own-item-main">
-                                <div className="own-avatar">{(mgr.full_name || 'M')[0].toUpperCase()}</div>
-                                <div style={{ minWidth: 0, flex: 1 }}>
-                                  <div className="own-item-title">{mgr.full_name}</div>
-                                  <div className="own-item-sub">
-                                    {mgr.worker_role || 'Outlet Manager'} · {mgr.phone}
-                                  </div>
-                                  <div className="own-item-meta">{assignedNames}</div>
-                                </div>
-                                <span className={`own-status-text ${statusClass}`}>{statusText}</span>
-                              </div>
-                              <div className="own-item-actions">
-                                <button type="button" className="own-mini-btn" onClick={() => openEditManager(mgr)}>
-                                  <Edit3 size={14} />
-                                  <span>Edit outlets</span>
-                                </button>
-                                {confirmRemoveMgrId === mgr.id ? (
-                                  <button
-                                    type="button"
-                                    className="own-mini-btn is-danger"
-                                    onClick={() => handleRemoveManager(mgr.id)}
-                                  >
-                                    Confirm remove
-                                  </button>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    className="own-mini-btn is-muted"
-                                    onClick={() => setConfirmRemoveMgrId(mgr.id)}
-                                  >
-                                    <Trash2 size={14} />
-                                    <span>Remove</span>
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {outletsSubTab === 'outlets' && (
-                  <div className="own-stack">
-                    <div className="own-section-head">
-                      <h2 className="own-section-title">All outlets</h2>
-                      <button
-                        type="button"
-                        className="own-action-btn is-primary"
-                        onClick={() => setShowOutletsModal(true)}
-                      >
-                        <Plus size={15} />
-                        <span>Manage outlets</span>
-                      </button>
-                    </div>
-                    <div className="own-list">
-                      {outletScorecards.map((card) => (
-                        <div key={card.outlet.id} className="own-item-card">
-                          <div className="own-item-main">
-                            <div style={{ minWidth: 0, flex: 1 }}>
-                              <div className="own-item-title">{card.outlet.name}</div>
-                              <div className="own-item-sub">
-                                {card.outlet.address || 'No address added'} · {card.outlet.radius_meters || 150}m radius
-                              </div>
-                              <div className="own-item-meta w-num">
-                                {card.staffCount} staff · {card.managers.length} manager{card.managers.length === 1 ? '' : 's'}
-                              </div>
-                            </div>
-                            <button
-                              type="button"
-                              className="own-action-btn"
-                              onClick={() => setDrillOutletId(card.outlet.id)}
-                            >
-                              <span>Open outlet</span>
-                              <ChevronRight size={15} />
-                            </button>
-                          </div>
-                        </div>
                       ))}
                     </div>
-                  </div>
-                )}
-
-                {outletsSubTab === 'broadcast' && (
-                  <NoticesSection
-                    notices={notices}
-                    acks={noticeAcks}
-                    workers={allProfiles.filter((p) => p.role !== 'owner')}
-                    restaurantId={profile.restaurant_id}
-                    managerId={profile.id}
-                    onChange={loadNotices}
-                  />
-                )}
-              </div>
-            )}
-
-            {/* ==================== MANAGER TASKS & LEAVE TAB ==================== */}
-            {tab === 'tasks' && (
-              <div className="own-stack">
-                <div className="own-subtabs">
-                  <button
-                    type="button"
-                    className={`own-subtab ${tasksSubTab === 'checklists' ? 'active' : ''}`}
-                    onClick={() => setTasksSubTab('checklists')}
-                  >
-                    Checklists ({managerSops.length})
-                  </button>
-                  <button
-                    type="button"
-                    className={`own-subtab ${tasksSubTab === 'review' ? 'active' : ''}`}
-                    onClick={() => setTasksSubTab('review')}
-                  >
-                    Review ({pendingManagerReviews})
-                  </button>
-                  <button
-                    type="button"
-                    className={`own-subtab ${tasksSubTab === 'leave' ? 'active' : ''}`}
-                    onClick={() => setTasksSubTab('leave')}
-                  >
-                    Leave ({pendingManagerLeaves})
-                  </button>
+                  </section>
                 </div>
+              )}
 
-                {tasksSubTab === 'checklists' && (
-                  <div className="own-stack">
-                    <div className="own-section-head">
-                      <h2 className="own-section-title">Manager checklists</h2>
-                      <button
-                        type="button"
-                        className="own-action-btn is-primary"
-                        onClick={openAddManagerTask}
-                      >
-                        <Plus size={15} />
-                        <span>New task</span>
-                      </button>
-                    </div>
+              {/* ==================== OUTLETS & MANAGERS TAB ==================== */}
+              {tab === 'outlets' && (
+                <div className="own-d-stack">
+                  <header className="own-d-page-head">
+                    <h1 className="own-d-page-title">Outlets &amp; Team</h1>
+                  </header>
 
-                    {managerSops.length === 0 ? (
-                      <div className="own-empty-card">
-                        <div className="own-empty-title">No manager tasks yet</div>
-                        <div className="own-empty-sub">
-                          Create cash audits, stock checks, or closing sign-offs for your managers.
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="own-list">
-                        {managerSops.map((sop) => {
-                          const due = getSopDueTime(sop);
-                          const assigneeNames = (sop.assigned_to || [])
-                            .map((id) => managers.find((m) => m.id === id)?.full_name?.split(' ')[0])
-                            .filter(Boolean)
-                            .join(', ');
-                          return (
-                            <div key={sop.id} className="own-item-card">
-                              <div className="own-item-main">
-                                <div style={{ minWidth: 0, flex: 1 }}>
-                                  <div className="own-item-title">{sop.title}</div>
-                                  <div className="own-item-sub w-num">
-                                    {sop.type === 'onetime' ? 'One-time' : 'Daily'}
-                                    {due ? ` · Due ${formatDueTime(due)}` : ''}
-                                    {' · '}
-                                    {(sop.steps || []).length} steps
-                                  </div>
-                                  <div className="own-item-meta">
-                                    {assigneeNames || 'Unassigned'}
-                                  </div>
-                                </div>
-                                <div style={{ display: 'flex', gap: 6 }}>
-                                  <button type="button" className="own-mini-btn" onClick={() => openEditManagerTask(sop)}>
-                                    Edit
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="own-mini-btn is-muted"
-                                    onClick={() => handleArchiveManagerTask(sop.id)}
-                                  >
-                                    <Trash2 size={14} />
-                                  </button>
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {tasksSubTab === 'review' && (
-                  <div className="own-stack">
-                    <h2 className="own-section-title">Submitted by managers</h2>
-                    {managerReviewItems.length === 0 ? (
-                      <div className="own-empty-card">
-                        <div className="own-empty-title">Nothing to review</div>
-                        <div className="own-empty-sub">Manager checklist submissions will show up here.</div>
-                      </div>
-                    ) : (
-                      <div className="own-list">
-                        {managerReviewItems.map((item) => {
-                          const st = item.review?.status || 'pending';
-                          return (
-                            <div key={item.completion.id} className="own-item-card">
-                              <div className="own-item-main">
-                                <div style={{ minWidth: 0, flex: 1 }}>
-                                  <div className="own-item-title">{item.sop.title}</div>
-                                  <div className="own-item-sub">
-                                    {item.manager.full_name} ·{' '}
-                                    {new Date(item.completion.completed_at).toLocaleTimeString([], {
-                                      hour: 'numeric',
-                                      minute: '2-digit',
-                                    })}
-                                  </div>
-                                </div>
-                                <span
-                                  className={`own-status-text ${
-                                    st === 'approved' ? 'is-green' : st === 'rejected' ? 'is-red' : 'is-amber'
-                                  }`}
-                                >
-                                  {st === 'approved' ? 'Approved' : st === 'rejected' ? 'Redo' : 'Pending'}
-                                </span>
-                              </div>
-                              {st !== 'approved' && (
-                                <div className="own-item-actions">
-                                  <button
-                                    type="button"
-                                    className="own-action-btn is-primary"
-                                    disabled={reviewBusy}
-                                    onClick={() => handleApproveManagerSub(item)}
-                                  >
-                                    <ShieldCheck size={14} />
-                                    <span>Approve</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="own-mini-btn is-danger"
-                                    onClick={() => {
-                                      setReviewingItem(item);
-                                      setRedoReason('');
-                                    }}
-                                  >
-                                    <XCircle size={14} />
-                                    <span>Send redo</span>
-                                  </button>
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {tasksSubTab === 'leave' && (
-                  <div className="own-stack">
-                    <h2 className="own-section-title">Manager leave requests</h2>
-                    {managerLeaveRequests.length === 0 ? (
-                      <div className="own-empty-card">
-                        <div className="own-empty-title">No manager leave requests</div>
-                        <div className="own-empty-sub">Manager leave applications route here for owner approval.</div>
-                      </div>
-                    ) : (
-                      <div className="own-list">
-                        {managerLeaveRequests.map((lv) => {
-                          const mgr = managers.find((m) => m.id === lv.worker_id);
-                          return (
-                            <div key={lv.id} className="own-item-card">
-                              <div className="own-item-main">
-                                <div style={{ minWidth: 0, flex: 1 }}>
-                                  <div className="own-item-title">{mgr?.full_name || 'Manager'}</div>
-                                  <div className="own-item-sub w-num">
-                                    {formatDateRangeShort(lv.start_date, lv.end_date)}
-                                  </div>
-                                  <div className="own-item-meta">{lv.reason}</div>
-                                  {lv.status === 'rejected' && lv.manager_reason && (
-                                    <div className="m-leave-reject-note">Reason: {lv.manager_reason}</div>
-                                  )}
-                                </div>
-                                <span
-                                  className={`own-status-text ${
-                                    lv.status === 'approved' ? 'is-green' : lv.status === 'rejected' ? 'is-red' : 'is-amber'
-                                  }`}
-                                >
-                                  {lv.status}
-                                </span>
-                              </div>
-                              {lv.status === 'pending' && (
-                                rejectingLeaveId === lv.id ? (
-                                  <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-                                    <input
-                                      className="w-input"
-                                      placeholder="Reason for rejecting..."
-                                      value={leaveRejectReason}
-                                      onChange={(e) => setLeaveRejectReason(e.target.value)}
-                                    />
-                                    <button
-                                      type="button"
-                                      className="own-mini-btn is-danger"
-                                      disabled={leaveBusyId === lv.id}
-                                      onClick={() => handleRejectLeave(lv)}
-                                    >
-                                      Send
-                                    </button>
-                                  </div>
-                                ) : (
-                                  <div className="own-item-actions">
-                                    <button
-                                      type="button"
-                                      className="own-action-btn is-primary"
-                                      disabled={leaveBusyId === lv.id}
-                                      onClick={() => handleApproveLeave(lv)}
-                                    >
-                                      Approve
-                                    </button>
-                                    <button
-                                      type="button"
-                                      className="own-mini-btn is-danger"
-                                      onClick={() => {
-                                        setRejectingLeaveId(lv.id);
-                                        setLeaveRejectReason('');
-                                      }}
-                                    >
-                                      Reject
-                                    </button>
-                                  </div>
-                                )
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* ==================== REPORTS & LOGS TAB ==================== */}
-            {tab === 'reports' && (
-              showLogs ? (
-                <StaffLogsPage
-                  onBack={() => setShowLogs(false)}
-                  workers={allProfiles.filter((p) => p.role !== 'owner')}
-                  sops={sops}
-                  completions={completions}
-                  attendanceLogs={attendanceLogs}
-                  queries={queries}
-                  notices={notices}
-                  noticeAcks={noticeAcks}
-                  handovers={handovers}
-                  leaves={leaves}
-                />
-              ) : (
-                <div className="own-stack">
-                  <div className="own-section-head">
-                    <span className="own-outlet-meta">
-                      {selectedOutletId === 'all' ? 'Combined across all outlets' : `Filtered: ${selectedOutlet?.name || ''}`}
-                    </span>
+                  <div className="own-d-subtabs">
                     <button
                       type="button"
-                      className="own-action-btn"
-                      onClick={() => setShowLogs(true)}
+                      className={`own-d-subtab ${outletsSubTab === 'managers' ? 'active' : ''}`}
+                      onClick={() => setOutletsSubTab('managers')}
                     >
-                      <ScrollText size={15} />
-                      <span>Activity logs</span>
+                      Managers ({managers.length})
+                    </button>
+                    <button
+                      type="button"
+                      className={`own-d-subtab ${outletsSubTab === 'outlets' ? 'active' : ''}`}
+                      onClick={() => setOutletsSubTab('outlets')}
+                    >
+                      Outlets ({outlets.length})
+                    </button>
+                    <button
+                      type="button"
+                      className={`own-d-subtab ${outletsSubTab === 'broadcast' ? 'active' : ''}`}
+                      onClick={() => setOutletsSubTab('broadcast')}
+                    >
+                      Notice
                     </button>
                   </div>
-                  <ReportsPage
-                    onBack={() => setTab('overview')}
-                    restaurant={restaurant}
-                    outlet={selectedOutlet || outlets[0] || null}
-                    workers={scopedWorkers}
-                    allWorkers={workers}
-                    sops={scopedStaffSops}
-                    completions={completions}
-                    attendanceLogs={attendanceLogs}
-                    queries={queries}
-                    notices={notices}
-                    handovers={handovers}
-                    leaves={leaves}
-                  />
-                </div>
-              )
-            )}
-          </main>
-        </div>
 
-        {/* Bottom Navigation */}
-        <nav className="w-bottom-nav is-manager" aria-label="Owner bottom navigation">
+                  {outletsSubTab === 'managers' && (
+                    <div className="own-d-stack">
+                      <div className="own-d-sec-head">
+                        <h2 className="own-d-sec-title">Managers</h2>
+                        <button type="button" className="own-cap-btn is-orange is-sm" onClick={openAddManager}>
+                          <Plus size={14} /> Add manager
+                        </button>
+                      </div>
+
+                      {managers.length === 0 ? (
+                        <div className="own-d-empty">
+                          <strong>No managers yet</strong>
+                          <span>Add managers anytime and assign them to specific outlets.</span>
+                        </div>
+                      ) : (
+                        <div className="own-d-list">
+                          {managers.map((mgr) => {
+                            const assignedIds = getManagerOutletIds(mgr);
+                            const assignedNames =
+                              assignedIds.length === 0
+                                ? 'All outlets'
+                                : assignedIds
+                                    .map((id) => outlets.find((o) => o.id === id)?.name)
+                                    .filter(Boolean)
+                                    .join(', ') || 'All outlets';
+                            const logToday = todayLogsByUser.get(mgr.id);
+                            const statusText = logToday?.checked_out_at
+                              ? 'Out'
+                              : logToday
+                              ? 'In'
+                              : 'Offline';
+                            return (
+                              <div key={mgr.id} className="own-d-item-card">
+                                <div className="own-d-item-main">
+                                  <div className="own-d-avatar-sm">{(mgr.full_name || 'M')[0].toUpperCase()}</div>
+                                  <div style={{ minWidth: 0, flex: 1 }}>
+                                    <div className="own-d-item-title">{mgr.full_name}</div>
+                                    <div className="own-d-item-sub">
+                                      {mgr.worker_role || 'Outlet Manager'} · {mgr.phone}
+                                    </div>
+                                    <div className="own-d-item-meta">{assignedNames}</div>
+                                  </div>
+                                  <span className={`own-d-status ${logToday && !logToday.checked_out_at ? 'is-ok' : ''}`}>
+                                    {statusText}
+                                  </span>
+                                </div>
+                                <div className="own-d-item-actions">
+                                  <button type="button" className="own-d-mini-btn" onClick={() => openEditManager(mgr)}>
+                                    <Edit3 size={13} /> Edit outlets
+                                  </button>
+                                  {confirmRemoveMgrId === mgr.id ? (
+                                    <button
+                                      type="button"
+                                      className="own-d-mini-btn is-danger"
+                                      onClick={() => handleRemoveManager(mgr.id)}
+                                    >
+                                      Confirm remove
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      className="own-d-mini-btn is-muted"
+                                      onClick={() => setConfirmRemoveMgrId(mgr.id)}
+                                    >
+                                      <Trash2 size={13} /> Remove
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {outletsSubTab === 'outlets' && (
+                    <div className="own-d-stack">
+                      <div className="own-d-sec-head">
+                        <h2 className="own-d-sec-title">All outlets</h2>
+                        <button
+                          type="button"
+                          className="own-cap-btn is-blue is-sm"
+                          onClick={() => setShowOutletsModal(true)}
+                        >
+                          <Plus size={14} /> Manage outlets
+                        </button>
+                      </div>
+                      <div className="own-d-list">
+                        {outletScorecards.map((card, i) => (
+                          <div key={card.outlet.id} className="own-d-item-card">
+                            <div className="own-d-item-main">
+                              <div className={`own-d-avatar-sm is-${CARD_TONES[i % 3]}`}>
+                                {card.outlet.name[0]?.toUpperCase()}
+                              </div>
+                              <div style={{ minWidth: 0, flex: 1 }}>
+                                <div className="own-d-item-title">{card.outlet.name}</div>
+                                <div className="own-d-item-sub w-num">
+                                  {card.presentCount}/{card.staffCount} in · {card.taskPct}% tasks
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                className="own-d-mini-btn"
+                                onClick={() => setDrillOutletId(card.outlet.id)}
+                              >
+                                Open <ArrowUpRight size={13} />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {outletsSubTab === 'broadcast' && (
+                    <div className="own-light-island">
+                      <NoticesSection
+                        notices={notices}
+                        acks={noticeAcks}
+                        workers={allProfiles.filter((p) => p.role !== 'owner')}
+                        restaurantId={profile.restaurant_id}
+                        managerId={profile.id}
+                        onChange={loadNotices}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* ==================== MANAGER TASKS & LEAVE TAB ==================== */}
+              {tab === 'tasks' && (
+                <div className="own-d-stack">
+                  <header className="own-d-page-head">
+                    <h1 className="own-d-page-title">Manager Tasks</h1>
+                  </header>
+
+                  <div className="own-d-subtabs">
+                    <button
+                      type="button"
+                      className={`own-d-subtab ${tasksSubTab === 'checklists' ? 'active' : ''}`}
+                      onClick={() => setTasksSubTab('checklists')}
+                    >
+                      Tasks ({managerSops.length})
+                    </button>
+                    <button
+                      type="button"
+                      className={`own-d-subtab ${tasksSubTab === 'review' ? 'active' : ''}`}
+                      onClick={() => setTasksSubTab('review')}
+                    >
+                      Review ({pendingManagerReviews})
+                    </button>
+                    <button
+                      type="button"
+                      className={`own-d-subtab ${tasksSubTab === 'leave' ? 'active' : ''}`}
+                      onClick={() => setTasksSubTab('leave')}
+                    >
+                      Leave ({pendingManagerLeaves})
+                    </button>
+                  </div>
+
+                  {tasksSubTab === 'checklists' && (
+                    <div className="own-d-stack">
+                      <div className="own-d-sec-head">
+                        <h2 className="own-d-sec-title">Assigned checklists</h2>
+                        <button type="button" className="own-cap-btn is-orange is-sm" onClick={openAddManagerTask}>
+                          <Plus size={14} /> New task
+                        </button>
+                      </div>
+
+                      {managerSops.length === 0 ? (
+                        <div className="own-d-empty">
+                          <strong>No manager tasks yet</strong>
+                          <span>Assign cash audits, stock checks, or closing sign-offs to managers.</span>
+                        </div>
+                      ) : (
+                        <div className="own-d-list">
+                          {managerSops.map((sop) => {
+                            const due = getSopDueTime(sop);
+                            const assigneeNames = (sop.assigned_to || [])
+                              .map((id) => managers.find((m) => m.id === id)?.full_name?.split(' ')[0])
+                              .filter(Boolean)
+                              .join(', ');
+                            return (
+                              <div key={sop.id} className="own-d-item-card">
+                                <div className="own-d-item-main">
+                                  <div style={{ minWidth: 0, flex: 1 }}>
+                                    <div className="own-d-item-title">{sop.title}</div>
+                                    <div className="own-d-item-sub w-num">
+                                      {sop.type === 'onetime' ? 'One-time' : 'Daily'}
+                                      {due ? ` · Due ${formatDueTime(due)}` : ''}
+                                      {' · '}
+                                      {(sop.steps || []).length} steps
+                                    </div>
+                                    <div className="own-d-item-meta">{assigneeNames || 'Unassigned'}</div>
+                                  </div>
+                                  <div style={{ display: 'flex', gap: 6 }}>
+                                    <button type="button" className="own-d-mini-btn" onClick={() => openEditManagerTask(sop)}>
+                                      Edit
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="own-d-mini-btn is-muted"
+                                      onClick={() => handleArchiveManagerTask(sop.id)}
+                                    >
+                                      <Trash2 size={13} />
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {tasksSubTab === 'review' && (
+                    <div className="own-d-stack">
+                      {managerReviewItems.length === 0 ? (
+                        <div className="own-d-empty">
+                          <strong>Nothing to review</strong>
+                          <span>Manager checklist submissions appear here.</span>
+                        </div>
+                      ) : (
+                        <div className="own-d-list">
+                          {managerReviewItems.map((item) => {
+                            const st = item.review?.status || 'pending';
+                            return (
+                              <div key={item.completion.id} className="own-d-item-card">
+                                <div className="own-d-item-main">
+                                  <div style={{ minWidth: 0, flex: 1 }}>
+                                    <div className="own-d-item-title">{item.sop.title}</div>
+                                    <div className="own-d-item-sub w-num">
+                                      {item.manager.full_name} ·{' '}
+                                      {new Date(item.completion.completed_at).toLocaleTimeString([], {
+                                        hour: 'numeric',
+                                        minute: '2-digit',
+                                      })}
+                                    </div>
+                                  </div>
+                                  <span className={`own-d-status ${st === 'approved' ? 'is-ok' : st === 'rejected' ? 'is-bad' : ''}`}>
+                                    {st}
+                                  </span>
+                                </div>
+                                {st !== 'approved' && (
+                                  <div className="own-d-item-actions">
+                                    <button
+                                      type="button"
+                                      className="own-cap-btn is-blue is-sm"
+                                      disabled={reviewBusy}
+                                      onClick={() => handleApproveManagerSub(item)}
+                                    >
+                                      <ShieldCheck size={14} /> Approve
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="own-d-mini-btn is-danger"
+                                      onClick={() => {
+                                        setReviewingItem(item);
+                                        setRedoReason('');
+                                      }}
+                                    >
+                                      <XCircle size={13} /> Send redo
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {tasksSubTab === 'leave' && (
+                    <div className="own-d-stack">
+                      {managerLeaveRequests.length === 0 ? (
+                        <div className="own-d-empty">
+                          <strong>No manager leave requests</strong>
+                          <span>Leave requests submitted by managers route here.</span>
+                        </div>
+                      ) : (
+                        <div className="own-d-list">
+                          {managerLeaveRequests.map((lv) => {
+                            const mgr = managers.find((m) => m.id === lv.worker_id);
+                            return (
+                              <div key={lv.id} className="own-d-item-card">
+                                <div className="own-d-item-main">
+                                  <div style={{ minWidth: 0, flex: 1 }}>
+                                    <div className="own-d-item-title">{mgr?.full_name || 'Manager'}</div>
+                                    <div className="own-d-item-sub w-num">
+                                      {formatDateRangeShort(lv.start_date, lv.end_date)}
+                                    </div>
+                                    <div className="own-d-item-meta">{lv.reason}</div>
+                                  </div>
+                                  <span className={`own-d-status ${lv.status === 'approved' ? 'is-ok' : lv.status === 'rejected' ? 'is-bad' : ''}`}>
+                                    {lv.status}
+                                  </span>
+                                </div>
+                                {lv.status === 'pending' &&
+                                  (rejectingLeaveId === lv.id ? (
+                                    <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                                      <input
+                                        className="w-input"
+                                        placeholder="Reason for rejecting..."
+                                        value={leaveRejectReason}
+                                        onChange={(e) => setLeaveRejectReason(e.target.value)}
+                                      />
+                                      <button
+                                        type="button"
+                                        className="own-d-mini-btn is-danger"
+                                        disabled={leaveBusyId === lv.id}
+                                        onClick={() => handleRejectLeave(lv)}
+                                      >
+                                        Send
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <div className="own-d-item-actions">
+                                      <button
+                                        type="button"
+                                        className="own-cap-btn is-blue is-sm"
+                                        disabled={leaveBusyId === lv.id}
+                                        onClick={() => handleApproveLeave(lv)}
+                                      >
+                                        Approve
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="own-d-mini-btn is-danger"
+                                        onClick={() => {
+                                          setRejectingLeaveId(lv.id);
+                                          setLeaveRejectReason('');
+                                        }}
+                                      >
+                                        Reject
+                                      </button>
+                                    </div>
+                                  ))}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+        </main>
+
+        {/* Bottom Dark Floating Navigation Bar */}
+        <nav className="own-dark-bottom-nav" aria-label="Owner bottom navigation">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
@@ -1559,16 +1924,16 @@ export default function OwnerView() {
               <button
                 key={item.id}
                 type="button"
-                className={`w-nav-item ${active ? 'active' : ''}`}
+                className={`own-dnav-btn ${active ? 'active' : ''}`}
                 onClick={() => {
+                  setShowDeepReport(false);
                   setShowLogs(false);
                   setTab(item.id);
                 }}
               >
-                <Icon size={23} strokeWidth={active ? 2.5 : 2} />
+                <Icon size={21} strokeWidth={active ? 2.5 : 2} />
                 <span>{item.label}</span>
-                {badge > 0 && <span className="m-nav-badge w-num">{badge}</span>}
-                <span className="w-nav-indicator" aria-hidden="true" />
+                {badge > 0 && <span className="own-dnav-badge w-num">{badge}</span>}
               </button>
             );
           })}
@@ -1805,11 +2170,12 @@ export default function OwnerView() {
             </div>
 
             <div style={{ height: 12 }} />
-            <div className="own-section-head" style={{ marginBottom: 6 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
               <span className="w-label" style={{ margin: 0 }}>Steps</span>
               <button
                 type="button"
-                className="own-text-btn"
+                className="own-d-see-all"
+                style={{ color: '#141414' }}
                 onClick={() => setTaskSteps((prev) => [...prev, { id: uid(), text: '', requirePhoto: false }])}
               >
                 + Add step
