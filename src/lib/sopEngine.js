@@ -567,6 +567,7 @@ export function getSopMeta(sop) {
     schedule_trigger: sop?.schedule_trigger || local.schedule_trigger || fallbackTrigger,
     schedule_config: sop?.schedule_config || local.schedule_config || {},
     completion_mode: sop?.completion_mode || local.completion_mode || 'all',
+    target_role: sop?.target_role || local.target_role || 'worker',
     current_version: Number(sop?.current_version || local.current_version || 1),
   };
 }

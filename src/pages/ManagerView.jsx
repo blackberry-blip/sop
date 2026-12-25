@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
-import { LogOut, BarChart3, ClipboardList, Users, Inbox, ChevronDown, Building2 } from 'lucide-react';
+import { LogOut, BarChart3, ClipboardList, Users, Inbox, ChevronDown, Building2, ArrowLeft, ClipboardCheck, CalendarPlus, X } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
 import { supabase } from '../lib/supabase.js';
 import { dayKeyFor } from '../lib/api.js';
@@ -25,6 +25,11 @@ import { applyThemeColor, TAB_THEME_COLORS } from '../lib/themeColor.js';
 import TodayProgress from '../components/TodayProgress.jsx';
 import SopsManager from '../components/SopsManager.jsx';
 import WorkersManager from '../components/WorkersManager.jsx';
+import { getManagerOutletIds, isManagerSop } from '../lib/managers.js';
+import { createLeaveRequest } from '../lib/leaves.js';
+import { getCompletionReview } from '../lib/reviews.js';
+import { todayKey } from '../lib/api.js';
+import WorkerSopRunner from '../components/WorkerSopRunner.jsx';
 import ManagerUpdatesTab from '../components/ManagerUpdatesTab.jsx';
 import OutletsModal from '../components/OutletsModal.jsx';
 import AttendanceQrModal from '../components/AttendanceQrModal.jsx';
@@ -33,7 +38,7 @@ import StaffLogsPage from '../components/StaffLogsPage.jsx';
 
 const TAB_ORDER = ['today', 'sops', 'inbox', 'team'];
 
-export default function ManagerView() {
+export default function ManagerView({ ownerOutletOverride = null, onBackToOwner = null } = {}) {
   const { profile, signOut } = useAuth();
   const [tab, setTab] = useState('today');
   const [slideDir, setSlideDir] = useState('');
@@ -50,7 +55,9 @@ export default function ManagerView() {
   const [leavesSyncNotice, setLeavesSyncNotice] = useState('');
   const [outlets, setOutlets] = useState([]);
   const [attendanceLogs, setAttendanceLogs] = useState([]);
-  const [activeOutletId, setActiveOutletId] = useState(() => getActiveOutletId(profile.restaurant_id));
+  const [activeOutletId, setActiveOutletId] = useState(
+    () => ownerOutletOverride || getActiveOutletId(profile.restaurant_id)
+  );
   const [showOutlets, setShowOutlets] = useState(false);
   const [showOutletMenu, setShowOutletMenu] = useState(false);
   const [outletsOrigin, setOutletsOrigin] = useState(null);
@@ -59,6 +66,13 @@ export default function ManagerView() {
   const [showReports, setShowReports] = useState(false);
   const [showTeamLogs, setShowTeamLogs] = useState(false);
   const [pendingReviewTarget, setPendingReviewTarget] = useState(null);
+  const [activeManagerSop, setActiveManagerSop] = useState(null);
+  const [showMgrLeaveModal, setShowMgrLeaveModal] = useState(false);
+  const [mgrLeaveStart, setMgrLeaveStart] = useState(() => todayKey());
+  const [mgrLeaveEnd, setMgrLeaveEnd] = useState(() => todayKey());
+  const [mgrLeaveReason, setMgrLeaveReason] = useState('');
+  const [mgrLeaveBusy, setMgrLeaveBusy] = useState(false);
+  const [mgrLeaveErr, setMgrLeaveErr] = useState('');
   const completionsSeededRef = useRef(false);
   const seenCompletedKeysRef = useRef(new Set());
   const queriesSeededRef = useRef(false);
@@ -637,20 +651,106 @@ export default function ManagerView() {
     };
   }, [profile.restaurant_id, loadCompletions, loadQueries, loadNotices, loadHolidays, loadHandovers, loadLeaves, loadOutlets, loadWorkers, loadAttendanceLogs]);
 
+  const assignedOutletIds = useMemo(() => getManagerOutletIds(profile), [profile]);
+  const allowedOutlets = useMemo(() => {
+    if (profile.role === 'owner' || assignedOutletIds.length === 0) return outlets;
+    const filtered = outlets.filter((o) => assignedOutletIds.includes(o.id));
+    return filtered.length > 0 ? filtered : outlets;
+  }, [outlets, assignedOutletIds, profile.role]);
+
+  useEffect(() => {
+    if (ownerOutletOverride) {
+      setActiveOutletId(ownerOutletOverride);
+      return;
+    }
+    if (profile.role === 'manager' && assignedOutletIds.length > 0 && activeOutletId !== 'all' && !assignedOutletIds.includes(activeOutletId)) {
+      setActiveOutletId(assignedOutletIds[0]);
+    }
+  }, [ownerOutletOverride, profile.role, assignedOutletIds, activeOutletId]);
+
   const primaryOutletId = outlets[0]?.id || null;
   const activeOutlet = useMemo(
-    () => (activeOutletId === 'all' ? outlets[0] || null : outlets.find((o) => o.id === activeOutletId) || outlets[0] || null),
-    [outlets, activeOutletId]
+    () => (activeOutletId === 'all' ? allowedOutlets[0] || outlets[0] || null : outlets.find((o) => o.id === activeOutletId) || allowedOutlets[0] || null),
+    [outlets, allowedOutlets, activeOutletId]
+  );
+
+  // Separate Owner->Manager tasks assigned to this manager
+  const myManagerTasks = useMemo(() => {
+    if (profile.role !== 'manager') return [];
+    return sops.filter(
+      (s) => isManagerSop(s, [profile]) || (s.assigned_to || []).includes(profile.id)
+    );
+  }, [sops, profile]);
+
+  const staffOnlySops = useMemo(() => {
+    return sops.filter((s) => {
+      if (s.target_role === 'manager') return false;
+      if (myManagerTasks.some((m) => m.id === s.id)) return false;
+      return true;
+    });
+  }, [sops, myManagerTasks]);
+
+  const inManagerScope = useCallback(
+    (entityType, entity) => {
+      if (ownerOutletOverride) {
+        return matchesOutletFilter(entityType, entity, ownerOutletOverride, primaryOutletId);
+      }
+      if (profile.role === 'manager' && assignedOutletIds.length > 0 && activeOutletId === 'all') {
+        return assignedOutletIds.some((id) => matchesOutletFilter(entityType, entity, id, primaryOutletId));
+      }
+      return matchesOutletFilter(entityType, entity, activeOutletId, primaryOutletId);
+    },
+    [ownerOutletOverride, profile.role, assignedOutletIds, activeOutletId, primaryOutletId]
   );
 
   const visibleSops = useMemo(
-    () => sops.filter((s) => matchesOutletFilter('sop', s, activeOutletId, primaryOutletId)),
-    [sops, activeOutletId, primaryOutletId]
+    () => staffOnlySops.filter((s) => inManagerScope('sop', s)),
+    [staffOnlySops, inManagerScope]
   );
   const visibleWorkers = useMemo(
-    () => workers.filter((w) => matchesOutletFilter('worker', w, activeOutletId, primaryOutletId)),
-    [workers, activeOutletId, primaryOutletId]
+    () => workers.filter((w) => inManagerScope('worker', w)),
+    [workers, inManagerScope]
   );
+  const workerIdSet = useMemo(() => new Set(workers.map((w) => w.id)), [workers]);
+  const staffLeaves = useMemo(
+    () => leaves.filter((lv) => workerIdSet.has(lv.worker_id)),
+    [leaves, workerIdSet]
+  );
+
+  const pendingMyManagerTasksCount = useMemo(() => {
+    return myManagerTasks.filter((sop) => {
+      const dKey = dayKeyFor(sop.type);
+      const c = completions.find((x) => x.sop_id === sop.id && x.worker_id === profile.id && x.day_key === dKey);
+      const rev = c ? getCompletionReview(c) : null;
+      return !c?.completed_at || rev?.status === 'rejected';
+    }).length;
+  }, [myManagerTasks, completions, profile.id]);
+
+  const handleSubmitManagerLeave = async (e) => {
+    e.preventDefault();
+    if (!mgrLeaveReason.trim()) {
+      setMgrLeaveErr('Write a short reason for your leave.');
+      return;
+    }
+    setMgrLeaveBusy(true);
+    setMgrLeaveErr('');
+    const { error } = await createLeaveRequest({
+      restaurantId: profile.restaurant_id,
+      workerId: profile.id,
+      startDate: mgrLeaveStart,
+      endDate: mgrLeaveEnd >= mgrLeaveStart ? mgrLeaveEnd : mgrLeaveStart,
+      reason: mgrLeaveReason.trim(),
+      handoverToWorkerIds: [],
+    });
+    setMgrLeaveBusy(false);
+    if (error) {
+      setMgrLeaveErr(error.message || 'Could not submit leave request.');
+      return;
+    }
+    setShowMgrLeaveModal(false);
+    setMgrLeaveReason('');
+    loadLeaves();
+  };
 
   const handleSelectOutlet = (nextId) => {
     setActiveOutletId(nextId);
@@ -664,7 +764,7 @@ export default function ManagerView() {
   };
 
   const openQueryCount = queries.filter((q) => q.status === 'open').length;
-  const pendingLeaveCount = leaves.filter((l) => l.status === 'pending').length;
+  const pendingLeaveCount = staffLeaves.filter((l) => l.status === 'pending').length;
 
   const navItems = [
     { id: 'today', label: 'Today', icon: BarChart3 },
@@ -704,6 +804,17 @@ export default function ManagerView() {
           {/* Minimal Frosted Top Bar: Outlet Switcher + Sign out icon ONLY on the Team tab */}
           <header className="w-topbar m-topbar">
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+              {onBackToOwner && (
+                <button
+                  type="button"
+                  className="own-back-btn"
+                  onClick={onBackToOwner}
+                  aria-label="Back to Owner dashboard"
+                >
+                  <ArrowLeft size={16} />
+                  <span>Owner</span>
+                </button>
+              )}
               <span className="w-brand">{restaurant?.name || 'Churmuri Task'}</span>
               <div className="m-outlet-menu-wrap" ref={outletMenuRef}>
                 <button
@@ -747,7 +858,7 @@ export default function ManagerView() {
                       {activeOutletId === 'all' && <Check size={15} strokeWidth={2.6} />}
                     </button>
 
-                    {outlets.map((o) => {
+                    {allowedOutlets.map((o) => {
                       const active = activeOutletId === o.id;
                       return (
                         <button
@@ -823,11 +934,68 @@ export default function ManagerView() {
                 />
               )}
               {tab === 'today' && !showReports && (
-                <TodayProgress
-                  sops={visibleSops}
-                  workers={visibleWorkers}
-                  allWorkers={workers}
-                  completions={completions}
+                <>
+                  {myManagerTasks.length > 0 && !onBackToOwner && (
+                    <section className="own-mgr-tasks-card">
+                      <div className="own-section-head" style={{ marginBottom: 8 }}>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                          <ClipboardCheck size={17} color="#141414" />
+                          <span style={{ fontSize: 14.5, fontWeight: 900, color: '#141414' }}>
+                            My tasks from Owner
+                          </span>
+                          {pendingMyManagerTasksCount > 0 && (
+                            <span className="own-alert-num w-num">{pendingMyManagerTasksCount} due</span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          className="own-text-btn"
+                          onClick={() => {
+                            setMgrLeaveStart(todayKey());
+                            setMgrLeaveEnd(todayKey());
+                            setMgrLeaveReason('');
+                            setMgrLeaveErr('');
+                            setShowMgrLeaveModal(true);
+                          }}
+                        >
+                          <CalendarPlus size={13} style={{ verticalAlign: '-2px', marginRight: 3 }} />
+                          Leave
+                        </button>
+                      </div>
+                      <div className="own-mgr-task-list">
+                        {myManagerTasks.map((sop) => {
+                          const dKey = dayKeyFor(sop.type);
+                          const c = completions.find((x) => x.sop_id === sop.id && x.worker_id === profile.id && x.day_key === dKey);
+                          const rev = c ? getCompletionReview(c) : null;
+                          const isRedo = rev?.status === 'rejected';
+                          const isApproved = rev?.status === 'approved';
+                          const isDone = Boolean(c?.completed_at) && !isRedo;
+                          return (
+                            <button
+                              key={sop.id}
+                              type="button"
+                              className="own-mgr-task-row"
+                              onClick={() => setActiveManagerSop(sop)}
+                            >
+                              <span className="own-mgr-task-title">{sop.title}</span>
+                              <span
+                                className={`own-status-text ${
+                                  isApproved ? 'is-green' : isRedo ? 'is-red' : isDone ? 'is-neutral' : 'is-amber'
+                                }`}
+                              >
+                                {isApproved ? 'Approved' : isRedo ? 'Redo' : isDone ? 'Submitted' : 'Start'}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  )}
+                  <TodayProgress
+                    sops={visibleSops}
+                    workers={visibleWorkers}
+                    allWorkers={workers}
+                    completions={completions}
                   queries={queries}
                   notices={notices}
                   handovers={handovers}
@@ -854,7 +1022,8 @@ export default function ManagerView() {
                       // ignore history errors
                     }
                   }}
-                />
+                  />
+                </>
               )}
               {tab === 'sops' && (
                 <SopsManager
@@ -873,8 +1042,8 @@ export default function ManagerView() {
                   notices={notices}
                   acks={noticeAcks}
                   holidays={holidays}
-                  leaves={leaves}
-                  sops={sops}
+                  leaves={staffLeaves}
+                  sops={staffOnlySops}
                   completions={completions}
                   workers={workers}
                   restaurantId={profile.restaurant_id}
@@ -969,6 +1138,91 @@ export default function ManagerView() {
         onOutletUpdated={loadOutlets}
         origin={qrOrigin}
       />
+
+      {activeManagerSop && (
+        <WorkerSopRunner
+          key={`${activeManagerSop.id}:${dayKeyFor(activeManagerSop.type)}`}
+          sop={activeManagerSop}
+          completion={completions.find(
+            (c) =>
+              c.sop_id === activeManagerSop.id &&
+              c.worker_id === profile.id &&
+              c.day_key === dayKeyFor(activeManagerSop.type)
+          )}
+          onBack={() => {
+            setActiveManagerSop(null);
+            loadCompletions();
+          }}
+          onOptimisticChange={() => loadCompletions()}
+        />
+      )}
+
+      {showMgrLeaveModal && (
+        <div className="w-modal-backdrop" onClick={() => setShowMgrLeaveModal(false)}>
+          <form
+            className="w-modal-sheet"
+            style={{ maxWidth: 420 }}
+            onSubmit={handleSubmitManagerLeave}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-modal-head">
+              <div>
+                <h2 className="w-modal-title">Request leave</h2>
+                <div className="w-modal-sub">Sent directly to the Owner for approval</div>
+              </div>
+              <button type="button" className="w-icon-btn" onClick={() => setShowMgrLeaveModal(false)}>
+                <X size={20} />
+              </button>
+            </div>
+            <div className="m-grid-2">
+              <div>
+                <label className="w-label" htmlFor="mgr-lv-start">From</label>
+                <input
+                  id="mgr-lv-start"
+                  type="date"
+                  className="w-input w-num"
+                  value={mgrLeaveStart}
+                  onChange={(e) => setMgrLeaveStart(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="w-label" htmlFor="mgr-lv-end">To</label>
+                <input
+                  id="mgr-lv-end"
+                  type="date"
+                  className="w-input w-num"
+                  value={mgrLeaveEnd}
+                  min={mgrLeaveStart}
+                  onChange={(e) => setMgrLeaveEnd(e.target.value)}
+                />
+              </div>
+            </div>
+            <div style={{ height: 10 }} />
+            <label className="w-label" htmlFor="mgr-lv-reason">Reason</label>
+            <textarea
+              id="mgr-lv-reason"
+              className="w-textarea"
+              rows={2}
+              value={mgrLeaveReason}
+              onChange={(e) => setMgrLeaveReason(e.target.value)}
+              placeholder="Write reason for leave..."
+            />
+            {mgrLeaveErr && (
+              <div style={{ color: 'var(--w-red)', fontSize: 13, fontWeight: 700, marginTop: 8 }}>
+                {mgrLeaveErr}
+              </div>
+            )}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
+              <button type="button" className="w-btn w-btn-subtle w-btn-sm" onClick={() => setShowMgrLeaveModal(false)}>
+                Cancel
+              </button>
+              <button type="submit" className="w-btn w-btn-primary w-btn-sm" disabled={mgrLeaveBusy}>
+                {mgrLeaveBusy ? 'Sending...' : 'Send request'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

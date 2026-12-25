@@ -12,6 +12,7 @@ import LandingPage from './pages/LandingPage.jsx';
 import PricingPage from './pages/PricingPage.jsx';
 import OnboardingPage from './pages/OnboardingPage.jsx';
 import AdminDashboard from './pages/AdminDashboard.jsx';
+import OwnerView from './pages/OwnerView.jsx';
 import ManagerView from './pages/ManagerView.jsx';
 import WorkerView from './pages/WorkerView.jsx';
 import PublicQrPage from './pages/PublicQrPage.jsx';
@@ -304,7 +305,15 @@ export default function App() {
     );
   }
 
-  if (profile.role === 'owner' || profile.role === 'manager') {
+  if (profile.role === 'owner') {
+    return (
+      <>
+        {bannerNode}
+        <OwnerView />
+      </>
+    );
+  }
+  if (profile.role === 'manager') {
     return (
       <>
         {bannerNode}

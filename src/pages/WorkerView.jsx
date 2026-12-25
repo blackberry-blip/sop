@@ -18,11 +18,20 @@ import {
   ArrowRightLeft,
   CalendarPlus,
   X,
+  Globe,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
 import { supabase } from '../lib/supabase.js';
 import { todayKey, dayKeyFor, computeProgress } from '../lib/api.js';
-import { computeWorkerMetrics, getTimeGreeting } from '../lib/workerStats.js';
+import { computeWorkerMetrics } from '../lib/workerStats.js';
+import {
+  LANGUAGES,
+  getSavedLanguage,
+  saveWorkerLanguage,
+  getT,
+  getGreetingLocalized,
+  getLanguageMeta,
+} from '../lib/i18n.js';
 import {
   listWorkerQueries,
   QUERIES_CHANGED_EVENT,
@@ -147,6 +156,35 @@ export default function WorkerView() {
   const [leaveBusy, setLeaveBusy] = useState(false);
   const [leaveErr, setLeaveErr] = useState('');
   const [loadingData, setLoadingData] = useState(true);
+  const [lang, setLang] = useState(() => getSavedLanguage(profile));
+  const [showLangMenu, setShowLangMenu] = useState(false);
+  const langMenuRef = useRef(null);
+  const t = useMemo(() => getT(lang), [lang]);
+  const langMeta = useMemo(() => getLanguageMeta(lang), [lang]);
+
+  useEffect(() => {
+    if (!showLangMenu) return undefined;
+    const onPointerDown = (e) => {
+      if (langMenuRef.current && !langMenuRef.current.contains(e.target)) {
+        setShowLangMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('touchstart', onPointerDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('touchstart', onPointerDown);
+    };
+  }, [showLangMenu]);
+
+  const handleSelectLanguage = useCallback(
+    (nextLang) => {
+      setLang(nextLang);
+      setShowLangMenu(false);
+      saveWorkerLanguage(profile.id, nextLang);
+    },
+    [profile.id]
+  );
 
   // Brief opening animation with the staff member's real name (plays once on mount)
   const [showWelcome, setShowWelcome] = useState(true);
@@ -1215,7 +1253,7 @@ export default function WorkerView() {
     });
   const doneTasks = taskItems.filter((i) => i.isDone);
 
-  const greeting = getTimeGreeting();
+  const greeting = getGreetingLocalized(lang);
   const firstName = (profile.full_name || 'there').split(' ')[0];
 
   const isActiveCheckedIn = Boolean(todayCheckIn && !todayCheckIn.checked_out_at);
@@ -1266,10 +1304,10 @@ export default function WorkerView() {
   }, [queries, queryAckMap, sops, completions, lunchReturnedAt]);
 
   const navItems = [
-    { id: 'tasks', label: 'Tasks', icon: ClipboardList },
-    { id: 'query', label: 'Query', icon: MessageSquare, badge: queryActionCount },
-    { id: 'attendance', label: 'Attendance', icon: CalendarCheck2 },
-    { id: 'profile', label: 'Profile', icon: User },
+    { id: 'tasks', label: t('tabTasks'), icon: ClipboardList },
+    { id: 'query', label: t('tabQuery'), icon: MessageSquare, badge: queryActionCount },
+    { id: 'attendance', label: t('tabAttendance'), icon: CalendarCheck2 },
+    { id: 'profile', label: t('tabProfile'), icon: User },
   ];
 
   const ratingColor =
@@ -1326,38 +1364,71 @@ export default function WorkerView() {
           {/* Minimal Top Bar: attendance on Tasks/Query, Sign out icon only on Profile */}
           <header className="w-topbar">
             <span className="w-brand">{restaurant?.name || 'Churmuri Task'}</span>
-            {tab === 'profile' ? (
-              <button
-                type="button"
-                className="w-attendance-strip w-signout-icon-btn"
-                onClick={signOut}
-                aria-label="Sign out"
-                title="Sign out"
-              >
-                <LogOut size={19} color="var(--w-red)" />
-              </button>
-            ) : tab === 'attendance' ? null : (
-              <button
-                type="button"
-                className="w-attendance-strip"
-                onClick={openAttendance}
-                aria-label={`Open attendance tab (${metrics.presentDays} days present${
-                  metrics.leaveDays > 0 ? `, ${metrics.leaveDays} leave days` : ''
-                })`}
-                title="Open attendance"
-              >
-                <span className="w-att-item w-num" style={{ color: 'var(--w-green-ink)' }}>
-                  <CalendarCheck2 size={20} color="var(--w-green)" />
-                  <span>{metrics.presentDays}</span>
-                </span>
-                {metrics.leaveDays > 0 && (
-                  <span className="w-att-item w-num" style={{ color: 'var(--w-amber)' }}>
-                    <CalendarOff size={20} color="var(--w-amber)" />
-                    <span>{metrics.leaveDays}</span>
-                  </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <div className="w-lang-menu-wrap" ref={langMenuRef}>
+                <button
+                  type="button"
+                  className="w-lang-pill-btn"
+                  onClick={() => setShowLangMenu((v) => !v)}
+                  aria-haspopup="menu"
+                  aria-expanded={showLangMenu}
+                  aria-label="Change language"
+                  title={t('language')}
+                >
+                  <Globe size={15} />
+                  <span>{langMeta.short}</span>
+                </button>
+                {showLangMenu && (
+                  <div className="w-lang-dropdown" role="menu">
+                    {LANGUAGES.map((l) => (
+                      <button
+                        key={l.id}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={lang === l.id}
+                        className={`w-lang-option ${lang === l.id ? 'active' : ''}`}
+                        onClick={() => handleSelectLanguage(l.id)}
+                      >
+                        <span>{l.native}</span>
+                        {lang === l.id && <Check size={14} strokeWidth={2.6} />}
+                      </button>
+                    ))}
+                  </div>
                 )}
-              </button>
-            )}
+              </div>
+              {tab === 'profile' ? (
+                <button
+                  type="button"
+                  className="w-attendance-strip w-signout-icon-btn"
+                  onClick={signOut}
+                  aria-label={t('signOut')}
+                  title={t('signOut')}
+                >
+                  <LogOut size={19} color="var(--w-red)" />
+                </button>
+              ) : tab === 'attendance' ? null : (
+                <button
+                  type="button"
+                  className="w-attendance-strip"
+                  onClick={openAttendance}
+                  aria-label={`Open attendance tab (${metrics.presentDays} days present${
+                    metrics.leaveDays > 0 ? `, ${metrics.leaveDays} leave days` : ''
+                  })`}
+                  title={t('attendance')}
+                >
+                  <span className="w-att-item w-num" style={{ color: 'var(--w-green-ink)' }}>
+                    <CalendarCheck2 size={20} color="var(--w-green)" />
+                    <span>{metrics.presentDays}</span>
+                  </span>
+                  {metrics.leaveDays > 0 && (
+                    <span className="w-att-item w-num" style={{ color: 'var(--w-amber)' }}>
+                      <CalendarOff size={20} color="var(--w-amber)" />
+                      <span>{metrics.leaveDays}</span>
+                    </span>
+                  )}
+                </button>
+              )}
+            </div>
           </header>
 
           {/* Swipeable Animated Tab Content */}
@@ -1411,8 +1482,8 @@ export default function WorkerView() {
                         <div className="w-checkin-banner">
                           <span className="w-checkin-banner-text">
                             {isCheckedOutToday
-                              ? `Checked out at ${checkedOutTimeLabel}`
-                              : "Check in to start today's tasks"}
+                              ? `${t('checkedOutAt')} ${checkedOutTimeLabel}`
+                              : t('checkInStart')}
                           </span>
                           <button
                             type="button"
@@ -1424,13 +1495,13 @@ export default function WorkerView() {
                             }}
                           >
                             <QrCode size={16} />
-                            <span>{isCheckedOutToday ? 'Check in again' : 'Check in'}</span>
+                            <span>{isCheckedOutToday ? t('checkInAgain') : t('checkIn')}</span>
                           </button>
                         </div>
                       )}
                       {isActiveCheckedIn && (
                         <div className="w-checkin-banner">
-                          <span className="w-checkin-banner-text w-num">In since {checkedInTimeLabel}</span>
+                          <span className="w-checkin-banner-text w-num">{t('inSince')} {checkedInTimeLabel}</span>
                           <button
                             type="button"
                             className="w-checkin-banner-btn"
@@ -1438,7 +1509,7 @@ export default function WorkerView() {
                             onClick={openCheckOutQr}
                           >
                             <LogOut size={15} />
-                            <span>Check out</span>
+                            <span>{t('checkOut')}</span>
                           </button>
                         </div>
                       )}
@@ -1451,11 +1522,11 @@ export default function WorkerView() {
                       </h1>
                       <p className="w-greeting-sub">
                         {attendanceLoaded && !todayCheckIn
-                          ? 'Check in first to start your tasks today.'
+                          ? t('checkInFirst')
                           : isCheckedOutToday
-                          ? `Checked out at ${checkedOutTimeLabel} · See you next shift.`
+                          ? `${t('checkedOutAt')} ${checkedOutTimeLabel} · ${t('seeYouNextShift')}`
                           : isActiveCheckedIn
-                          ? `In since ${checkedInTimeLabel} · ${greetingNote}`
+                          ? `${t('inSince')} ${checkedInTimeLabel} · ${greetingNote}`
                           : greetingNote}
                       </p>
                       {attendanceLoaded && !isActiveCheckedIn && (
@@ -1469,7 +1540,7 @@ export default function WorkerView() {
                           }}
                         >
                           <QrCode size={17} />
-                          <span>{isCheckedOutToday ? 'Check in again' : 'Check in'}</span>
+                          <span>{isCheckedOutToday ? t('checkInAgain') : t('checkIn')}</span>
                         </button>
                       )}
                       {isActiveCheckedIn && (
@@ -1479,7 +1550,7 @@ export default function WorkerView() {
                           onClick={openCheckOutQr}
                         >
                           <LogOut size={16} />
-                          <span>Check out</span>
+                          <span>{t('checkOut')}</span>
                         </button>
                       )}
                     </section>
@@ -1489,9 +1560,9 @@ export default function WorkerView() {
                     <div className="spinner" />
                   ) : taskItems.length === 0 ? (
                     <div className="w-card" style={{ textAlign: 'center', padding: '44px 20px' }}>
-                      <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 4 }}>No tasks right now</div>
+                      <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 4 }}>{t('noTasksRightNow')}</div>
                       <div style={{ fontSize: 15, color: 'var(--w-muted)', fontWeight: 600 }}>
-                        Check back later when your shift updates.
+                        {t('checkBackLater')}
                       </div>
                     </div>
                   ) : (
@@ -1505,7 +1576,7 @@ export default function WorkerView() {
                             className={`w-filter-btn w-num ${taskFilter === 'active' ? 'active' : ''}`}
                             onClick={() => setTaskFilter('active')}
                           >
-                            Active ({openTasks.length})
+                            {t('active')} ({openTasks.length})
                           </button>
                           <button
                             type="button"
@@ -1514,7 +1585,7 @@ export default function WorkerView() {
                             className={`w-filter-btn w-num ${taskFilter === 'completed' ? 'active' : ''}`}
                             onClick={() => setTaskFilter('completed')}
                           >
-                            Completed ({doneTasks.length})
+                            {t('completed')} ({doneTasks.length})
                           </button>
                         </div>
                       </div>
@@ -1569,11 +1640,11 @@ export default function WorkerView() {
                                         marginTop: 3,
                                       }}
                                     >
-                                      {sop.type === 'onetime' ? 'One-time' : 'Daily'}
-                                      {isSharedAnyOne ? ' · Shared' : ''}
+                                      {sop.type === 'onetime' ? t('oneTime') : t('daily')}
+                                      {isSharedAnyOne ? ` · ${t('shared')}` : ''}
                                       {' · '}
-                                      {prog.done}/{prog.total} steps
-                                      {photoCount > 0 ? ' · Photo' : ''}
+                                      {prog.done}/{prog.total} {t('steps')}
+                                      {photoCount > 0 ? ` · ${t('photo')}` : ''}
                                     </div>
                                     {isRejected && (
                                       <div className="w-redo-reason-box">
@@ -1620,7 +1691,7 @@ export default function WorkerView() {
                                         openTask(sop, e);
                                       }}
                                     >
-                                      {isRejected ? 'Redo' : isInProgress ? 'Continue' : 'Start'}
+                                      {isRejected ? t('redo') : isInProgress ? t('continueBtn') : t('start')}
                                     </button>
                                     {canHandover && !handedOverFrom && (
                                       <button
@@ -1637,7 +1708,7 @@ export default function WorkerView() {
                                         }}
                                       >
                                         <ArrowRightLeft size={12} />
-                                        <span>Hand over</span>
+                                        <span>{t('handOver')}</span>
                                       </button>
                                     )}
                                   </div>
@@ -1853,7 +1924,7 @@ export default function WorkerView() {
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 14 }}>
                     <div className="w-card" style={{ padding: 20 }}>
                       <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--w-muted)' }}>
-                        Work rating
+                        {t('workRating')}
                       </div>
                       <div
                         style={{
@@ -1870,13 +1941,13 @@ export default function WorkerView() {
                         className="w-num"
                         style={{ fontSize: 14, fontWeight: 700, color: 'var(--w-muted)', marginTop: 4 }}
                       >
-                        {metrics.completionPct}% tasks done
+                        {metrics.completionPct}% {t('tasksDone')}
                       </div>
                     </div>
 
                     <div className="w-card" style={{ padding: 20 }}>
                       <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--w-muted)' }}>
-                        Attendance
+                        {t('attendance')}
                       </div>
                       <div
                         className="w-num"
@@ -1888,13 +1959,13 @@ export default function WorkerView() {
                           lineHeight: 1.15,
                         }}
                       >
-                        {metrics.presentDays} {metrics.presentDays === 1 ? 'day' : 'days'}
+                        {metrics.presentDays} {metrics.presentDays === 1 ? t('day') : t('days')}
                       </div>
                       <div
                         className="w-num"
                         style={{ fontSize: 14, fontWeight: 700, color: 'var(--w-muted)', marginTop: 4 }}
                       >
-                        Present{metrics.leaveDays > 0 ? ` · ${metrics.leaveDays} leave` : ''}
+                        {t('present')}{metrics.leaveDays > 0 ? ` · ${metrics.leaveDays} ${t('leave')}` : ''}
                       </div>
                       {lunchSchedule && (
                         <div
@@ -1910,9 +1981,56 @@ export default function WorkerView() {
                           }}
                         >
                           <Clock size={12} />
-                          <span>Lunch {formatLunchWindowLabel(lunchSchedule)}</span>
+                          <span>{t('lunch')} {formatLunchWindowLabel(lunchSchedule)}</span>
                         </div>
                       )}
+                    </div>
+                  </div>
+
+                  {/* Language Picker Card */}
+                  <div className="w-card" style={{ padding: '16px 20px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+                      <div
+                        style={{
+                          width: 36,
+                          height: 36,
+                          borderRadius: 10,
+                          background: 'var(--w-tab-soft)',
+                          color: 'var(--w-tab-accent)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flexShrink: 0,
+                        }}
+                      >
+                        <Globe size={18} />
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: 15.5, fontWeight: 800, color: 'var(--w-ink)' }}>
+                          {t('language')}
+                        </div>
+                        <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--w-muted)' }}>
+                          {t('languageSub')}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="w-lang-grid" role="radiogroup" aria-label={t('language')}>
+                      {LANGUAGES.map((l) => {
+                        const active = lang === l.id;
+                        return (
+                          <button
+                            key={l.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            className={`w-lang-card-btn ${active ? 'active' : ''}`}
+                            onClick={() => handleSelectLanguage(l.id)}
+                          >
+                            <span className="w-lang-native">{l.native}</span>
+                            <span className="w-lang-en">{l.label}</span>
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
 
@@ -1948,10 +2066,10 @@ export default function WorkerView() {
                       </div>
                       <div style={{ minWidth: 0 }}>
                         <div style={{ fontSize: 15.5, fontWeight: 800, color: 'var(--w-ink)' }}>
-                          Alerts &amp; reminders
+                          {t('alertsTitle')}
                         </div>
                         <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--w-muted)' }}>
-                          Task reminders, overdue alerts &amp; notices
+                          {t('alertsSub')}
                         </div>
                       </div>
                     </div>
@@ -1997,10 +2115,10 @@ export default function WorkerView() {
                       </div>
                       <div style={{ minWidth: 0 }}>
                         <div style={{ fontSize: 15.5, fontWeight: 800, color: 'var(--w-ink)' }}>
-                          Ask leave
+                          {t('askLeave')}
                         </div>
                         <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--w-muted)' }}>
-                          Request days off &amp; hand over tasks
+                          {t('askLeaveSub')}
                         </div>
                       </div>
                     </div>
@@ -2010,7 +2128,7 @@ export default function WorkerView() {
                   {leaves.length > 0 && (
                     <div className="w-card" style={{ padding: '14px 16px' }}>
                       <div style={{ fontSize: 13.5, fontWeight: 900, color: 'var(--w-ink)', marginBottom: 10 }}>
-                        My leave requests
+                        {t('myLeaveRequests')}
                       </div>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                         {leaves.slice(0, 5).map((lv) => (
