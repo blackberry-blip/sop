@@ -832,7 +832,7 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
           const rev = c ? getCompletionReview(c) : null;
           if (c?.completed_at && rev?.status !== 'rejected') {
             doneTotal += 1;
-            if (!rev?.status || rev.status === 'pending') pendingReviewCount += 1;
+            if (rev?.status !== 'approved') pendingReviewCount += 1;
           }
         });
     });
@@ -859,12 +859,13 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
       const dKey = dayKeyFor(sop.type);
       const department = getSopDepartment(sop);
       completions.forEach((c) => {
-        if (c.sop_id !== sop.id || c.day_key !== dKey || !c.completed_at) return;
+        if (c.sop_id !== sop.id || !c.completed_at) return;
+        if (sop.type !== 'onetime' && c.day_key !== dKey) return;
         const worker = workerById.get(c.worker_id);
         if (!worker) return;
         const rev = getCompletionReview(c);
-        if (rev?.status && rev.status !== 'pending') return;
-        const key = `${c.id || `${sop.id}-${worker.id}-${dKey}`}`;
+        if (rev?.status === 'approved' || rev?.status === 'rejected') return;
+        const key = `${c.id || `${sop.id}-${worker.id}-${c.day_key || dKey}`}`;
         if (seen.has(key)) return;
         seen.add(key);
         items.push({
@@ -971,7 +972,7 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
               // waiting redo
             } else if (c?.completed_at) {
               doneTotal += 1;
-              if (!rev?.status || rev.status === 'pending') pendingReviewTasks += 1;
+              if (rev?.status !== 'approved') pendingReviewTasks += 1;
             } else if (isTaskOverdue(sop, c)) {
               delayedTasks += 1;
             }
@@ -1002,8 +1003,8 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
   });
 
   const navItems = [
-    { id: 'today', label: 'Home', icon: LayoutGrid },
-    { id: 'tasks', label: 'Tasks', icon: ClipboardCheck, badge: mgrTodayStats.pendingReviewCount },
+    { id: 'today', label: 'Home', icon: LayoutGrid, badge: pendingReviewItems.length },
+    { id: 'tasks', label: 'Tasks', icon: ClipboardCheck },
     { id: 'team', label: 'Team', icon: Users },
     { id: 'sops', label: 'SOPs', icon: ClipboardList },
   ];

@@ -478,7 +478,7 @@ export default function OwnerView() {
             redoTasks += 1;
           } else if (c?.completed_at) {
             doneTasks += 1;
-            if (!rev?.status || rev.status === 'pending') pendingReviewTasks += 1;
+            if (rev?.status !== 'approved') pendingReviewTasks += 1;
           } else if (isTaskOverdue(sop, c)) {
             delayedTasks += 1;
           }
@@ -640,7 +640,9 @@ export default function OwnerView() {
     return total ? Math.round((done / total) * 100) : 0;
   }, [managerSops, completions]);
 
-  const pendingManagerReviews = managerReviewItems.filter((i) => !i.review?.status || i.review.status === 'pending').length;
+  const pendingManagerReviews = managerReviewItems.filter(
+    (i) => i.review?.status !== 'approved' && i.review?.status !== 'rejected'
+  ).length;
   const managerLeaveRequests = useMemo(
     () => leaves.filter((lv) => managerIdSet.has(lv.worker_id)),
     [leaves, managerIdSet]
