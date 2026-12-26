@@ -9,6 +9,7 @@ import {
   Smile,
   ThumbsUp,
   ClipboardCheck,
+  Briefcase,
 } from 'lucide-react';
 import { todayKey } from '../lib/api.js';
 import { computeWorkerMetrics } from '../lib/workerStats.js';
@@ -21,6 +22,7 @@ import {
   formatLunchWindowLabel,
   getTodayLunchReturn,
 } from '../lib/lunchBreak.js';
+import { getOpenToWorkStatus } from '../lib/workPassport.js';
 
 const toDateKey = (y, m, d) =>
   `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
@@ -284,6 +286,12 @@ export default function StaffDetailsModal({
                 <div className="m-staff-phone w-num">
                   <Phone size={12} />
                   <span>{worker.phone}</span>
+                </div>
+              )}
+              {getOpenToWorkStatus(worker).openToWork && (
+                <div className="wp-manager-open-badge">
+                  <Briefcase size={11} strokeWidth={2.5} />
+                  <span>Open to work</span>
                 </div>
               )}
             </div>

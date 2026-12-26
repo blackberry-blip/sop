@@ -20,11 +20,15 @@ import {
   X,
   Globe,
   Camera,
+  Briefcase,
+  Share2,
+  Copy,
+  Printer,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
 import { supabase } from '../lib/supabase.js';
 import { todayKey, dayKeyFor, computeProgress } from '../lib/api.js';
-import { computeWorkerMetrics } from '../lib/workerStats.js';
+import { computeWorkerMetrics, computeStaffRatingTrend } from '../lib/workerStats.js';
 import { getSopDepartment, getDepartmentColor } from '../lib/departments.js';
 import {
   LANGUAGES,
@@ -106,6 +110,14 @@ import WorkerAttendanceTab from '../components/WorkerAttendanceTab.jsx';
 import WorkerCheckInModal from '../components/WorkerCheckInModal.jsx';
 import PushNotificationsModal from '../components/PushNotificationsModal.jsx';
 import LunchCountdownCard from '../components/LunchCountdownCard.jsx';
+import WorkPassportCard from '../components/WorkPassportCard.jsx';
+import {
+  getOpenToWorkStatus,
+  saveOpenToWorkStatus,
+  buildWorkPassportSnapshot,
+  getWorkPassportUrl,
+  formatPassportShareText,
+} from '../lib/workPassport.js';
 
 const TAB_ORDER = ['tasks', 'query', 'attendance', 'profile'];
 
@@ -177,6 +189,11 @@ export default function WorkerView() {
   const [leaveHandoverIds, setLeaveHandoverIds] = useState([]);
   const [leaveBusy, setLeaveBusy] = useState(false);
   const [leaveErr, setLeaveErr] = useState('');
+  const [openToWork, setOpenToWork] = useState(() => getOpenToWorkStatus(profile).openToWork);
+  const [openToWorkBusy, setOpenToWorkBusy] = useState(false);
+  const [showWorkPassport, setShowWorkPassport] = useState(false);
+  const [includeWorkplace, setIncludeWorkplace] = useState(true);
+  const [passportCopied, setPassportCopied] = useState(false);
   const [loadingData, setLoadingData] = useState(true);
   const [lang, setLang] = useState(() => getSavedLanguage(profile));
   const [showLangMenu, setShowLangMenu] = useState(false);
@@ -1092,6 +1109,81 @@ export default function WorkerView() {
     () => computeWorkerMetrics(sops, completions, profile),
     [sops, completions, profile]
   );
+
+  useEffect(() => {
+    setOpenToWork(getOpenToWorkStatus(profile).openToWork);
+  }, [profile]);
+
+  const ratingTrend30d = useMemo(
+    () =>
+      computeStaffRatingTrend({
+        sops,
+        completions,
+        attendanceLogs,
+        profile,
+        days: 30,
+      }),
+    [sops, completions, attendanceLogs, profile]
+  );
+
+  const workPassportSnapshot = useMemo(
+    () =>
+      buildWorkPassportSnapshot({
+        profile,
+        ratingTrend30d,
+        metrics,
+        attendanceLogs,
+        restaurantName: restaurant?.name || '',
+        includeWorkplace,
+        openToWork,
+      }),
+    [profile, ratingTrend30d, metrics, attendanceLogs, restaurant?.name, includeWorkplace, openToWork]
+  );
+
+  const workPassportUrl = useMemo(
+    () => getWorkPassportUrl(workPassportSnapshot),
+    [workPassportSnapshot]
+  );
+
+  const handleToggleOpenToWork = async () => {
+    if (openToWorkBusy) return;
+    const nextVal = !openToWork;
+    setOpenToWork(nextVal);
+    setOpenToWorkBusy(true);
+    const { error } = await saveOpenToWorkStatus(profile.id, nextVal);
+    if (error) {
+      setOpenToWork(!nextVal);
+    }
+    setOpenToWorkBusy(false);
+  };
+
+  const handleCopyPassportLink = async () => {
+    if (!workPassportUrl) return;
+    try {
+      await navigator.clipboard.writeText(workPassportUrl);
+      setPassportCopied(true);
+      window.setTimeout(() => setPassportCopied(false), 2000);
+    } catch {
+      // ignore clipboard errors in restricted iframes
+    }
+  };
+
+  const handleSharePassport = async () => {
+    const text = formatPassportShareText(workPassportSnapshot, workPassportUrl);
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: `${profile.full_name} — Verified Work Passport`,
+          text,
+          url: workPassportUrl,
+        });
+        return;
+      } catch {
+        // fall through to copy
+      }
+    }
+    await handleCopyPassportLink();
+  };
 
   const canHandover = getWorkerCanHandover(liveProfile);
   const teammateMap = useMemo(() => {
@@ -2324,6 +2416,53 @@ export default function WorkerView() {
                     </div>
                   </div>
 
+                  {/* Phase 1: Verified Work Passport + Transparent Open-to-Work Toggle */}
+                  <section className="w-card wp-profile-panel" aria-label={t('workPassportTitle')}>
+                    <div className="wp-profile-head">
+                      <div className="wp-profile-icon" aria-hidden="true">
+                        <ShieldCheck size={20} strokeWidth={2.4} />
+                      </div>
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div className="wp-profile-title">{t('workPassportTitle')}</div>
+                        <div className="wp-profile-sub">
+                          {ratingTrend30d.avgScore !== null
+                            ? `${ratingTrend30d.avgScore}/100 · ★ ${ratingTrend30d.starRating.toFixed(1)} · ${t('workPassportSub')}`
+                            : t('workPassportSub')}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="wp-toggle-row">
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div className="wp-toggle-label">
+                          <Briefcase size={14} />
+                          <span>{t('openToWorkLabel')}</span>
+                        </div>
+                        <div className="wp-toggle-hint">{t('openToWorkHint')}</div>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={openToWork}
+                        aria-label={t('openToWorkLabel')}
+                        disabled={openToWorkBusy}
+                        className={`wp-switch ${openToWork ? 'is-on' : ''}`}
+                        onClick={handleToggleOpenToWork}
+                      >
+                        <span className="wp-switch-thumb" />
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="w-btn w-btn-primary w-btn-sm wp-open-btn"
+                      onClick={() => setShowWorkPassport(true)}
+                    >
+                      <ShieldCheck size={16} />
+                      <span>{t('viewWorkCard')}</span>
+                    </button>
+                  </section>
+
                   {/* Push Alerts & Reminders Settings */}
                   <button
                     type="button"
@@ -2807,6 +2946,81 @@ export default function WorkerView() {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Shareable Verified Work Passport Modal */}
+      {showWorkPassport && (
+        <div
+          className="w-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('workPassportTitle')}
+          onClick={() => setShowWorkPassport(false)}
+        >
+          <div
+            className="wp-modal-sheet"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="wp-modal-head no-print">
+              <h2 className="w-modal-title" style={{ margin: 0 }}>
+                {t('workPassportTitle')}
+              </h2>
+              <button
+                type="button"
+                className="w-icon-btn"
+                onClick={() => setShowWorkPassport(false)}
+                aria-label="Close"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="wp-modal-scroll">
+              <WorkPassportCard
+                snapshot={workPassportSnapshot}
+                shareUrl={workPassportUrl}
+                avatarUrl={staffPhoto}
+                locale={getLocaleForLang(lang)}
+              />
+            </div>
+
+            <label className="wp-privacy-check no-print">
+              <input
+                type="checkbox"
+                checked={includeWorkplace}
+                onChange={(e) => setIncludeWorkplace(e.target.checked)}
+              />
+              <span>{t('showWorkplaceLabel')}</span>
+            </label>
+
+            <div className="wp-modal-actions no-print">
+              <button
+                type="button"
+                className="wp-action-btn"
+                onClick={handleCopyPassportLink}
+              >
+                {passportCopied ? <Check size={15} /> : <Copy size={15} />}
+                <span>{passportCopied ? t('linkCopied') : t('copyLink')}</span>
+              </button>
+              <button
+                type="button"
+                className="wp-action-btn"
+                onClick={() => window.print()}
+              >
+                <Printer size={15} />
+                <span>{t('printCard')}</span>
+              </button>
+              <button
+                type="button"
+                className="wp-action-btn is-primary"
+                onClick={handleSharePassport}
+              >
+                <Share2 size={15} />
+                <span>{t('shareCard')}</span>
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

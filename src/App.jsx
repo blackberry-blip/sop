@@ -16,6 +16,7 @@ import OwnerView from './pages/OwnerView.jsx';
 import ManagerView from './pages/ManagerView.jsx';
 import WorkerView from './pages/WorkerView.jsx';
 import PublicQrPage from './pages/PublicQrPage.jsx';
+import PublicPassportPage from './pages/PublicPassportPage.jsx';
 import PrivacyPolicyPage from './components/PrivacyPolicyPage.jsx';
 import PermissionsOnboardingModal from './components/PermissionsOnboardingModal.jsx';
 
@@ -193,6 +194,10 @@ export default function App() {
       }
     }
     return <PublicQrPage routeOutletId={routeOutletId} />;
+  }
+
+  if (location.pathname === '/passport' || location.pathname.startsWith('/passport/')) {
+    return <PublicPassportPage />;
   }
 
   if (location.pathname === '/hihi' || location.pathname.startsWith('/hihi/')) {

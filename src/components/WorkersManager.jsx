@@ -18,6 +18,7 @@ import {
   History,
   ArrowRightLeft,
   CalendarOff,
+  Briefcase,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase.js';
 import { createWorker, todayKey } from '../lib/api.js';
@@ -51,6 +52,7 @@ import {
   formatCountdownClock,
   LUNCH_CHANGED_EVENT,
 } from '../lib/lunchBreak.js';
+import { getOpenToWorkStatus, OPEN_TO_WORK_EVENT } from '../lib/workPassport.js';
 import {
   getWorkerShift,
   saveWorkerShift,
@@ -207,17 +209,22 @@ export default function WorkersManager({
       setNowTick(Date.now());
     };
     const onHandover = () => setHandoverTick((t) => t + 1);
+    const onOpenToWork = () => setNowTick(Date.now());
     window.addEventListener(LUNCH_CHANGED_EVENT, onLunch);
     window.addEventListener(SHIFT_CHANGED_EVENT, onShift);
     window.addEventListener(HANDOVERS_CHANGED_EVENT, onHandover);
+    window.addEventListener(OPEN_TO_WORK_EVENT, onOpenToWork);
     window.addEventListener('storage', onLunch);
     window.addEventListener('storage', onShift);
+    window.addEventListener('storage', onOpenToWork);
     return () => {
       window.removeEventListener(LUNCH_CHANGED_EVENT, onLunch);
       window.removeEventListener(SHIFT_CHANGED_EVENT, onShift);
       window.removeEventListener(HANDOVERS_CHANGED_EVENT, onHandover);
+      window.removeEventListener(OPEN_TO_WORK_EVENT, onOpenToWork);
       window.removeEventListener('storage', onLunch);
       window.removeEventListener('storage', onShift);
+      window.removeEventListener('storage', onOpenToWork);
     };
   }, []);
 
@@ -1281,6 +1288,15 @@ export default function WorkersManager({
                           {isOvertime && shiftEval?.overtimeLabel && (
                             <span className="m-team-pill w-num is-ot-pill">
                               OT
+                            </span>
+                          )}
+                          {getOpenToWorkStatus(w).openToWork && (
+                            <span
+                              className="m-team-pill is-open-to-work"
+                              title="Staff marked themselves Open to work"
+                            >
+                              <Briefcase size={9} strokeWidth={2.7} />
+                              <span>Open to work</span>
                             </span>
                           )}
                         </div>
