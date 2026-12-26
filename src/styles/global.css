@@ -1445,11 +1445,10 @@ body {
   background: #16a34a;
 }
 .w-legend-dot.leave {
-  background: #6b6b66;
+  background: #d97706;
 }
 .w-legend-dot.absent {
-  background: #fca5a5;
-  border: 1px solid #ef4444;
+  background: #dc2626;
 }
 .w-legend-dot.today {
   background: #ffffff;
@@ -14258,3 +14257,367 @@ select.obm-input {
 .m-team-card-handed-badge:active {
   transform: scale(0.95);
 }
+
+/* ==================== Attendance Split Layout: Progress Visual + Compact Calendar ==================== */
+.w-att-split-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.88fr) minmax(0, 1.12fr);
+  gap: 10px;
+  align-items: stretch;
+}
+
+@media (min-width: 640px) {
+  .w-att-split-grid {
+    grid-template-columns: minmax(220px, 0.9fr) minmax(0, 1.1fr);
+    gap: 14px;
+  }
+}
+
+@media (max-width: 335px) {
+  .w-att-split-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.w-att-progress-card,
+.w-att-compact-cal {
+  background: rgba(255, 255, 255, 0.78);
+  border: 1.5px solid rgba(20, 20, 20, 0.1);
+  border-radius: 20px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  box-shadow: 0 8px 20px rgba(15, 28, 24, 0.05);
+}
+
+@media (min-width: 640px) {
+  .w-att-progress-card,
+  .w-att-compact-cal {
+    padding: 16px;
+  }
+}
+
+.w-att-card-kicker {
+  font-size: 11px;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--w-muted);
+  text-align: center;
+  margin-bottom: 6px;
+}
+
+.w-att-ring-wrap {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  margin: 2px auto 8px;
+  flex-shrink: 0;
+}
+
+@media (min-width: 640px) {
+  .w-att-ring-wrap {
+    width: 120px;
+    height: 120px;
+    margin: 4px auto 12px;
+  }
+}
+
+.w-att-ring-svg {
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+  display: block;
+}
+
+.w-att-ring-track {
+  fill: none;
+  stroke: rgba(20, 20, 20, 0.08);
+  stroke-width: 10;
+}
+
+.w-att-ring-seg {
+  fill: none;
+  stroke-width: 10;
+  stroke-linecap: butt;
+  transition: stroke-dasharray 0.35s var(--w-ease), stroke-dashoffset 0.35s var(--w-ease);
+}
+
+.w-att-ring-seg.is-present {
+  stroke: #16a34a;
+}
+
+.w-att-ring-seg.is-leave {
+  stroke: #d97706;
+}
+
+.w-att-ring-seg.is-absent {
+  stroke: #dc2626;
+}
+
+.w-att-ring-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  pointer-events: none;
+}
+
+.w-att-ring-center strong {
+  font-size: 21px;
+  font-weight: 900;
+  line-height: 1;
+  color: var(--w-ink);
+  letter-spacing: -0.02em;
+}
+
+@media (min-width: 640px) {
+  .w-att-ring-center strong {
+    font-size: 26px;
+  }
+}
+
+.w-att-ring-center span {
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--w-muted);
+  margin-top: 2px;
+}
+
+.w-att-mini-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 10px;
+}
+
+.w-att-mini-stat {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--w-muted);
+  background: rgba(20, 20, 20, 0.04);
+  border-radius: 10px;
+  padding: 5px 8px;
+}
+
+.w-att-mini-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.w-att-mini-dot.is-present { background: #16a34a; }
+.w-att-mini-dot.is-absent { background: #dc2626; }
+.w-att-mini-dot.is-leave { background: #d97706; }
+
+.w-att-mini-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.w-att-mini-stat strong {
+  color: var(--w-ink);
+  font-size: 12.5px;
+  font-weight: 900;
+}
+
+.w-att-mini-bars-wrap {
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid rgba(20, 20, 20, 0.08);
+}
+
+.w-att-mini-bars-title {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--w-muted);
+  text-align: center;
+  margin-bottom: 6px;
+}
+
+.w-att-mini-bars {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(18px, 1fr));
+  gap: 5px;
+  align-items: end;
+}
+
+.w-att-mini-bar-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.w-att-mini-bar-val {
+  font-size: 10px;
+  font-weight: 900;
+  color: var(--w-ink);
+  line-height: 1;
+}
+
+.w-att-mini-bar-track {
+  width: 100%;
+  max-width: 18px;
+  height: 36px;
+  border-radius: 6px;
+  background: rgba(20, 20, 20, 0.08);
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+}
+
+.w-att-mini-bar-fill {
+  width: 100%;
+  border-radius: 6px;
+  background: #16a34a;
+  transition: height 0.3s var(--w-ease);
+}
+
+.w-att-mini-bar-lbl {
+  font-size: 9.5px;
+  font-weight: 800;
+  color: var(--w-muted);
+  line-height: 1;
+}
+
+/* Compact Calendar overrides */
+.w-cal-nav.is-compact {
+  margin-bottom: 8px;
+  gap: 4px;
+}
+
+.w-cal-nav-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  border: 1px solid rgba(20, 20, 20, 0.1);
+  background: rgba(255, 255, 255, 0.85);
+  color: var(--w-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.14s ease, transform 0.12s ease;
+}
+
+.w-cal-nav-btn:active {
+  transform: scale(0.92);
+}
+
+.w-cal-month.is-compact {
+  font-size: 13.5px;
+  font-weight: 900;
+  color: var(--w-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (min-width: 640px) {
+  .w-cal-month.is-compact {
+    font-size: 15px;
+  }
+}
+
+.w-cal-weekdays.is-compact {
+  margin-bottom: 4px;
+  gap: 3px;
+}
+
+.w-cal-wd.is-compact {
+  font-size: 9.5px;
+  font-weight: 800;
+  color: var(--w-muted);
+  padding: 1px 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.w-cal-grid.is-compact {
+  gap: 3px;
+}
+
+@media (min-width: 640px) {
+  .w-cal-weekdays.is-compact,
+  .w-cal-grid.is-compact {
+    gap: 5px;
+  }
+}
+
+.w-cal-day.is-compact {
+  aspect-ratio: 1 / 1;
+  min-width: 0;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+@media (min-width: 640px) {
+  .w-cal-day.is-compact {
+    border-radius: 10px;
+    font-size: 12.5px;
+  }
+}
+
+.w-cal-day.is-compact.leave {
+  background: #d97706;
+  border-color: #b45309;
+}
+
+.w-cal-day.is-compact.today.present,
+.w-cal-day.is-compact.today.leave,
+.w-cal-day.is-compact.today.absent {
+  box-shadow: 0 0 0 1.5px #ffffff, 0 0 0 3px #141414;
+}
+
+.w-cal-day.is-compact.selected {
+  box-shadow: 0 0 0 1.5px #ffffff, 0 0 0 3px var(--w-tab-accent);
+}
+
+.w-cal-legend.is-compact {
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin-top: 9px;
+  margin-bottom: 8px;
+  font-size: 10px;
+}
+
+.w-cal-legend.is-compact .w-legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+}
+
+.w-cal-detail.is-compact {
+  margin-top: auto;
+  padding: 7px 9px;
+  border-radius: 11px;
+  font-size: 11px;
+  gap: 4px 8px;
+  flex-wrap: wrap;
+}
+
+.w-cal-detail-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 800;
+}
+

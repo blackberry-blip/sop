@@ -3,9 +3,6 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  CalendarCheck2,
-  CalendarX2,
-  CalendarOff,
   Calendar,
   QrCode,
   LogOut,
@@ -199,8 +196,8 @@ export default function WorkerAttendanceTab({
     return dt.toLocaleDateString(locale, { weekday: 'short' });
   };
 
-  const monthTitle = new Date(viewYear, viewMonth, 1).toLocaleDateString(locale, {
-    month: 'long',
+  const monthTitleShort = new Date(viewYear, viewMonth, 1).toLocaleDateString(locale, {
+    month: 'short',
     year: 'numeric',
   });
 
@@ -307,199 +304,242 @@ export default function WorkerAttendanceTab({
         </div>
       </section>
 
-      {/* Summary Boxes */}
-      <div
-        className={`w-att-summary-grid ${hasAnyLeave ? 'has-leave' : ''}`}
-        style={{ marginBottom: 0 }}
-      >
-        <div className="w-att-stat">
-          <div className="w-att-stat-label">
-            <CalendarCheck2 size={15} color="#16a34a" />
-            <span>{t('present')}</span>
-          </div>
-          <div className="w-att-stat-val w-num" style={{ color: '#065f46' }}>
-            {calendarData.monthPresent} {calendarData.monthPresent === 1 ? t('day') : t('days')}
-          </div>
-        </div>
+      {/* Side-by-side Graphical Progress (left) + Compact Monthly Calendar (right) */}
+      <section className="w-att-split-grid" aria-label={t('attendance')}>
+        {/* Left: Graphical Progress Card */}
+        <div className="w-att-progress-card">
+          <div className="w-att-card-kicker">{monthTitleShort}</div>
 
-        <div className="w-att-stat">
-          <div className="w-att-stat-label">
-            <CalendarX2 size={15} color="#dc2626" />
-            <span>{t('absent')}</span>
-          </div>
-          <div className="w-att-stat-val w-num" style={{ color: '#dc2626' }}>
-            {calendarData.monthAbsent} {calendarData.monthAbsent === 1 ? t('day') : t('days')}
-          </div>
-        </div>
-
-        {hasAnyLeave && (
-          <div className="w-att-stat leave">
-            <div className="w-att-stat-label">
-              <CalendarOff size={15} color="var(--w-amber)" />
-              <span>{t('leave')}</span>
-            </div>
-            <div className="w-att-stat-val w-num" style={{ color: 'var(--w-amber)' }}>
-              {calendarData.monthLeave || metrics?.leaveDays || 0}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Full Monthly Attendance Calendar */}
-      <div className="w-cal-card">
-        <div className="w-cal-nav">
-          <button
-            type="button"
-            className="w-icon-btn"
-            onClick={prevMonth}
-            aria-label="Previous month"
-          >
-            <ChevronLeft size={20} />
-          </button>
-          <div className="w-cal-month">{monthTitle}</div>
-          <button
-            type="button"
-            className="w-icon-btn"
-            onClick={nextMonth}
-            aria-label="Next month"
-          >
-            <ChevronRight size={20} />
-          </button>
-        </div>
-
-        <div className="w-cal-weekdays">
-          {weekdays.map((wd, idx) => (
-            <div key={idx} className="w-cal-wd">
-              {wd}
-            </div>
-          ))}
-        </div>
-
-        <div className="w-cal-grid">
-          {calendarData.cells.map((cell) => {
-            if (cell.empty) return <div key={cell.key} />;
-            const isSelected = selectedKey === cell.key;
+          {(() => {
+            const total = calendarData.monthPresent + calendarData.monthAbsent + calendarData.monthLeave;
+            const r = 42;
+            const circ = 2 * Math.PI * r;
+            const presentFrac = total > 0 ? calendarData.monthPresent / total : 0;
+            const leaveFrac = total > 0 ? calendarData.monthLeave / total : 0;
+            const absentFrac = total > 0 ? calendarData.monthAbsent / total : 0;
+            const presentLen = presentFrac * circ;
+            const leaveLen = leaveFrac * circ;
+            const absentLen = absentFrac * circ;
             return (
-              <button
-                key={cell.key}
-                type="button"
-                onClick={() => setSelectedKey(cell.key)}
-                className={[
-                  'w-cal-day',
-                  'w-num',
-                  cell.status === 'present' ? 'present' : '',
-                  cell.status === 'absent' ? 'absent' : '',
-                  cell.status === 'leave' ? 'leave' : '',
-                  cell.isToday ? 'today' : '',
-                  cell.isFuture ? 'future' : '',
-                  isSelected ? 'selected' : '',
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-                aria-label={`${formatSelectedLabel(cell.key, locale)}, ${
-                  cell.status === 'present'
-                    ? t('present')
-                    : cell.status === 'absent'
-                    ? t('absent')
-                    : cell.status === 'leave'
-                    ? t('leave')
-                    : t('noRecord')
-                }`}
-              >
-                {cell.day}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="w-cal-legend">
-          <span className="w-legend-item">
-            <span className="w-legend-dot present" />
-            {t('present')}
-          </span>
-          <span className="w-legend-item">
-            <span className="w-legend-dot absent" />
-            {t('absent')}
-          </span>
-          {hasAnyLeave && (
-            <span className="w-legend-item">
-              <span className="w-legend-dot leave" />
-              {t('leave')}
-            </span>
-          )}
-          <span className="w-legend-item">
-            <span className="w-legend-dot today" />
-            {t('today')}
-          </span>
-        </div>
-
-        <div className="w-cal-detail w-num" style={{ flexWrap: 'wrap' }}>
-          <strong>{formatSelectedLabel(selectedKey, locale)}</strong>
-          <span
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 5,
-              color:
-                selectedStatus === 'present'
-                  ? '#065f46'
-                  : selectedStatus === 'absent'
-                  ? '#dc2626'
-                  : 'var(--w-muted)',
-            }}
-          >
-            {selectedLog ? (
-              <>
-                <Clock size={13} />
-                <span>
-                  {t('inShort')} {formatTime(selectedLog.checked_in_at, locale)}
-                  {selectedLog.checked_out_at ? ` · ${t('outShort')} ${formatTime(selectedLog.checked_out_at, locale)}` : ''}
-                  {selectedEarly?.isEarly ? ` · ${t('earlyShort')} (${selectedEarly.earlyLabel})` : ''}
-                </span>
-              </>
-            ) : selectedStatus === 'present' ? (
-              selectedDetail?.completedCount > 0
-                ? `${t('present')} · ${selectedDetail.completedCount} ${
-                    selectedDetail.completedCount === 1 ? t('taskSingle') : t('taskPlural')
-                  }`
-                : `${t('present')} · ${selectedDetail?.stepsDone || 0} ${t('stepsDoneShort')}`
-            ) : selectedStatus === 'absent' ? (
-              t('absent')
-            ) : selectedStatus === 'leave' ? (
-              t('onLeave')
-            ) : (
-              t('noRecord')
-            )}
-          </span>
-        </div>
-      </div>
-
-      {/* Weekly Presence Bar Chart */}
-      <div className="w-cal-card">
-        <div className="w-chart-head">
-          <span style={{ fontWeight: 800, fontSize: 15 }}>{t('weeklyPresence')}</span>
-          <span className="w-num" style={{ fontWeight: 800, fontSize: 14, color: 'var(--w-green-ink)' }}>
-            {calendarData.presencePct}% {t('thisMonth')}
-          </span>
-        </div>
-        <div className="w-bar-chart" aria-label={t('weeklyPresence')}>
-          {calendarData.weeks.map((w) => {
-            const pct = w.total > 0 ? Math.round((w.present / w.total) * 100) : 0;
-            return (
-              <div key={w.label} className="w-bar-col">
-                <div className="w-bar-val w-num">{w.present}</div>
-                <div className="w-bar-track">
-                  <div
-                    className="w-bar-fill"
-                    style={{ height: `${w.present > 0 ? Math.max(18, pct) : 4}%` }}
-                  />
+              <div className="w-att-ring-wrap">
+                <svg
+                  className="w-att-ring-svg"
+                  viewBox="0 0 108 108"
+                  role="img"
+                  aria-label={`${calendarData.presencePct}% ${t('thisMonth')}`}
+                >
+                  <circle cx="54" cy="54" r={r} className="w-att-ring-track" />
+                  {absentLen > 0 && (
+                    <circle
+                      cx="54"
+                      cy="54"
+                      r={r}
+                      className="w-att-ring-seg is-absent"
+                      strokeDasharray={`${absentLen} ${circ}`}
+                      strokeDashoffset={-(presentLen + leaveLen)}
+                    />
+                  )}
+                  {leaveLen > 0 && (
+                    <circle
+                      cx="54"
+                      cy="54"
+                      r={r}
+                      className="w-att-ring-seg is-leave"
+                      strokeDasharray={`${leaveLen} ${circ}`}
+                      strokeDashoffset={-presentLen}
+                    />
+                  )}
+                  {presentLen > 0 && (
+                    <circle
+                      cx="54"
+                      cy="54"
+                      r={r}
+                      className="w-att-ring-seg is-present"
+                      strokeDasharray={`${presentLen} ${circ}`}
+                      strokeDashoffset={0}
+                    />
+                  )}
+                </svg>
+                <div className="w-att-ring-center">
+                  <strong className="w-num">{calendarData.presencePct}%</strong>
+                  <span>{t('present')}</span>
                 </div>
-                <div className="w-bar-lbl">{w.label}</div>
               </div>
             );
-          })}
+          })()}
+
+          <div className="w-att-mini-stats w-num">
+            <div className="w-att-mini-stat">
+              <span className="w-att-mini-dot is-present" />
+              <span className="w-att-mini-label">{t('present')}</span>
+              <strong>{calendarData.monthPresent}</strong>
+            </div>
+            <div className="w-att-mini-stat">
+              <span className="w-att-mini-dot is-absent" />
+              <span className="w-att-mini-label">{t('absent')}</span>
+              <strong>{calendarData.monthAbsent}</strong>
+            </div>
+            {hasAnyLeave && (
+              <div className="w-att-mini-stat">
+                <span className="w-att-mini-dot is-leave" />
+                <span className="w-att-mini-label">{t('leave')}</span>
+                <strong>{calendarData.monthLeave || metrics?.leaveDays || 0}</strong>
+              </div>
+            )}
+          </div>
+
+          <div className="w-att-mini-bars-wrap">
+            <div className="w-att-mini-bars-title">{t('weeklyPresence')}</div>
+            <div className="w-att-mini-bars" aria-label={t('weeklyPresence')}>
+              {calendarData.weeks.map((w) => {
+                const pct = w.total > 0 ? Math.round((w.present / w.total) * 100) : 0;
+                return (
+                  <div key={w.label} className="w-att-mini-bar-col">
+                    <span className="w-att-mini-bar-val w-num">{w.present}</span>
+                    <div className="w-att-mini-bar-track">
+                      <div
+                        className="w-att-mini-bar-fill"
+                        style={{ height: `${w.present > 0 ? Math.max(20, pct) : 6}%` }}
+                      />
+                    </div>
+                    <span className="w-att-mini-bar-lbl">{w.label}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         </div>
-      </div>
+
+        {/* Right: Compact Monthly Attendance Calendar */}
+        <div className="w-att-compact-cal">
+          <div className="w-cal-nav is-compact">
+            <button
+              type="button"
+              className="w-cal-nav-btn"
+              onClick={prevMonth}
+              aria-label="Previous month"
+            >
+              <ChevronLeft size={16} />
+            </button>
+            <div className="w-cal-month is-compact">{monthTitleShort}</div>
+            <button
+              type="button"
+              className="w-cal-nav-btn"
+              onClick={nextMonth}
+              aria-label="Next month"
+            >
+              <ChevronRight size={16} />
+            </button>
+          </div>
+
+          <div className="w-cal-weekdays is-compact">
+            {weekdays.map((wd, idx) => (
+              <div key={idx} className="w-cal-wd is-compact" title={wd}>
+                {lang === 'en' ? String(wd || '').charAt(0) : wd}
+              </div>
+            ))}
+          </div>
+
+          <div className="w-cal-grid is-compact">
+            {calendarData.cells.map((cell) => {
+              if (cell.empty) return <div key={cell.key} />;
+              const isSelected = selectedKey === cell.key;
+              return (
+                <button
+                  key={cell.key}
+                  type="button"
+                  onClick={() => setSelectedKey(cell.key)}
+                  className={[
+                    'w-cal-day',
+                    'is-compact',
+                    'w-num',
+                    cell.status === 'present' ? 'present' : '',
+                    cell.status === 'absent' ? 'absent' : '',
+                    cell.status === 'leave' ? 'leave' : '',
+                    cell.isToday ? 'today' : '',
+                    cell.isFuture ? 'future' : '',
+                    isSelected ? 'selected' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                  aria-label={`${formatSelectedLabel(cell.key, locale)}, ${
+                    cell.status === 'present'
+                      ? t('present')
+                      : cell.status === 'absent'
+                      ? t('absent')
+                      : cell.status === 'leave'
+                      ? t('leave')
+                      : t('noRecord')
+                  }`}
+                >
+                  {cell.day}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="w-cal-legend is-compact">
+            <span className="w-legend-item">
+              <span className="w-legend-dot present" />
+              {t('present')}
+            </span>
+            <span className="w-legend-item">
+              <span className="w-legend-dot absent" />
+              {t('absent')}
+            </span>
+            {hasAnyLeave && (
+              <span className="w-legend-item">
+                <span className="w-legend-dot leave" />
+                {t('leave')}
+              </span>
+            )}
+            <span className="w-legend-item">
+              <span className="w-legend-dot today" />
+              {t('today')}
+            </span>
+          </div>
+
+          <div className="w-cal-detail is-compact w-num">
+            <strong>{formatSelectedLabel(selectedKey, locale)}</strong>
+            <span
+              className="w-cal-detail-status"
+              style={{
+                color:
+                  selectedStatus === 'present'
+                    ? '#065f46'
+                    : selectedStatus === 'absent'
+                    ? '#dc2626'
+                    : selectedStatus === 'leave'
+                    ? '#b45309'
+                    : 'var(--w-muted)',
+              }}
+            >
+              {selectedLog ? (
+                <>
+                  <Clock size={12} />
+                  <span>
+                    {t('inShort')} {formatTime(selectedLog.checked_in_at, locale)}
+                    {selectedLog.checked_out_at ? ` · ${t('outShort')} ${formatTime(selectedLog.checked_out_at, locale)}` : ''}
+                    {selectedEarly?.isEarly ? ` · ${t('earlyShort')}` : ''}
+                  </span>
+                </>
+              ) : selectedStatus === 'present' ? (
+                selectedDetail?.completedCount > 0
+                  ? `${t('present')} · ${selectedDetail.completedCount} ${
+                      selectedDetail.completedCount === 1 ? t('taskSingle') : t('taskPlural')
+                    }`
+                  : `${t('present')} · ${selectedDetail?.stepsDone || 0} ${t('stepsDoneShort')}`
+              ) : selectedStatus === 'absent' ? (
+                t('absent')
+              ) : selectedStatus === 'leave' ? (
+                t('onLeave')
+              ) : (
+                t('noRecord')
+              )}
+            </span>
+          </div>
+        </div>
+      </section>
 
       {/* Upcoming Holidays */}
       {holidays.length > 0 && (
