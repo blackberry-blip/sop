@@ -400,18 +400,27 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
       if (newestOpen) {
         const w = workersRef.current.find((x) => x.id === newestOpen.worker_id);
         const msgText = String(newestOpen.message || '');
-        const isOverdue = msgText.startsWith('Overdue task:');
         const isLunchLate = msgText.startsWith('Lunch break overdue:');
+        const isOverdue = msgText.startsWith('Overdue task:');
+        const staffName = w?.full_name || 'Staff';
+        const winMatch = msgText.match(/Scheduled lunch \(([^,)]+)/i);
         const title = isLunchLate
-          ? `Lunch late: ${w?.full_name || 'Staff'}`
+          ? `Late lunch - ${staffName}`
           : isOverdue
-          ? `Delayed work: ${w?.full_name || 'Staff'}`
-          : `New query from ${w?.full_name || 'Staff'}`;
+          ? `Overdue task - ${staffName}`
+          : `New query - ${staffName}`;
+        const body = isLunchLate
+          ? winMatch
+            ? `Lunch time ended (${winMatch[1].trim()}). Not checked back in yet.`
+            : 'Lunch time ended. Not checked back in yet.'
+          : isOverdue
+          ? msgText.replace(/^Overdue task:\s*/i, '').slice(0, 140)
+          : msgText.slice(0, 140);
         emitInAppAlert({
           kind: isOverdue || isLunchLate ? 'manager_overdue' : 'query_created',
           dedupeKey: `query-${newestOpen.id}`,
           title,
-          body: msgText.replace(/^Overdue task:\s*/i, '').slice(0, 180),
+          body,
           url: '/?tab=inbox',
         });
       }

@@ -57,6 +57,7 @@ export async function syncLunchBreakNotification({
   status,
   force = false,
   nowMs = Date.now(),
+  labels = {},
 } = {}) {
   if (!canUseOsNotifications() || Notification.permission !== 'granted') return false;
 
@@ -82,8 +83,10 @@ export async function syncLunchBreakNotification({
     ? `+${formatCountdownClock(status.overdueMs)}`
     : formatCountdownClock(status.remainingMs);
 
-  const title = `Lunch from ${status.startLabel}`;
-  const body = isOverdue ? `Late ${timeText}` : `${timeText} left`;
+  const title = labels.title || `Lunch · ${status.startLabel}`;
+  const latePrefix = labels.latePrefix || 'Late';
+  const leftSuffix = labels.leftSuffix || 'left';
+  const body = isOverdue ? `${latePrefix} ${timeText}` : `${timeText} ${leftSuffix}`;
 
   const options = {
     body,

@@ -629,14 +629,22 @@ export default function WorkerView() {
         phase === 'overdue'
           ? `Lunch overdue (${clock}) — Churmuri Task`
           : `Lunch ${clock} left — Churmuri Task`;
-      syncLunchBreakNotification({ status: lunchStatus, nowMs: nowTick });
+      syncLunchBreakNotification({
+        status: lunchStatus,
+        nowMs: nowTick,
+        labels: {
+          title: `${t('lunchBreak')} · ${lunchStatus.startLabel}`,
+          latePrefix: t('overdue'),
+          leftSuffix: t('remaining'),
+        },
+      });
     } else {
       if (document.title !== defaultTitleRef.current) {
         document.title = defaultTitleRef.current;
       }
       closeLunchBreakNotification();
     }
-  }, [lunchStatus, lunchReturnedAt, nowTick]);
+  }, [lunchStatus, lunchReturnedAt, nowTick, t]);
 
   useEffect(() => {
     return () => {
@@ -651,9 +659,18 @@ export default function WorkerView() {
     const perm = await requestLunchNotificationPermission();
     setNotifPermission(perm);
     if (perm === 'granted') {
-      await syncLunchBreakNotification({ status: lunchStatus, force: true, nowMs: Date.now() });
+      await syncLunchBreakNotification({
+        status: lunchStatus,
+        force: true,
+        nowMs: Date.now(),
+        labels: {
+          title: `${t('lunchBreak')} · ${lunchStatus.startLabel}`,
+          latePrefix: t('overdue'),
+          leftSuffix: t('remaining'),
+        },
+      });
     }
-  }, [lunchStatus]);
+  }, [lunchStatus, t]);
 
   // Notify staff and auto-raise manager/owner query if lunch timer finishes without QR scan
   useEffect(() => {
@@ -665,8 +682,8 @@ export default function WorkerView() {
       emitInAppAlert({
         kind: 'task_overdue',
         dedupeKey: `lunch-overdue-${alertKey}`,
-        title: 'Lunch time finished',
-        body: 'Please scan the outlet QR right away to check back in from lunch.',
+        title: t('lateLunchTitle'),
+        body: t('lateLunchPendingNoTime'),
         url: '/?tab=tasks&action=lunch_return',
       });
     }
@@ -679,7 +696,7 @@ export default function WorkerView() {
     }).then((didReport) => {
       if (didReport) loadQueries();
     });
-  }, [lunchSchedule, lunchStatus.phase, lunchReturnedAt, profile.id, profile.restaurant_id, queries, loadQueries]);
+  }, [lunchSchedule, lunchStatus.phase, lunchReturnedAt, profile.id, profile.restaurant_id, queries, loadQueries, t]);
 
   // Automatic delayed-task check, manager inbox report, and repeating staff reminders at configured interval
   useEffect(() => {
@@ -722,10 +739,10 @@ export default function WorkerView() {
               emitInAppAlert({
                 kind: 'task_overdue',
                 dedupeKey: `delayed-${alertKey}-${Math.floor(nowMs / repeatMs)}`,
-                title: `Delayed work: ${sop.title}`,
+                title: `${t('overdueTaskTitle')} - ${profile.full_name || ''}`.replace(/\s*-\s*$/, ''),
                 body: dueTime
-                  ? `Was due at ${formatDueTime(dueTime)}. Please complete this task.`
-                  : 'This task is delayed. Please complete it.',
+                  ? t('overdueTaskPendingMsg').replace('{task}', sop.title).replace('{due}', formatDueTime(dueTime))
+                  : t('overdueTaskPendingNoDue').replace('{task}', sop.title),
                 url: `/?tab=tasks&sop=${encodeURIComponent(sop.id)}`,
               });
             }

@@ -117,11 +117,19 @@ export function getQueryAlertSummary(query, workerName = '', labels = {}) {
 
   if (msg.startsWith('Lunch break overdue:')) {
     const label = labels.lateLunch || 'Late lunch';
+    const windowMatch = msg.match(/Scheduled lunch \(([^,)]+)(?:,\s*(\d{4}-\d{2}-\d{2}))?\)/i);
+    const windowLabel = windowMatch ? windowMatch[1].trim() : '';
+    const dayKey = windowMatch?.[2] || '';
+    const detail = windowLabel
+      ? `Lunch time is over (${windowLabel}). Please scan QR to check back in.`
+      : 'Lunch time is over. Please scan QR to check back in.';
     return {
       kind: 'lunch_overdue',
       shortLabel: label,
       title: withName(label),
-      detail: msg.replace(/^Lunch break overdue:\s*/i, ''),
+      windowLabel,
+      dayKey,
+      detail,
       isAlert: true,
     };
   }
@@ -129,12 +137,22 @@ export function getQueryAlertSummary(query, workerName = '', labels = {}) {
   if (msg.startsWith('Overdue task:')) {
     const label = labels.overdueTask || 'Overdue task';
     const taskTitle = extractOverdueTaskTitle(msg);
+    const dueMatch = msg.match(/(?:was due by|Due)\s+([0-9: ]+(?:AM|PM))/i);
+    const dueLabel = dueMatch ? dueMatch[1].trim() : '';
+    const dayMatch = msg.match(/\((\d{4}-\d{2}-\d{2})\)/);
+    const detail = taskTitle
+      ? dueLabel
+        ? `${taskTitle} is due (${dueLabel}). Please finish it soon.`
+        : `${taskTitle} is overdue. Please finish it soon.`
+      : msg.replace(/^Overdue task:\s*/i, '');
     return {
       kind: 'overdue_task',
       shortLabel: label,
       title: withName(label),
       subtitle: taskTitle,
-      detail: msg.replace(/^Overdue task:\s*/i, ''),
+      dueLabel,
+      dayKey: dayMatch?.[1] || '',
+      detail,
       isAlert: true,
     };
   }
@@ -153,6 +171,32 @@ export function getQueryAlertSummary(query, workerName = '', labels = {}) {
     detail: msg,
     isAlert: false,
   };
+}
+
+export function formatCleanAlertMessage(summary, { t, isDone = false, taskLabel = '' } = {}) {
+  if (!summary || !summary.isAlert) return summary?.detail || '';
+  if (summary.kind === 'lunch_overdue') {
+    const win = summary.windowLabel || '';
+    if (isDone) {
+      return win
+        ? t('lateLunchReturnedMsg').replace('{window}', win)
+        : t('lateLunchReturnedNoTime');
+    }
+    return win
+      ? t('lateLunchPendingMsg').replace('{window}', win)
+      : t('lateLunchPendingNoTime');
+  }
+  if (summary.kind === 'overdue_task') {
+    const taskName = taskLabel || summary.subtitle || t('delayedTask');
+    const due = summary.dueLabel || '';
+    if (isDone) {
+      return t('overdueTaskDoneMsg').replace('{task}', taskName);
+    }
+    return due
+      ? t('overdueTaskPendingMsg').replace('{task}', taskName).replace('{due}', due)
+      : t('overdueTaskPendingNoDue').replace('{task}', taskName);
+  }
+  return summary.detail || '';
 }
 
 export function isQueryReplied(query) {

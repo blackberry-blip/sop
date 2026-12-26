@@ -236,8 +236,7 @@ export default function ManagerInbox({
 
                   {isExpanded && (
                     <div className="logs-solid-reason">
-                      <div style={{ fontWeight: 800, marginBottom: 2 }}>{taskTitle}</div>
-                      <div>{cleanMessage(q.message)}</div>
+                      <div>{summary.detail}</div>
                     </div>
                   )}
                 </div>
@@ -312,7 +311,7 @@ export default function ManagerInbox({
 
                 {isExpanded && (
                   <div className="logs-solid-reason">
-                    {cleanMessage(q.message)}
+                    {isLunchAlert ? summary.detail : cleanMessage(q.message)}
                   </div>
                 )}
               </div>

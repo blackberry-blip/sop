@@ -17,6 +17,7 @@ import {
   isOverdueTaskQuery,
   extractOverdueTaskTitle,
   getQueryAlertSummary,
+  formatCleanAlertMessage,
   isQueryReplied,
   isQueryAcknowledged,
   acknowledgeQuery,
@@ -252,7 +253,9 @@ export default function WorkerQueryTab({
   const dynamicTexts = useMemo(() => {
     const arr = [];
     enrichedQueries.forEach((item) => {
-      if (item.q?.message) arr.push(item.q.message);
+      if (!item.isLunchAlert && !item.isOverdueAlert && item.q?.message) {
+        arr.push(item.q.message);
+      }
       if (item.q?.manager_reply) arr.push(item.q.manager_reply);
       if (item.overdueTitle) arr.push(item.overdueTitle);
     });
@@ -442,13 +445,20 @@ export default function WorkerQueryTab({
               const showAckBtn = needsAction;
               const staffName = String(profile?.full_name || '').trim();
               const summary = getQueryAlertSummary(q, staffName, {
-                lateLunch: 'Late lunch',
-                overdueTask: 'Overdue task',
+                lateLunch: t('lateLunchTitle'),
+                overdueTask: t('overdueTaskTitle'),
                 issue: t('issue'),
                 supply: t('supply'),
                 shift: t('shift'),
                 question: t('question'),
               });
+              const cleanAlertBody = isAlert
+                ? formatCleanAlertMessage(summary, {
+                    t,
+                    isDone: isTaskDone,
+                    taskLabel: overdueTitle ? tr(overdueTitle) : '',
+                  })
+                : tr(q.message);
 
               const cardClass = [
                 'w-query-card',
@@ -513,7 +523,7 @@ export default function WorkerQueryTab({
 
                     {isExpanded && (
                       <div className="w-query-expanded-body">
-                        <div className="w-query-message">{tr(q.message)}</div>
+                        <div className="w-query-message">{cleanAlertBody}</div>
 
                         {isReplied && (
                           <div className={`w-query-reply ${!isAcked ? 'is-new' : ''}`}>
