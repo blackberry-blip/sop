@@ -12,9 +12,10 @@ import {
 } from 'lucide-react';
 import { todayKey } from '../lib/api.js';
 import { computeWorkerMetrics } from '../lib/workerStats.js';
-import { getWorkerDepartment } from '../lib/departments.js';
+import { getWorkerDepartment, getDepartmentColor } from '../lib/departments.js';
 import { getWorkerWorkHours, evaluateEarlyCheckOut } from '../lib/attendance.js';
 import { getWorkerShift, evaluateShiftAttendance } from '../lib/shifts.js';
+import { isWorkerOnApprovedLeave, getWorkerApprovedLeaveDateSet } from '../lib/leaves.js';
 import {
   getWorkerLunchSchedule,
   formatLunchWindowLabel,
@@ -38,6 +39,7 @@ export default function StaffDetailsModal({
   sops = [],
   completions = [],
   attendanceLogs = [],
+  leaves = [],
   outletName = '',
   origin,
   closing,
@@ -107,7 +109,16 @@ export default function StaffDetailsModal({
     return set;
   }, [metrics.presentDates, workerLogs]);
 
-  const leaveSet = useMemo(() => new Set(metrics.leaveDates || []), [metrics.leaveDates]);
+  const leaveSet = useMemo(() => {
+    const merged = new Set(metrics.leaveDates || []);
+    const approved = getWorkerApprovedLeaveDateSet(leaves, worker.id);
+    approved.forEach((dk) => merged.add(dk));
+    return merged;
+  }, [metrics.leaveDates, leaves, worker.id]);
+  const approvedLeaveToday = useMemo(
+    () => isWorkerOnApprovedLeave(leaves, worker.id, todayStr),
+    [leaves, worker.id, todayStr]
+  );
 
   const joinKey = useMemo(() => {
     if (!worker?.created_at) return null;
@@ -198,6 +209,8 @@ export default function StaffDetailsModal({
       : '#111317';
 
   const dept = getWorkerDepartment(worker);
+  const deptColor = getDepartmentColor(dept);
+  const photoUrl = worker.avatar_url || worker.photo_url || '';
   const monthShort = now.toLocaleDateString(undefined, { month: 'short' });
 
   const vw = typeof window !== 'undefined' ? window.innerWidth : 400;
@@ -227,9 +240,22 @@ export default function StaffDetailsModal({
             <div className="m-avatar-wrap m-avatar-lg">
               <div
                 className="m-avatar-circle m-avatar-lg"
-                style={{ background: '#111317', color: '#ffffff' }}
+                style={{
+                  background: deptColor.soft,
+                  color: deptColor.text,
+                  border: `2px solid ${deptColor.border}`,
+                  overflow: 'hidden',
+                }}
               >
-                {worker.full_name?.[0] || 'E'}
+                {photoUrl ? (
+                  <img
+                    src={photoUrl}
+                    alt={worker.full_name}
+                    style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                  />
+                ) : (
+                  worker.full_name?.[0] || 'E'
+                )}
               </div>
               {todayLog && (
                 <span
@@ -274,6 +300,8 @@ export default function StaffDetailsModal({
                 ? `In ${formatTime(todayLog.checked_in_at)} · Out ${formatTime(todayLog.checked_out_at)}${todayEarly?.isEarly ? ` · Early ${todayEarly.earlyLabel}` : ''}`
                 : todayLog
                 ? `Checked in · ${formatTime(todayLog.checked_in_at)}`
+                : approvedLeaveToday
+                ? `On approved leave today${approvedLeaveToday.reason ? ` · ${approvedLeaveToday.reason}` : ''}`
                 : 'Not checked in today'}
             </div>
           </div>

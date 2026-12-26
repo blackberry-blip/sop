@@ -17,12 +17,14 @@ import {
   Timer,
   History,
   ArrowRightLeft,
+  CalendarOff,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase.js';
 import { createWorker, todayKey } from '../lib/api.js';
 import {
   DEFAULT_DEPARTMENTS,
   getWorkerDepartment,
+  getDepartmentColor,
   saveWorkerDepartmentFallback,
   deleteWorkerDepartmentFallback,
   addCustomDepartment,
@@ -91,17 +93,19 @@ const STATUS_FILTER_OPTIONS = [
   { id: 'lunch_overdue', label: 'Lunch late' },
   { id: 'overtime', label: 'Overtime' },
   { id: 'checked_out', label: 'Checked out' },
+  { id: 'on_leave', label: 'On leave' },
   { id: 'scheduled', label: 'Not due yet' },
   { id: 'absent', label: 'Absent' },
 ];
 
 const STATUS_PRIORITY = {
-  lunch_overdue: 0,
-  lunch: 1,
-  on_duty: 2,
-  checked_out: 3,
-  absent: 4,
-  scheduled: 5,
+  absent: 0,
+  lunch_overdue: 1,
+  lunch: 2,
+  on_duty: 3,
+  checked_out: 4,
+  on_leave: 5,
+  scheduled: 6,
 };
 
 function getOriginFromEvent(e) {
@@ -272,18 +276,22 @@ export default function WorkersManager({
         nowMs: nowTick,
       });
 
+      const approvedLeaveToday = isWorkerOnApprovedLeave(leaves, w.id, todayStr);
       let liveStatus = shiftEval.status; // 'scheduled' | 'absent' | 'on_duty' | 'checked_out'
       if (isCheckedOut) liveStatus = 'checked_out';
       else if (isLunchOverdue) liveStatus = 'lunch_overdue';
       else if (isOnLunch) liveStatus = 'lunch';
       else if (isCheckedIn) liveStatus = 'on_duty';
+      else if (approvedLeaveToday) liveStatus = 'on_leave';
 
       const earlyOut = isCheckedOut ? evaluateEarlyCheckOut(todayLog, workHours) : null;
 
       return {
         worker: w,
         dept,
+        deptColor: getDepartmentColor(dept),
         todayLog,
+        approvedLeaveToday,
         shift,
         shiftEval,
         isOvertime: shiftEval.isOvertime,
@@ -297,7 +305,7 @@ export default function WorkersManager({
       };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workers, checkedInTodayMap, todayStr, nowTick, lunchTick, shiftTick]);
+  }, [workers, checkedInTodayMap, leaves, todayStr, nowTick, lunchTick, shiftTick]);
 
   const anyOnLunch = useMemo(
     () => workerRecords.some((r) => r.liveStatus === 'lunch' || r.liveStatus === 'lunch_overdue'),
@@ -319,6 +327,7 @@ export default function WorkersManager({
       lunch_overdue: 0,
       overtime: 0,
       checked_out: 0,
+      on_leave: 0,
       scheduled: 0,
       absent: 0,
     };
@@ -402,11 +411,12 @@ export default function WorkersManager({
   const groupedSections = useMemo(() => {
     if (groupByMode === 'status') {
       const buckets = [
+        { key: 'absent', label: 'Absent today' },
         { key: 'lunch_overdue', label: 'Lunch overdue' },
         { key: 'lunch', label: 'On lunch / Break' },
         { key: 'on_duty', label: 'On duty' },
         { key: 'checked_out', label: 'Checked out' },
-        { key: 'absent', label: 'Absent today' },
+        { key: 'on_leave', label: 'On approved leave' },
         { key: 'scheduled', label: 'Not due yet' },
       ];
       return buckets
@@ -733,6 +743,44 @@ export default function WorkersManager({
         </button>
       </div>
 
+      {/* Live Team Summary Strip (tap any card to filter) */}
+      {workers.length > 0 && (
+        <div className="m-team-summary-strip" role="group" aria-label="Team attendance summary">
+          <button
+            type="button"
+            className={`m-team-sum-card ${statusFilter === 'all' ? 'active' : ''}`}
+            onClick={() => setStatusFilter('all')}
+          >
+            <strong className="w-num">{statusCounts.all}</strong>
+            <span>Total</span>
+          </button>
+          <button
+            type="button"
+            className={`m-team-sum-card is-present ${statusFilter === 'present' ? 'active' : ''}`}
+            onClick={() => setStatusFilter((f) => (f === 'present' ? 'all' : 'present'))}
+          >
+            <strong className="w-num">{statusCounts.present}</strong>
+            <span>Present</span>
+          </button>
+          <button
+            type="button"
+            className={`m-team-sum-card is-leave ${statusFilter === 'on_leave' ? 'active' : ''}`}
+            onClick={() => setStatusFilter((f) => (f === 'on_leave' ? 'all' : 'on_leave'))}
+          >
+            <strong className="w-num">{statusCounts.on_leave}</strong>
+            <span>On leave</span>
+          </button>
+          <button
+            type="button"
+            className={`m-team-sum-card is-absent ${statusFilter === 'absent' ? 'active' : ''}`}
+            onClick={() => setStatusFilter((f) => (f === 'absent' ? 'all' : 'absent'))}
+          >
+            <strong className="w-num">{statusCounts.absent}</strong>
+            <span>Absent</span>
+          </button>
+        </div>
+      )}
+
       {/* Search Bar + Filter Icon Popover */}
       {workers.length > 0 && (
         <div className="m-team-controls" ref={filterWrapRef}>
@@ -921,166 +969,234 @@ export default function WorkersManager({
           )}
         </div>
       ) : (
-        groupedSections.map(([sectionTitle, records]) => (
-          <div key={sectionTitle}>
-            <div className="m-dept-heading w-num">
-              <span>{sectionTitle}</span>
-              <span>
-                {records.length} {records.length === 1 ? 'member' : 'members'}
-              </span>
-            </div>
-            <div className="w-task-list">
-              {records.map(({ worker: w, dept, todayLog, shift, shiftEval, isOvertime, isLateCheckIn, lunchSchedule, lunchStatus, liveStatus, earlyOut }) => {
-                const statusBadge =
-                  liveStatus === 'lunch_overdue'
-                    ? {
-                        cls: 'is-lunch-late',
-                        icon: AlertTriangle,
-                        label: `Lunch late +${formatCountdownClock(lunchStatus.overdueMs)}`,
-                      }
-                    : liveStatus === 'lunch'
-                    ? {
-                        cls: 'is-lunch',
-                        icon: UtensilsCrossed,
-                        label: `On lunch · ${formatCountdownClock(lunchStatus.remainingMs)}`,
-                      }
-                    : liveStatus === 'on_duty'
-                    ? {
-                        cls: 'is-duty',
-                        icon: Clock,
-                        label: `On duty · In ${formatShortTime(todayLog?.checked_in_at)}`,
-                      }
-                    : liveStatus === 'checked_out'
-                    ? {
-                        cls: 'is-out',
-                        icon: LogOut,
-                        label: `Out ${formatShortTime(todayLog?.checked_out_at)}`,
-                      }
-                    : liveStatus === 'scheduled'
-                    ? {
-                        cls: 'is-scheduled',
-                        icon: CalendarClock,
-                        label: `Starts ${formatDueTime(shift?.startTime)}`,
-                      }
-                    : {
-                        cls: 'is-absent',
-                        icon: UserX,
-                        label: 'Absent',
-                      };
-                const BadgeIcon = statusBadge.icon;
-                const shiftLabel = formatShiftLabel(shift);
-                const earlyLabel = shiftEval?.isEarlyCheckOut
-                  ? shiftEval.earlyCheckOutLabel
-                  : earlyOut?.isEarly
-                  ? earlyOut.earlyLabel
-                  : '';
+        groupedSections.map(([sectionTitle, records]) => {
+          const sectionColor =
+            groupByMode === 'department' ? getDepartmentColor(sectionTitle) : null;
+          return (
+            <div key={sectionTitle}>
+              <div className="m-dept-heading w-num">
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                  {sectionColor && (
+                    <span
+                      className="m-dept-heading-dot"
+                      style={{ background: sectionColor.accent }}
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span>{sectionTitle}</span>
+                </span>
+                <span>
+                  {records.length} {records.length === 1 ? 'member' : 'members'}
+                </span>
+              </div>
+              <div className="m-team-grid">
+                {records.map(({ worker: w, dept, deptColor, todayLog, approvedLeaveToday, shift, shiftEval, isOvertime, isLateCheckIn, lunchStatus, liveStatus, earlyOut }) => {
+                  const statusBadge =
+                    liveStatus === 'lunch_overdue'
+                      ? {
+                          cls: 'is-lunch-late',
+                          icon: AlertTriangle,
+                          label: `Lunch late +${formatCountdownClock(lunchStatus.overdueMs)}`,
+                        }
+                      : liveStatus === 'lunch'
+                      ? {
+                          cls: 'is-lunch',
+                          icon: UtensilsCrossed,
+                          label: `On lunch · ${formatCountdownClock(lunchStatus.remainingMs)}`,
+                        }
+                      : liveStatus === 'on_duty'
+                      ? {
+                          cls: 'is-duty',
+                          icon: Clock,
+                          label: `On duty · ${formatShortTime(todayLog?.checked_in_at)}`,
+                        }
+                      : liveStatus === 'checked_out'
+                      ? {
+                          cls: 'is-out',
+                          icon: LogOut,
+                          label: `Out ${formatShortTime(todayLog?.checked_out_at)}`,
+                        }
+                      : liveStatus === 'on_leave'
+                      ? {
+                          cls: 'is-on-leave',
+                          icon: CalendarOff,
+                          label: 'On leave',
+                        }
+                      : liveStatus === 'scheduled'
+                      ? {
+                          cls: 'is-scheduled',
+                          icon: CalendarClock,
+                          label: `Starts ${formatDueTime(shift?.startTime)}`,
+                        }
+                      : {
+                          cls: 'is-absent',
+                          icon: UserX,
+                          label: 'Absent',
+                        };
+                  const BadgeIcon = statusBadge.icon;
+                  const earlyLabel = shiftEval?.isEarlyCheckOut
+                    ? shiftEval.earlyCheckOutLabel
+                    : earlyOut?.isEarly
+                    ? earlyOut.earlyLabel
+                    : '';
+                  const photoUrl = w.avatar_url || w.photo_url || '';
+                  const hasAssignedSops = sops.some((s) => (s.assigned_to || []).includes(w.id));
+                  const canHandoverToday =
+                    (liveStatus === 'absent' || liveStatus === 'on_leave') && hasAssignedSops;
+                  const initials = String(w.full_name || 'E')
+                    .trim()
+                    .split(/\s+/)
+                    .slice(0, 2)
+                    .map((p) => p[0] || '')
+                    .join('')
+                    .toUpperCase();
 
-                return (
-                  <div
-                    key={w.id}
-                    className={`w-card m-team-card ${liveStatus === 'lunch_overdue' ? 'is-alert' : ''}`}
-                    role="button"
-                    tabIndex={0}
-                    onClick={(e) => openView(w, e)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        openView(w, e);
-                      }
-                    }}
-                  >
-                    <div className="m-avatar-wrap">
-                      <div className="m-avatar-circle">
-                        {w.full_name?.[0] || 'E'}
-                      </div>
-                      {liveStatus !== 'absent' && liveStatus !== 'scheduled' && (
-                        <span
-                          className={`m-avatar-tick ${
-                            liveStatus === 'checked_out'
-                              ? 'is-out'
-                              : liveStatus === 'lunch_overdue'
-                              ? 'is-late'
-                              : liveStatus === 'lunch'
-                              ? 'is-lunch'
-                              : ''
-                          }`}
-                          title={statusBadge.label}
-                          aria-label={statusBadge.label}
-                        >
-                          {liveStatus === 'lunch' ? (
-                            <UtensilsCrossed size={10} strokeWidth={3} />
-                          ) : liveStatus === 'lunch_overdue' ? (
-                            <AlertTriangle size={10} strokeWidth={3} />
-                          ) : (
-                            <Check size={11} strokeWidth={3.5} />
-                          )}
-                        </span>
-                      )}
-                    </div>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div className="m-team-card-head">
-                        <span className="m-team-card-name">{w.full_name}</span>
-                        <span className={`m-status-tag w-num ${statusBadge.cls}`}>
-                          <BadgeIcon size={11} strokeWidth={2.6} />
-                          <span>{statusBadge.label}</span>
-                        </span>
-                        {isLateCheckIn && shiftEval?.lateCheckInLabel && (
-                          <span className="m-status-tag w-num is-late">
-                            Late {shiftEval.lateCheckInLabel}
-                          </span>
-                        )}
-                        {earlyLabel && (
-                          <span className="m-status-tag w-num is-lunch-late">
-                            Early {earlyLabel}
-                          </span>
-                        )}
-                        {isOvertime && shiftEval?.overtimeLabel && (
-                          <span className="m-status-tag w-num is-ot">
-                            <Timer size={11} strokeWidth={2.6} />
-                            <span>OT +{shiftEval.overtimeLabel}</span>
-                          </span>
-                        )}
-                        {isWorkerOnApprovedLeave(leaves, w.id, todayStr) && (
-                          <span className="m-status-tag is-lunch">On leave</span>
-                        )}
-                      </div>
-                    </div>
-                    {(liveStatus === 'absent' || isWorkerOnApprovedLeave(leaves, w.id, todayStr)) &&
-                      sops.some((s) => (s.assigned_to || []).includes(w.id)) && (
+                  return (
+                    <div
+                      key={w.id}
+                      className={`m-team-grid-card ${
+                        liveStatus === 'absent'
+                          ? 'is-absent'
+                          : liveStatus === 'on_leave'
+                          ? 'is-leave'
+                          : liveStatus === 'lunch_overdue'
+                          ? 'is-alert'
+                          : ''
+                      }`}
+                      style={{
+                        '--dept-accent': deptColor.accent,
+                        '--dept-bg': deptColor.bg,
+                        '--dept-border': deptColor.border,
+                        '--dept-text': deptColor.text,
+                        '--dept-soft': deptColor.soft,
+                      }}
+                      role="button"
+                      tabIndex={0}
+                      onClick={(e) => openView(w, e)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          openView(w, e);
+                        }
+                      }}
+                    >
+                      {/* Corner edit button */}
                       <button
                         type="button"
-                        className="w-btn w-btn-subtle w-btn-sm"
-                        style={{ padding: '0 10px' }}
+                        className="m-team-card-edit-btn"
                         onClick={(e) => {
                           e.stopPropagation();
-                          setHandoverWorker(w);
-                          setHandoverTargets([]);
-                          setHandoverErr('');
+                          openEdit(w, e);
                         }}
-                        aria-label={`Hand over tasks from ${w.full_name}`}
-                        title="Hand over tasks"
+                        aria-label={`Edit ${w.full_name}`}
+                        title="Edit staff"
                       >
-                        <ArrowRightLeft size={14} />
+                        <Edit3 size={14} strokeWidth={2.4} />
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      className="w-btn w-btn-subtle w-btn-sm"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openEdit(w, e);
-                      }}
-                      aria-label={`Edit ${w.full_name}`}
-                    >
-                      <Edit3 size={14} />
-                      <span>Edit</span>
-                    </button>
-                  </div>
-                );
-              })}
+
+                      {/* Profile photo box */}
+                      <div className="m-team-card-media">
+                        {photoUrl ? (
+                          <img
+                            src={photoUrl}
+                            alt={w.full_name}
+                            className="m-team-card-photo"
+                            loading="lazy"
+                          />
+                        ) : (
+                          <div className="m-team-card-monogram" aria-hidden="true">
+                            {initials || 'E'}
+                          </div>
+                        )}
+
+                        <span
+                          className={`m-team-card-dot is-${liveStatus}`}
+                          title={statusBadge.label}
+                          aria-hidden="true"
+                        >
+                          {liveStatus === 'lunch' ? (
+                            <UtensilsCrossed size={11} strokeWidth={2.8} />
+                          ) : liveStatus === 'lunch_overdue' ? (
+                            <AlertTriangle size={11} strokeWidth={2.8} />
+                          ) : liveStatus === 'on_leave' ? (
+                            <CalendarOff size={11} strokeWidth={2.6} />
+                          ) : liveStatus === 'absent' ? (
+                            <UserX size={11} strokeWidth={2.6} />
+                          ) : liveStatus === 'scheduled' ? (
+                            <CalendarClock size={11} strokeWidth={2.6} />
+                          ) : (
+                            <Check size={11} strokeWidth={3.4} />
+                          )}
+                        </span>
+                      </div>
+
+                      {/* Details below the photo */}
+                      <div className="m-team-card-body">
+                        <div className="m-team-card-name" title={w.full_name}>
+                          {w.full_name}
+                        </div>
+                        <div className="m-team-card-meta">
+                          <span className="m-dept-badge">{dept}</span>
+                          {w.worker_role && (
+                            <span className="m-team-card-role" title={w.worker_role}>
+                              {w.worker_role}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="m-team-card-tags">
+                          <span className={`m-status-tag w-num ${statusBadge.cls}`}>
+                            <BadgeIcon size={11} strokeWidth={2.6} />
+                            <span>{statusBadge.label}</span>
+                          </span>
+                          {isLateCheckIn && shiftEval?.lateCheckInLabel && (
+                            <span className="m-status-tag w-num is-late">
+                              Late {shiftEval.lateCheckInLabel}
+                            </span>
+                          )}
+                          {earlyLabel && (
+                            <span className="m-status-tag w-num is-lunch-late">
+                              Early {earlyLabel}
+                            </span>
+                          )}
+                          {isOvertime && shiftEval?.overtimeLabel && (
+                            <span className="m-status-tag w-num is-ot">
+                              <Timer size={11} strokeWidth={2.6} />
+                              <span>OT +{shiftEval.overtimeLabel}</span>
+                            </span>
+                          )}
+                        </div>
+
+                        {liveStatus === 'on_leave' && approvedLeaveToday?.reason && (
+                          <div className="m-team-card-leave-note" title={approvedLeaveToday.reason}>
+                            {approvedLeaveToday.reason}
+                          </div>
+                        )}
+
+                        {canHandoverToday && (
+                          <button
+                            type="button"
+                            className="m-team-card-handover-btn"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setHandoverWorker(w);
+                              setHandoverTargets([]);
+                              setHandoverErr('');
+                            }}
+                            aria-label={`Hand over tasks from ${w.full_name}`}
+                          >
+                            <ArrowRightLeft size={13} />
+                            <span>Cover tasks</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
-          </div>
-        ))
+          );
+        })
       )}
 
       {/* Staff Details, Attendance & Work Rating Modal */}
@@ -1090,6 +1206,7 @@ export default function WorkersManager({
           sops={sops}
           completions={completions}
           attendanceLogs={attendanceLogs}
+          leaves={leaves}
           outletName={
             outlets.length > 1
               ? outlets.find((o) => o.id === getEntityOutletId('worker', viewingWorker, outlets[0]?.id || ''))?.name || ''

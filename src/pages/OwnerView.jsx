@@ -55,6 +55,7 @@ import {
   listLeaveRequests,
   approveLeaveRequest,
   rejectLeaveRequest,
+  isWorkerOnApprovedLeave,
   LEAVES_CHANGED_EVENT,
 } from '../lib/leaves.js';
 import {
@@ -445,6 +446,8 @@ export default function OwnerView() {
       });
 
       let presentCount = 0;
+      let onLeaveCount = 0;
+      let absentCount = 0;
       let onTimeCount = 0;
       let lateCount = 0;
       let overtimeMinutes = 0;
@@ -458,6 +461,10 @@ export default function OwnerView() {
           if (timing?.isLateCheckIn) lateCount += 1;
           else onTimeCount += 1;
           if (timing?.overtimeMinutes > 0) overtimeMinutes += timing.overtimeMinutes;
+        } else if (isWorkerOnApprovedLeave(leaves, w.id, today)) {
+          onLeaveCount += 1;
+        } else {
+          absentCount += 1;
         }
       });
 
@@ -488,7 +495,12 @@ export default function OwnerView() {
       const openIssues = queries.filter((q) => q.status === 'open' && oWorkerIds.has(q.worker_id)).length;
       const pendingLeaves = leaves.filter((lv) => lv.status === 'pending' && oWorkerIds.has(lv.worker_id)).length;
 
-      const attendancePct = oWorkers.length ? Math.round((presentCount / oWorkers.length) * 100) : 0;
+      const scheduledCount = Math.max(0, oWorkers.length - onLeaveCount);
+      const attendancePct = scheduledCount
+        ? Math.round((presentCount / scheduledCount) * 100)
+        : oWorkers.length > 0 && onLeaveCount === oWorkers.length
+        ? 100
+        : 0;
       const onTimePct = presentCount ? Math.round((onTimeCount / presentCount) * 100) : 0;
       const taskPct = totalAssigned ? Math.round((doneTasks / totalAssigned) * 100) : 0;
       const score = Math.round(attendancePct * 0.35 + taskPct * 0.45 + onTimePct * 0.2);
@@ -498,10 +510,10 @@ export default function OwnerView() {
         {
           num: '01',
           label: 'Staff',
-          value: `${presentCount}/${oWorkers.length}`,
-          fillPct: oWorkers.length ? attendancePct : 0,
+          value: onLeaveCount > 0 ? `${presentCount}/${scheduledCount} (${onLeaveCount}L)` : `${presentCount}/${oWorkers.length}`,
+          fillPct: scheduledCount ? attendancePct : 0,
           done: presentCount > 0 && attendancePct >= 80,
-          alert: oWorkers.length > 0 && presentCount === 0,
+          alert: scheduledCount > 0 && presentCount === 0,
         },
         {
           num: '02',
@@ -549,6 +561,8 @@ export default function OwnerView() {
         outlet,
         staffCount: oWorkers.length,
         presentCount,
+        onLeaveCount,
+        absentCount,
         lateCount,
         attendancePct,
         onTimePct,
@@ -575,6 +589,9 @@ export default function OwnerView() {
 
     const staffTotal = cards.reduce((s, c) => s + c.staffCount, 0);
     const presentTotal = cards.reduce((s, c) => s + c.presentCount, 0);
+    const onLeaveTotal = cards.reduce((s, c) => s + (c.onLeaveCount || 0), 0);
+    const absentTotal = cards.reduce((s, c) => s + (c.absentCount || 0), 0);
+    const scheduledTotal = Math.max(0, staffTotal - onLeaveTotal);
     const lateTotal = cards.reduce((s, c) => s + c.lateCount, 0);
     const onTimeTotal = Math.max(0, presentTotal - lateTotal);
     const assignedTotal = cards.reduce((s, c) => s + c.totalAssigned, 0);
@@ -591,8 +608,14 @@ export default function OwnerView() {
     return {
       staffTotal,
       presentTotal,
+      onLeaveTotal,
+      absentTotal,
       lateTotal,
-      attendancePct: staffTotal ? Math.round((presentTotal / staffTotal) * 100) : 0,
+      attendancePct: scheduledTotal
+        ? Math.round((presentTotal / scheduledTotal) * 100)
+        : staffTotal > 0 && onLeaveTotal === staffTotal
+        ? 100
+        : 0,
       onTimePct: presentTotal ? Math.round((onTimeTotal / presentTotal) * 100) : 0,
       taskPct: assignedTotal ? Math.round((doneTotal / assignedTotal) * 100) : 0,
       doneTotal,

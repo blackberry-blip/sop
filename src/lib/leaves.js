@@ -257,3 +257,50 @@ export function isWorkerOnApprovedLeave(leaves = [], workerId, dayKey) {
     }) || null
   );
 }
+
+/**
+ * Expand approved leave requests for a worker into a Set of YYYY-MM-DD keys
+ * clipped to [rangeStartKey, rangeEndKey] (optional).
+ */
+export function getWorkerApprovedLeaveDateSet(
+  leaves = [],
+  workerId,
+  rangeStartKey = null,
+  rangeEndKey = null
+) {
+  const result = new Set();
+  if (!workerId || !Array.isArray(leaves)) return result;
+
+  const parseKey = (k) => {
+    const clean = String(k || '').slice(0, 10);
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(clean);
+    if (!m) return null;
+    return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0, 0);
+  };
+  const fmtKey = (d) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+  const minDate = rangeStartKey ? parseKey(rangeStartKey) : null;
+  const maxDate = rangeEndKey ? parseKey(rangeEndKey) : null;
+
+  leaves.forEach((r) => {
+    if (r.worker_id !== workerId || r.status !== 'approved') return;
+    const start = parseKey(r.start_date);
+    if (!start) return;
+    const end = parseKey(r.end_date) || start;
+    const from = minDate && minDate > start ? new Date(minDate) : new Date(start);
+    const to = maxDate && maxDate < end ? new Date(maxDate) : new Date(end);
+    if (from > to) return;
+
+    const cursor = new Date(from);
+    let guard = 0;
+    while (cursor <= to && guard < 400) {
+      result.add(fmtKey(cursor));
+      cursor.setDate(cursor.getDate() + 1);
+      guard += 1;
+    }
+  });
+
+  return result;
+}
+
