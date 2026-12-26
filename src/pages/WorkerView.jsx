@@ -2061,6 +2061,8 @@ export default function WorkerView() {
                 <WorkerAttendanceTab
                   metrics={metrics}
                   profile={profile}
+                  sops={sops}
+                  completions={completions}
                   attendanceLogs={attendanceLogs}
                   todayCheckIn={todayCheckIn}
                   attendanceLoaded={attendanceLoaded}

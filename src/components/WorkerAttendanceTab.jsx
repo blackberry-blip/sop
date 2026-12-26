@@ -7,9 +7,14 @@ import {
   QrCode,
   LogOut,
   Clock,
+  Star,
+  TrendingUp,
+  TrendingDown,
+  Minus,
 } from 'lucide-react';
 import { formatHolidayDate } from '../lib/holidays.js';
 import { getWorkerWorkHours, evaluateEarlyCheckOut } from '../lib/attendance.js';
+import { computeStaffRatingTrend } from '../lib/workerStats.js';
 import { getT, getLocaleForLang, useTextTranslator } from '../lib/i18n.js';
 
 const toDateKey = (y, m, d) =>
@@ -36,6 +41,8 @@ const formatTime = (iso, locale = undefined) => {
 export default function WorkerAttendanceTab({
   metrics,
   profile,
+  sops = [],
+  completions = [],
   attendanceLogs = [],
   todayCheckIn = null,
   attendanceLoaded = false,
@@ -58,6 +65,8 @@ export default function WorkerAttendanceTab({
   const [viewYear, setViewYear] = useState(now.getFullYear());
   const [viewMonth, setViewMonth] = useState(now.getMonth());
   const [selectedKey, setSelectedKey] = useState(todayStr);
+  const [ratingRange, setRatingRange] = useState(7);
+  const [selectedRatingKey, setSelectedRatingKey] = useState(null);
 
   const logsByDay = useMemo(() => {
     const map = new Map();
@@ -230,6 +239,101 @@ export default function WorkerAttendanceTab({
 
   const isActiveCheckedIn = Boolean(todayCheckIn && !todayCheckIn.checked_out_at);
   const isCheckedOutToday = Boolean(todayCheckIn && todayCheckIn.checked_out_at);
+
+  const ratingTrend = useMemo(
+    () =>
+      computeStaffRatingTrend({
+        sops,
+        completions,
+        attendanceLogs,
+        profile,
+        days: ratingRange,
+      }),
+    [sops, completions, attendanceLogs, profile, ratingRange]
+  );
+
+  const activeRatingPoint = useMemo(() => {
+    const pts = ratingTrend.points;
+    if (!pts.length) return null;
+    if (selectedRatingKey) {
+      const found = pts.find((p) => p.key === selectedRatingKey);
+      if (found) return found;
+    }
+    const lastScored = [...pts].reverse().find((p) => p.score !== null);
+    return lastScored || pts[pts.length - 1];
+  }, [ratingTrend.points, selectedRatingKey]);
+
+  const ratingTierText = (tone) => {
+    if (tone === 'good') return t('ratingGood');
+    if (tone === 'warn') return t('ratingOkay');
+    if (tone === 'bad') return t('ratingNeedsWork');
+    return t('ratingNoTasks');
+  };
+
+  const chartGeometry = useMemo(() => {
+    const W = 320;
+    const H = 128;
+    const padL = 28;
+    const padR = 12;
+    const padT = 14;
+    const padB = 24;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const pts = ratingTrend.points;
+    const stepX = pts.length > 1 ? plotW / (pts.length - 1) : 0;
+
+    const coords = pts.map((p, idx) => {
+      const x = pts.length > 1 ? padL + idx * stepX : padL + plotW / 2;
+      const y = p.score !== null ? padT + (1 - Math.max(0, Math.min(100, p.score)) / 100) * plotH : null;
+      return { ...p, x, y, idx };
+    });
+
+    // Build contiguous line/area segments across non-null days
+    const segments = [];
+    let current = [];
+    coords.forEach((c) => {
+      if (c.y !== null) {
+        current.push(c);
+      } else if (current.length > 0) {
+        segments.push(current);
+        current = [];
+      }
+    });
+    if (current.length > 0) segments.push(current);
+
+    const buildLinePath = (seg) =>
+      seg
+        .map((c, i) => `${i === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`)
+        .join(' ');
+
+    const baseLineY = padT + plotH;
+    const buildAreaPath = (seg) => {
+      if (seg.length < 2) return '';
+      return `${buildLinePath(seg)} L ${seg[seg.length - 1].x.toFixed(1)} ${baseLineY.toFixed(1)} L ${seg[0].x.toFixed(1)} ${baseLineY.toFixed(1)} Z`;
+    };
+
+    return {
+      W,
+      H,
+      padL,
+      padR,
+      padT,
+      padB,
+      baseLineY,
+      yFor: (val) => padT + (1 - val / 100) * plotH,
+      coords,
+      segments,
+      buildLinePath,
+      buildAreaPath,
+    };
+  }, [ratingTrend.points]);
+
+  const toneColor = (tone) => {
+    if (tone === 'good') return '#16a34a';
+    if (tone === 'warn') return '#d97706';
+    if (tone === 'bad') return '#dc2626';
+    return '#94a3b8';
+  };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -538,6 +642,321 @@ export default function WorkerAttendanceTab({
               )}
             </span>
           </div>
+        </div>
+      </section>
+
+      {/* Staff Work Rating Graph */}
+      <section className="w-rating-card" aria-label={t('ratingTrendTitle')}>
+        <div className="w-rating-head">
+          <div className="w-rating-title-group">
+            <h2 className="w-rating-title">{t('ratingTrendTitle')}</h2>
+            <span className={`w-rating-badge is-${ratingTrend.tone}`}>
+              {ratingTierText(ratingTrend.tone)}
+            </span>
+          </div>
+
+          <div className="w-rating-range" role="tablist" aria-label={t('ratingTrendTitle')}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={ratingRange === 7}
+              className={`w-rating-range-btn ${ratingRange === 7 ? 'is-active' : ''}`}
+              onClick={() => {
+                setRatingRange(7);
+                setSelectedRatingKey(null);
+              }}
+            >
+              {t('last7DaysShort')}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={ratingRange === 30}
+              className={`w-rating-range-btn ${ratingRange === 30 ? 'is-active' : ''}`}
+              onClick={() => {
+                setRatingRange(30);
+                setSelectedRatingKey(null);
+              }}
+            >
+              {t('last30DaysShort')}
+            </button>
+          </div>
+        </div>
+
+        <div className="w-rating-hero">
+          <div className="w-rating-score-block w-num">
+            {ratingTrend.avgScore !== null ? (
+              <>
+                <strong style={{ color: toneColor(ratingTrend.tone) }}>
+                  {ratingTrend.avgScore}
+                </strong>
+                <span className="w-rating-denom">/100</span>
+                <span className="w-rating-star">
+                  <Star size={12} fill="#f59e0b" color="#d97706" />
+                  {ratingTrend.starRating.toFixed(1)}
+                </span>
+              </>
+            ) : (
+              <strong className="is-empty">—</strong>
+            )}
+          </div>
+
+          <div className="w-rating-meta w-num">
+            {ratingTrend.trendDelta !== null && ratingTrend.trendDelta !== 0 && (
+              <span
+                className={`w-rating-delta ${
+                  ratingTrend.trendDelta > 0 ? 'is-up' : 'is-down'
+                }`}
+              >
+                {ratingTrend.trendDelta > 0 ? (
+                  <TrendingUp size={12} />
+                ) : (
+                  <TrendingDown size={12} />
+                )}
+                {ratingTrend.trendDelta > 0 ? `+${ratingTrend.trendDelta}` : ratingTrend.trendDelta}
+              </span>
+            )}
+            {ratingTrend.trendDelta === 0 && ratingTrend.ratedDaysCount >= 2 && (
+              <span className="w-rating-delta is-flat">
+                <Minus size={12} />0
+              </span>
+            )}
+            <span className="w-rating-days-count">
+              {ratingTrend.ratedDaysCount} {t('ratedDays')}
+            </span>
+          </div>
+        </div>
+
+        {/* SVG Area / Line Chart */}
+        {ratingTrend.ratedDaysCount === 0 ? (
+          <div className="w-rating-empty">{t('noRatingYet')}</div>
+        ) : (
+          <>
+            <div className="w-rating-chart-wrap">
+              <svg
+                className="w-rating-svg"
+                viewBox={`0 0 ${chartGeometry.W} ${chartGeometry.H}`}
+                role="img"
+                aria-label={`${t('ratingTrendTitle')} ${ratingRange === 7 ? t('last7DaysShort') : t('last30DaysShort')}`}
+              >
+                <defs>
+                  <linearGradient id="wRatingAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={toneColor(ratingTrend.tone)} stopOpacity="0.26" />
+                    <stop offset="100%" stopColor={toneColor(ratingTrend.tone)} stopOpacity="0.02" />
+                  </linearGradient>
+                </defs>
+
+                {[100, 80, 50, 0].map((val) => {
+                  const y = chartGeometry.yFor(val);
+                  return (
+                    <g key={val}>
+                      <line
+                        x1={chartGeometry.padL}
+                        x2={chartGeometry.W - chartGeometry.padR}
+                        y1={y}
+                        y2={y}
+                        className={`w-rating-gridline ${val === 80 ? 'is-target' : ''}`}
+                      />
+                      <text
+                        x={chartGeometry.padL - 5}
+                        y={y + 3}
+                        textAnchor="end"
+                        className="w-rating-axis-text w-num"
+                      >
+                        {val}
+                      </text>
+                    </g>
+                  );
+                })}
+
+                {activeRatingPoint &&
+                  chartGeometry.coords.map((c) =>
+                    c.key === activeRatingPoint.key ? (
+                      <line
+                        key={`guide-${c.key}`}
+                        x1={c.x}
+                        x2={c.x}
+                        y1={chartGeometry.padT}
+                        y2={chartGeometry.baseLineY}
+                        className="w-rating-guide"
+                      />
+                    ) : null
+                  )}
+
+                {chartGeometry.segments.map((seg, i) => {
+                  const area = chartGeometry.buildAreaPath(seg);
+                  return area ? (
+                    <path key={`area-${i}`} d={area} fill="url(#wRatingAreaGrad)" />
+                  ) : null;
+                })}
+
+                {chartGeometry.segments.map((seg, i) => (
+                  <path
+                    key={`line-${i}`}
+                    d={chartGeometry.buildLinePath(seg)}
+                    fill="none"
+                    stroke={toneColor(ratingTrend.tone)}
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                ))}
+
+                {chartGeometry.coords.map((c) => {
+                  const isActive = activeRatingPoint?.key === c.key;
+                  const showLabel =
+                    ratingRange === 7 ||
+                    c.idx === 0 ||
+                    c.idx === chartGeometry.coords.length - 1 ||
+                    c.idx % 7 === 0;
+                  const xLabel =
+                    ratingRange === 7
+                      ? lang === 'en'
+                        ? c.dayLabel
+                        : String(c.dayNum)
+                      : String(c.dayNum);
+
+                  return (
+                    <g
+                      key={c.key}
+                      className="w-rating-pt-group"
+                      onClick={() => setSelectedRatingKey(c.key)}
+                    >
+                      <rect
+                        x={c.x - 10}
+                        y={chartGeometry.padT - 6}
+                        width={20}
+                        height={chartGeometry.baseLineY - chartGeometry.padT + 14}
+                        fill="transparent"
+                      />
+                      {c.y !== null ? (
+                        <circle
+                          cx={c.x}
+                          cy={c.y}
+                          r={isActive ? 5 : ratingRange === 30 ? 2.6 : 3.6}
+                          fill={toneColor(c.tone)}
+                          stroke="#ffffff"
+                          strokeWidth={isActive ? 2 : 1.5}
+                        />
+                      ) : c.status === 'leave' ? (
+                        <circle
+                          cx={c.x}
+                          cy={chartGeometry.baseLineY - 2}
+                          r={isActive ? 4 : 2.6}
+                          fill="#f59e0b"
+                          stroke="#ffffff"
+                          strokeWidth={1.2}
+                        />
+                      ) : null}
+                      {showLabel && (
+                        <text
+                          x={c.x}
+                          y={chartGeometry.H - 6}
+                          textAnchor="middle"
+                          className={`w-rating-axis-text w-num ${isActive ? 'is-active' : ''}`}
+                        >
+                          {xLabel}
+                        </text>
+                      )}
+                    </g>
+                  );
+                })}
+              </svg>
+            </div>
+
+            {activeRatingPoint && (
+              <div className="w-rating-detail w-num">
+                <strong>{formatSelectedLabel(activeRatingPoint.key, locale)}</strong>
+                <div className="w-rating-detail-info">
+                  {activeRatingPoint.status === 'leave' ? (
+                    <span style={{ color: '#b45309' }}>{t('onLeave')}</span>
+                  ) : activeRatingPoint.score !== null ? (
+                    <>
+                      <span
+                        className="w-rating-detail-score"
+                        style={{ color: toneColor(activeRatingPoint.tone) }}
+                      >
+                        {activeRatingPoint.score}/100
+                      </span>
+                      {activeRatingPoint.tasksPct !== null && (
+                        <span>
+                          {t('tasksPillar')} {activeRatingPoint.tasksPct}%
+                        </span>
+                      )}
+                      {activeRatingPoint.hasLog && (
+                        <span>
+                          {activeRatingPoint.isLate
+                            ? String(t('lateByLabel', 'Late {min}m')).replace(
+                                '{min}',
+                                String(activeRatingPoint.lateMinutes)
+                              )
+                            : t('onTimeLabel')}
+                        </span>
+                      )}
+                      {activeRatingPoint.approvedCount > 0 && (
+                        <span style={{ color: '#065f46' }}>
+                          {String(t('approvedLabel', '{n} approved')).replace(
+                            '{n}',
+                            String(activeRatingPoint.approvedCount)
+                          )}
+                        </span>
+                      )}
+                      {activeRatingPoint.rejectedCount > 0 && (
+                        <span style={{ color: '#b91c1c' }}>
+                          {String(t('redoLabel', '{n} redo')).replace(
+                            '{n}',
+                            String(activeRatingPoint.rejectedCount)
+                          )}
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <span style={{ color: 'var(--w-muted)' }}>{t('noDataLabel')}</span>
+                  )}
+                </div>
+              </div>
+            )}
+          </>
+        )}
+
+        {/* Transparent 3-pillar breakdown */}
+        <div className="w-rating-pillars w-num">
+          {[
+            {
+              key: 'tasks',
+              label: t('tasksPillar'),
+              value: ratingTrend.tasksAvg,
+              color: '#16a34a',
+            },
+            {
+              key: 'punctuality',
+              label: t('punctualityPillar'),
+              value: ratingTrend.punctualityAvg,
+              color: '#2563eb',
+            },
+            {
+              key: 'quality',
+              label: t('qualityPillar'),
+              value: ratingTrend.qualityAvg,
+              color: '#d97706',
+            },
+          ].map((pillar) => (
+            <div key={pillar.key} className="w-rating-pillar">
+              <div className="w-rating-pillar-top">
+                <span>{pillar.label}</span>
+                <strong>{pillar.value !== null ? `${pillar.value}%` : '—'}</strong>
+              </div>
+              <div className="w-rating-pillar-track">
+                <div
+                  className="w-rating-pillar-fill"
+                  style={{
+                    width: `${pillar.value !== null ? Math.max(4, pillar.value) : 0}%`,
+                    background: pillar.color,
+                  }}
+                />
+              </div>
+            </div>
+          ))}
         </div>
       </section>
 
