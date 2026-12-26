@@ -127,6 +127,47 @@ export function formatTenureShort(joinMonthKey, locale = undefined) {
 }
 
 /**
+ * Returns the staff member's actual job position / role rather than generic "Staff".
+ */
+export function resolveStaffPosition(profile, deptFallback = '') {
+  const role = clampText(profile?.worker_role || profile?.position || '', 40);
+  if (role && role.toLowerCase() !== 'staff') return role;
+  const dept = clampText(profile?.department || deptFallback || '', 40);
+  if (dept && dept.toLowerCase() !== 'general' && dept.toLowerCase() !== 'staff') return dept;
+  if (dept) return dept;
+  if (role) return role;
+  return 'Team Member';
+}
+
+/**
+ * A staff member earns the Verified Work Passport badge once they have at least
+ * one real tracked attendance or task completion record on Churmuri Task.
+ */
+export function hasVerifiedWorkPassport({
+  presentDays = 0,
+  ratedDays = 0,
+  workerId = null,
+  attendanceLogs = [],
+  completions = [],
+} = {}) {
+  if (Number(presentDays) > 0 || Number(ratedDays) > 0) return true;
+  if (workerId) {
+    if (attendanceLogs.some((l) => l?.worker_id === workerId)) return true;
+    if (
+      completions.some(
+        (c) =>
+          c?.worker_id === workerId &&
+          (c?.completed_at ||
+            Object.values(c?.step_completions || {}).some((s) => Boolean(s?.done)))
+      )
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Builds a privacy-safe verified work passport snapshot.
  * Excludes phone numbers, internal SOP names, complaint logs, and evidence photos.
  */
@@ -136,6 +177,7 @@ export function buildWorkPassportSnapshot({
   metrics,
   attendanceLogs = [],
   restaurantName = '',
+  deptFallback = '',
   includeWorkplace = true,
   openToWork = false,
 }) {
@@ -187,12 +229,15 @@ export function buildWorkPassportSnapshot({
     '0'
   )}-${String(today.getDate()).padStart(2, '0')}`;
 
+  const positionLabel = resolveStaffPosition(profile, deptFallback);
+  const deptLabel = clampText(profile?.department || deptFallback || '', 40);
+
   return {
-    v: 1,
+    v: 2,
     ref: idFrag ? `CT-${idFrag}` : 'CT-LOCAL',
-    name: clampText(profile?.full_name || 'Staff Member', 60),
-    role: clampText(profile?.worker_role || 'Staff', 40),
-    dept: clampText(profile?.department || '', 40),
+    name: clampText(profile?.full_name || 'Team Member', 60),
+    role: positionLabel,
+    dept: deptLabel,
     org: includeWorkplace ? clampText(restaurantName, 60) : '',
     joined: toMonthKey(profile?.created_at),
     openToWork: Boolean(openToWork),
@@ -230,28 +275,46 @@ function base64UrlToUtf8(b64url) {
   return new TextDecoder().decode(bytes);
 }
 
+export function getPublicAppOrigin() {
+  const configured =
+    typeof import.meta !== 'undefined' && import.meta.env?.VITE_PUBLIC_APP_URL
+      ? String(import.meta.env.VITE_PUBLIC_APP_URL).trim().replace(/\/+$/, '')
+      : '';
+  if (configured && /^https?:\/\//i.test(configured)) {
+    return configured;
+  }
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return window.location.origin;
+  }
+  return '';
+}
+
+/**
+ * Compact v2 positional array encoding shrinks QR payload ~45% compared to JSON
+ * objects so phone cameras, WhatsApp, and Google Lens scan reliably and quickly.
+ */
 export function encodeWorkPassport(snapshot) {
   try {
-    const compact = {
-      v: 1,
-      id: clampText(snapshot.ref, 20),
-      n: clampText(snapshot.name, 60),
-      r: clampText(snapshot.role, 40),
-      d: clampText(snapshot.dept, 40),
-      o: clampText(snapshot.org, 60),
-      j: /^\d{4}-\d{2}$/.test(snapshot.joined || '') ? snapshot.joined : '',
-      ow: snapshot.openToWork ? 1 : 0,
-      sc: snapshot.score,
-      st: snapshot.stars,
-      rd: snapshot.ratedDays,
-      ap: snapshot.attendancePct,
-      tk: snapshot.tasksPct,
-      pu: snapshot.punctualityPct,
-      qu: snapshot.qualityPct,
-      pd: snapshot.presentDays,
-      is: /^\d{4}-\d{2}-\d{2}$/.test(snapshot.issued || '') ? snapshot.issued : '',
-    };
-    return utf8ToBase64Url(JSON.stringify(compact));
+    const arr = [
+      2,
+      clampText(snapshot.ref, 16),
+      clampText(snapshot.name, 48),
+      clampText(snapshot.role, 32),
+      clampText(snapshot.dept, 28),
+      clampText(snapshot.org, 40),
+      /^\d{4}-\d{2}$/.test(snapshot.joined || '') ? snapshot.joined : '',
+      snapshot.openToWork ? 1 : 0,
+      snapshot.score ?? '',
+      snapshot.stars ?? '',
+      snapshot.ratedDays ?? 0,
+      snapshot.attendancePct ?? '',
+      snapshot.tasksPct ?? '',
+      snapshot.punctualityPct ?? '',
+      snapshot.qualityPct ?? '',
+      snapshot.presentDays ?? 0,
+      /^\d{4}-\d{2}-\d{2}$/.test(snapshot.issued || '') ? snapshot.issued : '',
+    ];
+    return utf8ToBase64Url(JSON.stringify(arr));
   } catch {
     return '';
   }
@@ -261,6 +324,31 @@ export function decodeWorkPassport(encoded) {
   if (!encoded || typeof encoded !== 'string' || encoded.length > 2048) return null;
   try {
     const parsed = JSON.parse(base64UrlToUtf8(encoded));
+    // v2 compact positional array
+    if (Array.isArray(parsed) && parsed[0] === 2) {
+      const name = clampText(parsed[2], 60);
+      if (!name) return null;
+      return {
+        v: 2,
+        ref: clampText(parsed[1] || 'CT-VERIFIED', 20),
+        name,
+        role: clampText(parsed[3] || 'Team Member', 40),
+        dept: clampText(parsed[4] || '', 40),
+        org: clampText(parsed[5] || '', 60),
+        joined: /^\d{4}-\d{2}$/.test(parsed[6] || '') ? parsed[6] : '',
+        openToWork: Boolean(parsed[7]),
+        score: clampPct(parsed[8]),
+        stars: clampStar(parsed[9]),
+        ratedDays: Math.max(0, Math.min(365, Math.round(Number(parsed[10] || 0)))),
+        attendancePct: clampPct(parsed[11]),
+        tasksPct: clampPct(parsed[12]),
+        punctualityPct: clampPct(parsed[13]),
+        qualityPct: clampPct(parsed[14]),
+        presentDays: Math.max(0, Math.min(3650, Math.round(Number(parsed[15] || 0)))),
+        issued: /^\d{4}-\d{2}-\d{2}$/.test(parsed[16] || '') ? parsed[16] : '',
+      };
+    }
+    // Backward-compatible v1 object format
     if (!parsed || typeof parsed !== 'object' || parsed.v !== 1) return null;
     const name = clampText(parsed.n, 60);
     if (!name) return null;
@@ -268,7 +356,7 @@ export function decodeWorkPassport(encoded) {
       v: 1,
       ref: clampText(parsed.id || 'CT-VERIFIED', 20),
       name,
-      role: clampText(parsed.r || 'Staff', 40),
+      role: clampText(parsed.r || 'Team Member', 40),
       dept: clampText(parsed.d || '', 40),
       org: clampText(parsed.o || '', 60),
       joined: /^\d{4}-\d{2}$/.test(parsed.j || '') ? parsed.j : '',
@@ -290,8 +378,9 @@ export function decodeWorkPassport(encoded) {
 
 export function getWorkPassportUrl(snapshot) {
   const token = encodeWorkPassport(snapshot);
-  if (!token || typeof window === 'undefined') return '';
-  return `${window.location.origin}/passport?d=${token}`;
+  const origin = getPublicAppOrigin();
+  if (!token || !origin) return '';
+  return `${origin}/passport?d=${token}`;
 }
 
 export function formatPassportShareText(snapshot, url) {

@@ -52,7 +52,12 @@ import {
   formatCountdownClock,
   LUNCH_CHANGED_EVENT,
 } from '../lib/lunchBreak.js';
-import { getOpenToWorkStatus, OPEN_TO_WORK_EVENT } from '../lib/workPassport.js';
+import {
+  getOpenToWorkStatus,
+  hasVerifiedWorkPassport,
+  OPEN_TO_WORK_EVENT,
+} from '../lib/workPassport.js';
+import VerifiedBadge from './VerifiedBadge.jsx';
 import {
   getWorkerShift,
   saveWorkerShift,
@@ -1263,8 +1268,13 @@ export default function WorkersManager({
 
                       {/* Compact details below the photo */}
                       <div className="m-team-card-body">
-                        <div className="m-team-card-name" title={w.full_name}>
-                          {w.full_name}
+                        <div className="m-team-card-name wp-team-name-row" title={w.full_name}>
+                          <span className="wp-team-name-text">{w.full_name}</span>
+                          {hasVerifiedWorkPassport({
+                            workerId: w.id,
+                            attendanceLogs,
+                            completions,
+                          }) && <VerifiedBadge size={14} />}
                         </div>
                         <div className="m-team-card-sub" title={`${dept}${w.worker_role ? ` · ${w.worker_role}` : ''}`}>
                           {w.worker_role || dept}

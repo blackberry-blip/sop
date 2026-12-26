@@ -29,7 +29,7 @@ import { useAuth } from '../lib/auth.jsx';
 import { supabase } from '../lib/supabase.js';
 import { todayKey, dayKeyFor, computeProgress } from '../lib/api.js';
 import { computeWorkerMetrics, computeStaffRatingTrend } from '../lib/workerStats.js';
-import { getSopDepartment, getDepartmentColor } from '../lib/departments.js';
+import { getSopDepartment, getDepartmentColor, getWorkerDepartment } from '../lib/departments.js';
 import {
   LANGUAGES,
   getSavedLanguage,
@@ -111,12 +111,15 @@ import WorkerCheckInModal from '../components/WorkerCheckInModal.jsx';
 import PushNotificationsModal from '../components/PushNotificationsModal.jsx';
 import LunchCountdownCard from '../components/LunchCountdownCard.jsx';
 import WorkPassportCard from '../components/WorkPassportCard.jsx';
+import VerifiedBadge from '../components/VerifiedBadge.jsx';
 import {
   getOpenToWorkStatus,
   saveOpenToWorkStatus,
   buildWorkPassportSnapshot,
   getWorkPassportUrl,
   formatPassportShareText,
+  hasVerifiedWorkPassport,
+  resolveStaffPosition,
 } from '../lib/workPassport.js';
 
 const TAB_ORDER = ['tasks', 'query', 'attendance', 'profile'];
@@ -1126,6 +1129,23 @@ export default function WorkerView() {
     [sops, completions, attendanceLogs, profile]
   );
 
+  const isPassportVerified = useMemo(
+    () =>
+      hasVerifiedWorkPassport({
+        presentDays: metrics.presentDays,
+        ratedDays: ratingTrend30d.ratedDaysCount,
+        workerId: profile.id,
+        attendanceLogs,
+        completions,
+      }),
+    [metrics.presentDays, ratingTrend30d.ratedDaysCount, profile.id, attendanceLogs, completions]
+  );
+
+  const staffPositionLabel = useMemo(
+    () => resolveStaffPosition(profile, getWorkerDepartment(profile)),
+    [profile]
+  );
+
   const workPassportSnapshot = useMemo(
     () =>
       buildWorkPassportSnapshot({
@@ -1134,6 +1154,7 @@ export default function WorkerView() {
         metrics,
         attendanceLogs,
         restaurantName: restaurant?.name || '',
+        deptFallback: getWorkerDepartment(profile),
         includeWorkplace,
         openToWork,
       }),
@@ -2175,23 +2196,27 @@ export default function WorkerView() {
                   {/* Employee Info (with one-time profile photo setup) */}
                   <div className="w-card" style={{ display: 'flex', alignItems: 'center', gap: 16, padding: 20 }}>
                     {staffPhoto ? (
-                      <div
-                        style={{
-                          width: 64,
-                          height: 64,
-                          borderRadius: 999,
-                          overflow: 'hidden',
-                          border: '2px solid var(--w-tab-accent)',
-                          flexShrink: 0,
-                          background: 'var(--w-tab-soft)',
-                        }}
-                        title="Profile photo saved"
-                      >
-                        <img
-                          src={staffPhoto}
-                          alt={profile.full_name}
-                          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                        />
+                      <div className="wp-profile-avatar-wrap" title="Profile photo saved">
+                        <div
+                          style={{
+                            width: 64,
+                            height: 64,
+                            borderRadius: 999,
+                            overflow: 'hidden',
+                            border: '2px solid var(--w-tab-accent)',
+                            flexShrink: 0,
+                            background: 'var(--w-tab-soft)',
+                          }}
+                        >
+                          <img
+                            src={staffPhoto}
+                            alt={profile.full_name}
+                            style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                          />
+                        </div>
+                        {isPassportVerified && (
+                          <VerifiedBadge size={21} className="wp-avatar-verified" />
+                        )}
                       </div>
                     ) : (
                       <>
@@ -2318,16 +2343,17 @@ export default function WorkerView() {
                       </>
                     )}
                     <div style={{ minWidth: 0, flex: 1 }}>
-                      <div style={{ fontSize: 21, fontWeight: 900, color: 'var(--w-ink)' }}>
-                        {profile.full_name}
+                      <div className="wp-profile-name-row">
+                        <span style={{ fontSize: 21, fontWeight: 900, color: 'var(--w-ink)' }}>
+                          {profile.full_name}
+                        </span>
+                        {isPassportVerified && <VerifiedBadge size={19} />}
                       </div>
                       <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--w-muted)', marginTop: 2 }}>
-                        {profile.worker_role
-                          ? (() => {
-                              const dHit = translateDept(profile.worker_role, lang);
-                              return dHit !== profile.worker_role ? dHit : tr(profile.worker_role);
-                            })()
-                          : t('staff')}{' '}
+                        {(() => {
+                          const dHit = translateDept(staffPositionLabel, lang);
+                          return dHit !== staffPositionLabel ? dHit : tr(staffPositionLabel);
+                        })()}{' '}
                         · {restaurant?.name || 'One Bite'}
                       </div>
                       <div
@@ -2416,41 +2442,29 @@ export default function WorkerView() {
                     </div>
                   </div>
 
-                  {/* Phase 1: Verified Work Passport + Transparent Open-to-Work Toggle */}
+                  {/* Phase 1: Verified Work Passport Summary Card */}
                   <section className="w-card wp-profile-panel" aria-label={t('workPassportTitle')}>
                     <div className="wp-profile-head">
                       <div className="wp-profile-icon" aria-hidden="true">
                         <ShieldCheck size={20} strokeWidth={2.4} />
                       </div>
                       <div style={{ minWidth: 0, flex: 1 }}>
-                        <div className="wp-profile-title">{t('workPassportTitle')}</div>
+                        <div className="wp-profile-title-row">
+                          <span className="wp-profile-title">{t('workPassportTitle')}</span>
+                          {isPassportVerified && <VerifiedBadge size={15} />}
+                        </div>
                         <div className="wp-profile-sub">
                           {ratingTrend30d.avgScore !== null
-                            ? `${ratingTrend30d.avgScore}/100 · ★ ${ratingTrend30d.starRating.toFixed(1)} · ${t('workPassportSub')}`
+                            ? `${ratingTrend30d.avgScore}/100 · ★ ${ratingTrend30d.starRating.toFixed(1)} · ${staffPositionLabel}`
                             : t('workPassportSub')}
                         </div>
                       </div>
-                    </div>
-
-                    <div className="wp-toggle-row">
-                      <div style={{ minWidth: 0, flex: 1 }}>
-                        <div className="wp-toggle-label">
-                          <Briefcase size={14} />
+                      {openToWork && (
+                        <span className="wp-manager-open-badge" style={{ marginTop: 0 }}>
+                          <Briefcase size={11} strokeWidth={2.5} />
                           <span>{t('openToWorkLabel')}</span>
-                        </div>
-                        <div className="wp-toggle-hint">{t('openToWorkHint')}</div>
-                      </div>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={openToWork}
-                        aria-label={t('openToWorkLabel')}
-                        disabled={openToWorkBusy}
-                        className={`wp-switch ${openToWork ? 'is-on' : ''}`}
-                        onClick={handleToggleOpenToWork}
-                      >
-                        <span className="wp-switch-thumb" />
-                      </button>
+                        </span>
+                      )}
                     </div>
 
                     <button
@@ -2985,14 +2999,34 @@ export default function WorkerView() {
               />
             </div>
 
-            <label className="wp-privacy-check no-print">
-              <input
-                type="checkbox"
-                checked={includeWorkplace}
-                onChange={(e) => setIncludeWorkplace(e.target.checked)}
-              />
-              <span>{t('showWorkplaceLabel')}</span>
-            </label>
+            <div className="wp-modal-controls no-print">
+              <div className="wp-toggle-row is-compact">
+                <div className="wp-toggle-label">
+                  <Briefcase size={14} />
+                  <span>{t('openToWorkLabel')}</span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={openToWork}
+                  aria-label={t('openToWorkLabel')}
+                  disabled={openToWorkBusy}
+                  className={`wp-switch ${openToWork ? 'is-on' : ''}`}
+                  onClick={handleToggleOpenToWork}
+                >
+                  <span className="wp-switch-thumb" />
+                </button>
+              </div>
+
+              <label className="wp-privacy-check">
+                <input
+                  type="checkbox"
+                  checked={includeWorkplace}
+                  onChange={(e) => setIncludeWorkplace(e.target.checked)}
+                />
+                <span>{t('showWorkplaceLabel')}</span>
+              </label>
+            </div>
 
             <div className="wp-modal-actions no-print">
               <button

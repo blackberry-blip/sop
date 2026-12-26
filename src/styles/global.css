@@ -15193,17 +15193,88 @@ select.obm-input {
   line-height: 1.45;
 }
 
+/* Instagram-style Verified Badge */
+.wp-verified-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  line-height: 0;
+  vertical-align: middle;
+}
+
+.wp-profile-avatar-wrap,
+.wp-avatar-wrap {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.wp-avatar-verified {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.25));
+}
+
+.wp-profile-name-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
+.wp-profile-title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.wp-team-name-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  max-width: 100%;
+}
+
+.wp-team-name-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.wp-modal-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wp-toggle-row.is-compact {
+  padding: 9px 13px;
+}
+
 /* The Verified Work Passport Card itself */
 .wp-card {
   background: #ffffff;
   border: 1.5px solid rgba(15, 28, 24, 0.12);
-  border-radius: 24px;
-  padding: 20px;
+  border-radius: 26px;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
-  gap: 15px;
   color: #0f1c18;
-  box-shadow: 0 14px 34px rgba(15, 28, 24, 0.09);
+  box-shadow: 0 18px 40px rgba(10, 26, 22, 0.16);
+}
+
+.wp-hero-band {
+  background: linear-gradient(135deg, #0b1f1a 0%, #0f3d31 52%, #115e59 100%);
+  color: #ffffff;
+  padding: 18px 18px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
 }
 
 .wp-card-head {
@@ -15211,8 +15282,8 @@ select.obm-input {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding-bottom: 12px;
-  border-bottom: 1px dashed rgba(15, 28, 24, 0.14);
+  padding-bottom: 11px;
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.22);
 }
 
 .wp-brand {
@@ -15223,10 +15294,11 @@ select.obm-input {
 }
 
 .wp-brand-mark {
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-  background: #0f1c18;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.28);
   color: #ffffff;
   font-size: 16px;
   font-weight: 900;
@@ -15239,24 +15311,25 @@ select.obm-input {
 .wp-brand-name {
   font-size: 11px;
   font-weight: 900;
-  letter-spacing: 0.08em;
-  color: #0f1c18;
+  letter-spacing: 0.09em;
+  color: rgba(255, 255, 255, 0.96);
 }
 
 .wp-brand-sub {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
-  color: #4b5563;
+  color: rgba(209, 250, 229, 0.85);
 }
 
 .wp-seal {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 4px 9px;
+  padding: 4px 10px;
   border-radius: 999px;
-  background: #dcfce7;
-  color: #065f46;
+  background: rgba(16, 185, 129, 0.22);
+  border: 1px solid rgba(110, 231, 183, 0.45);
+  color: #a7f3d0;
   font-size: 11px;
   font-weight: 900;
   flex-shrink: 0;
@@ -15269,19 +15342,20 @@ select.obm-input {
 }
 
 .wp-avatar {
-  width: 58px;
-  height: 58px;
+  width: 62px;
+  height: 62px;
   border-radius: 999px;
-  background: #0f1c18;
+  background: rgba(255, 255, 255, 0.16);
   color: #ffffff;
-  font-size: 24px;
+  font-size: 25px;
   font-weight: 900;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   overflow: hidden;
   flex-shrink: 0;
-  border: 2px solid #dcfce7;
+  border: 2.5px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
 }
 
 .wp-avatar img {
@@ -15298,16 +15372,16 @@ select.obm-input {
 
 .wp-name {
   margin: 0;
-  font-size: 20px;
+  font-size: 21px;
   font-weight: 900;
   line-height: 1.15;
-  color: #0f1c18;
+  color: #ffffff;
 }
 
 .wp-role {
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 800;
-  color: #374151;
+  color: #a7f3d0;
   margin-top: 2px;
 }
 
@@ -15316,7 +15390,7 @@ select.obm-input {
   align-items: center;
   flex-wrap: wrap;
   gap: 5px 8px;
-  margin-top: 5px;
+  margin-top: 6px;
 }
 
 .wp-meta-chip {
@@ -15325,9 +15399,9 @@ select.obm-input {
   gap: 4px;
   font-size: 11px;
   font-weight: 800;
-  color: #0f766e;
-  background: #f0fdfa;
-  border: 1px solid #ccfbf1;
+  color: #ecfdf5;
+  background: rgba(255, 255, 255, 0.15);
+  border: 1px solid rgba(255, 255, 255, 0.26);
   border-radius: 8px;
   padding: 2px 7px;
 }
@@ -15335,7 +15409,7 @@ select.obm-input {
 .wp-meta-text {
   font-size: 11.5px;
   font-weight: 700;
-  color: #6b7280;
+  color: rgba(236, 253, 245, 0.78);
 }
 
 .wp-open-banner {
@@ -15345,11 +15419,20 @@ select.obm-input {
   gap: 6px;
   padding: 7px 12px;
   border-radius: 12px;
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
-  color: #1d4ed8;
+  background: #2563eb;
+  border: 1px solid #60a5fa;
+  color: #ffffff;
   font-size: 12px;
   font-weight: 900;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35);
+}
+
+.wp-body {
+  padding: 16px 18px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  background: #f8faf9;
 }
 
 .wp-score-hero {
@@ -15359,35 +15442,35 @@ select.obm-input {
   gap: 12px;
   padding: 14px 16px;
   border-radius: 18px;
-  background: #f3f4f6;
-  border: 1.5px solid rgba(15, 28, 24, 0.08);
+  background: linear-gradient(135deg, #f1f5f9 0%, #e2e8f0 100%);
+  border: 1.5px solid #cbd5e1;
 }
 
 .wp-score-hero.is-good {
-  background: linear-gradient(135deg, #ecfdf5 0%, #dcfce7 100%);
-  border-color: #bbf7d0;
+  background: linear-gradient(135deg, #d1fae5 0%, #a7f3d0 100%);
+  border-color: #6ee7b7;
 }
 
 .wp-score-hero.is-warn {
-  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
-  border-color: #fde68a;
+  background: linear-gradient(135deg, #fef3c7 0%, #fde68a 100%);
+  border-color: #fcd34d;
 }
 
 .wp-score-hero.is-bad {
-  background: linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%);
-  border-color: #fecaca;
+  background: linear-gradient(135deg, #fee2e2 0%, #fecaca 100%);
+  border-color: #fca5a5;
 }
 
 .wp-score-kicker {
   font-size: 10.5px;
-  font-weight: 800;
+  font-weight: 900;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: #4b5563;
+  color: #374151;
 }
 
 .wp-score-tier {
-  font-size: 17px;
+  font-size: 18px;
   font-weight: 900;
   color: #0f1c18;
   margin-top: 2px;
@@ -15395,15 +15478,15 @@ select.obm-input {
 
 .wp-history-note {
   font-size: 11px;
-  font-weight: 700;
-  color: #6b7280;
+  font-weight: 800;
+  color: #4b5563;
   margin-left: 5px;
 }
 
 .wp-score-sub {
   font-size: 11.5px;
   font-weight: 700;
-  color: #4b5563;
+  color: #374151;
   margin-top: 3px;
 }
 
@@ -15413,7 +15496,7 @@ select.obm-input {
 }
 
 .wp-score-big {
-  font-size: 32px;
+  font-size: 34px;
   font-weight: 900;
   line-height: 1;
   color: #0f1c18;
@@ -15423,7 +15506,7 @@ select.obm-input {
 .wp-score-big small {
   font-size: 13px;
   font-weight: 800;
-  color: #6b7280;
+  color: #374151;
   margin-left: 2px;
 }
 
@@ -15432,13 +15515,14 @@ select.obm-input {
   align-items: center;
   gap: 3px;
   margin-top: 5px;
-  padding: 2px 8px;
+  padding: 2px 9px;
   border-radius: 999px;
   background: #ffffff;
   color: #92400e;
   font-size: 11.5px;
   font-weight: 900;
-  border: 1px solid #fde68a;
+  border: 1px solid #f59e0b;
+  box-shadow: 0 2px 6px rgba(217, 119, 6, 0.14);
 }
 
 .wp-metrics-grid {
@@ -15448,35 +15532,64 @@ select.obm-input {
 }
 
 .wp-metric-tile {
-  padding: 10px 12px;
-  border-radius: 14px;
-  background: #f9fafb;
-  border: 1px solid rgba(15, 28, 24, 0.08);
+  padding: 11px 12px;
+  border-radius: 16px;
+  border: 1.5px solid rgba(15, 28, 24, 0.08);
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
+}
+
+.wp-metric-tile.is-attendance {
+  background: linear-gradient(145deg, #ecfdf5 0%, #d1fae5 100%);
+  border-color: #86efac;
+}
+
+.wp-metric-tile.is-tasks {
+  background: linear-gradient(145deg, #f0fdfa 0%, #ccfbf1 100%);
+  border-color: #5eead4;
+}
+
+.wp-metric-tile.is-punctuality {
+  background: linear-gradient(145deg, #eff6ff 0%, #dbeafe 100%);
+  border-color: #93c5fd;
+}
+
+.wp-metric-tile.is-quality {
+  background: linear-gradient(145deg, #fffbeb 0%, #fef3c7 100%);
+  border-color: #fcd34d;
 }
 
 .wp-metric-top {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 11px;
+  gap: 6px;
+  font-size: 11.5px;
   font-weight: 800;
-  color: #4b5563;
+  color: #1f2937;
+}
+
+.wp-metric-ico {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
 .wp-metric-val {
-  font-size: 19px;
+  font-size: 22px;
   font-weight: 900;
-  line-height: 1.1;
+  line-height: 1.05;
   color: #0f1c18;
 }
 
 .wp-metric-track {
-  height: 5px;
+  height: 6px;
   border-radius: 999px;
-  background: rgba(15, 28, 24, 0.09);
+  background: rgba(15, 28, 24, 0.11);
   overflow: hidden;
 }
 
@@ -15485,13 +15598,60 @@ select.obm-input {
   border-radius: 999px;
 }
 
-.wp-footer {
+/* Dedicated High-Contrast Scannable QR Verification Panel */
+.wp-qr-panel {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-top: 12px;
-  border-top: 1px dashed rgba(15, 28, 24, 0.14);
+  gap: 14px;
+  padding: 12px;
+  border-radius: 18px;
+  background: #ffffff;
+  border: 1.5px solid #cbd5e1;
+  box-shadow: 0 4px 14px rgba(15, 28, 24, 0.05);
+}
+
+@media (max-width: 360px) {
+  .wp-qr-panel {
+    flex-direction: column;
+    text-align: center;
+  }
+}
+
+.wp-qr-box {
+  width: 144px;
+  height: auto;
+  padding: 4px;
+  border-radius: 14px;
+  border: 1.5px solid #0f1c18;
+  background: #ffffff;
+  flex-shrink: 0;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  transition: transform 0.14s ease;
+}
+
+.wp-qr-box:active {
+  transform: scale(0.97);
+}
+
+.wp-qr-box img {
+  width: 132px;
+  height: 132px;
+  display: block;
+  image-rendering: pixelated;
+}
+
+.wp-qr-zoom-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #334155;
+  padding-bottom: 2px;
 }
 
 .wp-footer-text {
@@ -15499,42 +15659,106 @@ select.obm-input {
   flex: 1;
 }
 
+.wp-qr-title {
+  font-size: 13px;
+  font-weight: 900;
+  color: #0f1c18;
+  margin-bottom: 3px;
+}
+
 .wp-ref {
   font-size: 11.5px;
   font-weight: 900;
-  color: #0f1c18;
+  color: #0f766e;
   letter-spacing: 0.04em;
 }
 
 .wp-issued {
   font-size: 11px;
   font-weight: 700;
-  color: #6b7280;
-  margin-top: 1px;
+  color: #64748b;
+  margin-top: 2px;
 }
 
 .wp-privacy-note {
-  margin: 6px 0 0;
-  font-size: 10px;
+  margin: 7px 0 0;
+  font-size: 10.5px;
   font-weight: 600;
-  color: #6b7280;
-  line-height: 1.35;
+  color: #64748b;
+  line-height: 1.38;
 }
 
-.wp-qr-box {
-  width: 78px;
-  height: 78px;
-  padding: 4px;
-  border-radius: 12px;
-  border: 1px solid rgba(15, 28, 24, 0.12);
+/* Full-screen High-Contrast QR Zoom Modal */
+.wp-qr-zoom-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(10, 20, 16, 0.78);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.wp-qr-zoom-card {
+  width: 100%;
+  max-width: 340px;
   background: #ffffff;
-  flex-shrink: 0;
+  border-radius: 26px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  box-shadow: 0 28px 64px rgba(0, 0, 0, 0.35);
 }
 
-.wp-qr-box img {
+.wp-qr-zoom-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.wp-qr-zoom-name {
+  font-size: 18px;
+  font-weight: 900;
+  color: #0f1c18;
+}
+
+.wp-qr-zoom-role {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #0f766e;
+}
+
+.wp-qr-zoom-frame {
+  width: 100%;
+  max-width: 284px;
+  aspect-ratio: 1 / 1;
+  background: #ffffff;
+  border: 2px solid #0f1c18;
+  border-radius: 18px;
+  padding: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wp-qr-zoom-frame img {
   width: 100%;
   height: 100%;
   display: block;
+  image-rendering: pixelated;
+}
+
+.wp-qr-zoom-foot {
+  font-size: 12px;
+  font-weight: 800;
+  color: #475569;
+  text-align: center;
 }
 
 /* Manager/Owner Team View Open-to-Work Badge */
@@ -15574,8 +15798,12 @@ select.obm-input {
   }
   .wp-card {
     box-shadow: none !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 }
+
+
 
 
 

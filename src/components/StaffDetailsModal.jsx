@@ -22,7 +22,12 @@ import {
   formatLunchWindowLabel,
   getTodayLunchReturn,
 } from '../lib/lunchBreak.js';
-import { getOpenToWorkStatus } from '../lib/workPassport.js';
+import {
+  getOpenToWorkStatus,
+  hasVerifiedWorkPassport,
+  resolveStaffPosition,
+} from '../lib/workPassport.js';
+import VerifiedBadge from './VerifiedBadge.jsx';
 
 const toDateKey = (y, m, d) =>
   `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
@@ -275,11 +280,20 @@ export default function StaffDetailsModal({
               )}
             </div>
             <div style={{ minWidth: 0, flex: 1 }}>
-              <h2 className="w-modal-title" style={{ marginBottom: 2 }}>
-                {worker.full_name}
+              <h2 className="w-modal-title wp-profile-name-row" style={{ marginBottom: 2 }}>
+                <span>{worker.full_name}</span>
+                {hasVerifiedWorkPassport({
+                  presentDays: metrics.presentDays,
+                  workerId: worker.id,
+                  attendanceLogs,
+                  completions,
+                }) && <VerifiedBadge size={18} />}
               </h2>
               <div className="w-modal-sub" style={{ margin: 0 }}>
-                {worker.worker_role || 'Staff'} · {dept}
+                {resolveStaffPosition(worker, dept)}
+                {dept && dept.toLowerCase() !== resolveStaffPosition(worker, dept).toLowerCase()
+                  ? ` · ${dept}`
+                  : ''}
                 {outletName ? ` · ${outletName}` : ''}
               </div>
               {worker.phone && (
