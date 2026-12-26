@@ -485,13 +485,40 @@ export function createMockSupabase() {
 
       const matchesFilters = (row) => {
         for (const f of filters) {
+          const val = row[f.col];
           if (f.col.includes('.')) {
             const [rel, relCol] = f.col.split('.');
             if (rel === 'sop_assignments' && table === 'sops') {
               const related = db.sop_assignments.filter((a) => a.sop_id === row.id);
-              if (!related.some((a) => a[relCol] === f.val)) return false;
+              if (f.op === 'neq') {
+                if (related.some((a) => a[relCol] === f.val)) return false;
+              } else if (f.op === 'in') {
+                if (!related.some((a) => Array.isArray(f.val) && f.val.includes(a[relCol]))) return false;
+              } else if (!related.some((a) => a[relCol] === f.val)) {
+                return false;
+              }
             }
-          } else if (row[f.col] !== f.val) {
+          } else if (f.op === 'neq') {
+            if (val === f.val) return false;
+          } else if (f.op === 'in') {
+            if (!Array.isArray(f.val) || !f.val.includes(val)) return false;
+          } else if (f.op === 'is') {
+            if (f.val === null) {
+              if (val !== null && val !== undefined) return false;
+            } else if (val !== f.val) {
+              return false;
+            }
+          } else if (f.op === 'not') {
+            if (f.subOp === 'is' && f.val === null) {
+              if (val === null || val === undefined) return false;
+            } else if (f.subOp === 'is') {
+              if (val === f.val) return false;
+            } else if (f.subOp === 'eq') {
+              if (val === f.val) return false;
+            } else if (f.subOp === 'in') {
+              if (Array.isArray(f.val) && f.val.includes(val)) return false;
+            }
+          } else if (val !== f.val) {
             return false;
           }
         }
@@ -711,7 +738,23 @@ export function createMockSupabase() {
         return builder;
       },
       eq(col, val) {
-        filters.push({ col, val });
+        filters.push({ op: 'eq', col, val });
+        return builder;
+      },
+      neq(col, val) {
+        filters.push({ op: 'neq', col, val });
+        return builder;
+      },
+      in(col, vals) {
+        filters.push({ op: 'in', col, val: vals });
+        return builder;
+      },
+      is(col, val) {
+        filters.push({ op: 'is', col, val });
+        return builder;
+      },
+      not(col, subOp, val) {
+        filters.push({ op: 'not', col, subOp, val });
         return builder;
       },
       order(col, opts = { ascending: true }) {
@@ -745,6 +788,9 @@ export function createMockSupabase() {
       },
       async getUser() {
         return { data: { user: clone(currentSession?.user || null) }, error: null };
+      },
+      async refreshSession() {
+        return { data: { session: clone(currentSession), user: clone(currentSession?.user || null) }, error: null };
       },
       onAuthStateChange(callback) {
         authListeners.add(callback);

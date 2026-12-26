@@ -24,3 +24,7 @@ enabled = true
 verify_jwt = false
 entrypoint = "./functions/run-notifications/index.ts"
 
+[functions.cleanup-old-evidence]
+enabled = true
+verify_jwt = false
+entrypoint = "./functions/cleanup-old-evidence/index.ts"
