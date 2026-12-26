@@ -13,6 +13,7 @@ export default function ManagerUpdatesTab({
   leaves = [],
   sops = [],
   completions = [],
+  attendanceLogs = [],
   workers,
   restaurantId,
   managerId,
@@ -118,6 +119,7 @@ export default function ManagerUpdatesTab({
             leaves={leaves}
             workers={workers}
             sops={sops}
+            attendanceLogs={attendanceLogs}
             managerId={managerId}
             syncNotice={leavesSyncNotice}
             onChange={onLeavesChange}

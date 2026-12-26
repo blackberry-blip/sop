@@ -10,11 +10,13 @@ import {
   Play,
   CornerUpLeft,
   QrCode,
+  ChevronDown,
 } from 'lucide-react';
 import {
   createQuery,
   isOverdueTaskQuery,
   extractOverdueTaskTitle,
+  getQueryAlertSummary,
   isQueryReplied,
   isQueryAcknowledged,
   acknowledgeQuery,
@@ -68,6 +70,12 @@ export default function WorkerQueryTab({
   const [replyDraft, setReplyDraft] = useState('');
   const [replyBusy, setReplyBusy] = useState(false);
   const [replyError, setReplyError] = useState('');
+  // Expand/collapse state for compact alert references
+  const [expandedIds, setExpandedIds] = useState({});
+
+  const toggleExpanded = (id) => {
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
 
   const closeTimerRef = useRef(null);
   const inputRef = useRef(null);
@@ -368,7 +376,7 @@ export default function WorkerQueryTab({
       : null;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14, paddingBottom: 92 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14, paddingBottom: 164 }}>
       <div>
         <h1
           style={{
@@ -426,15 +434,26 @@ export default function WorkerQueryTab({
         <div className="w-task-list">
           {enrichedQueries.map(
             ({ q, isLunchAlert, isOverdueAlert, isReplied, overdueTitle, matchedSop, isTaskDone, isAcked, needsAction }) => {
-              const catLabel = categories.find((c) => c.id === q.category)?.label || t('question');
               const isAlert = isOverdueAlert || isLunchAlert;
               const isInlineOpen = replyingId === q.id;
+              const isExpanded = Boolean(expandedIds[q.id]) || isInlineOpen;
               const canDoTask = Boolean(isOverdueAlert && matchedSop && !isTaskDone && onOpenTask);
               const canScanLunch = Boolean(isLunchAlert && !isTaskDone && onScanLunchQr);
               const showAckBtn = needsAction;
+              const staffName = String(profile?.full_name || '').trim();
+              const summary = getQueryAlertSummary(q, staffName, {
+                lateLunch: 'Late lunch',
+                overdueTask: 'Overdue task',
+                issue: t('issue'),
+                supply: t('supply'),
+                shift: t('shift'),
+                question: t('question'),
+              });
 
               const cardClass = [
                 'w-query-card',
+                isAlert ? 'is-compact-alert' : '',
+                isExpanded ? 'is-expanded' : '',
                 isAlert && !isTaskDone && !isAcked
                   ? 'is-overdue'
                   : isReplied && !isAcked
@@ -446,145 +465,271 @@ export default function WorkerQueryTab({
                 .filter(Boolean)
                 .join(' ');
 
-              return (
-                <div key={q.id} className={cardClass}>
-                  <div className="w-query-head">
-                    <span className="w-query-meta w-num">
-                      {isAlert && !isTaskDone && (
-                        <AlertTriangle size={14} color="#dc2626" />
-                      )}
-                      <span>
-                        {isLunchAlert ? t('lunchBreak') : isOverdueAlert ? t('delayedTask') : catLabel} · {formatWhen(q.created_at, locale)}
-                      </span>
-                    </span>
+              const statusPill = isAlert && isTaskDone ? (
+                <span className="w-query-pill is-done">
+                  <Check size={12} strokeWidth={3} />
+                  <span>{isLunchAlert ? t('returned') : t('taskDone')}</span>
+                </span>
+              ) : isReplied && !isAcked ? (
+                <span className="w-query-pill is-new">{t('newReply')}</span>
+              ) : isAlert && !isAcked ? (
+                <span className="w-query-pill is-overdue">{t('actionNeeded')}</span>
+              ) : isAcked ? (
+                <span className="w-query-pill is-done">
+                  <Check size={12} strokeWidth={3} />
+                  <span>{t('acknowledged')}</span>
+                </span>
+              ) : (
+                <span className="w-query-pill is-wait">{t('sentWaiting')}</span>
+              );
 
-                    {isAlert && isTaskDone ? (
-                      <span className="w-query-pill is-done">
-                        <Check size={12} strokeWidth={3} />
-                        <span>{isLunchAlert ? t('returned') : t('taskDone')}</span>
-                      </span>
-                    ) : isReplied && !isAcked ? (
-                      <span className="w-query-pill is-new">{t('newReply')}</span>
-                    ) : isAlert && !isAcked ? (
-                      <span className="w-query-pill is-overdue">{t('actionNeeded')}</span>
-                    ) : isAcked ? (
-                      <span className="w-query-pill is-done">
-                        <Check size={12} strokeWidth={3} />
-                        <span>{t('acknowledged')}</span>
-                      </span>
-                    ) : (
-                      <span className="w-query-pill is-wait">{t('sentWaiting')}</span>
+              if (isAlert) {
+                return (
+                  <div key={q.id} className={cardClass}>
+                    <button
+                      type="button"
+                      className="w-query-summary-btn"
+                      onClick={() => toggleExpanded(q.id)}
+                      aria-expanded={isExpanded}
+                    >
+                      <div className="w-query-summary-left">
+                        <div className="w-query-summary-title">
+                          {!isTaskDone && <AlertTriangle size={14} color="#dc2626" style={{ flexShrink: 0 }} />}
+                          <span>{summary.title}</span>
+                        </div>
+                        <div className="w-query-summary-time w-num">
+                          {formatWhen(q.created_at, locale)}
+                        </div>
+                      </div>
+                      <div className="w-query-summary-right">
+                        {statusPill}
+                        <ChevronDown
+                          size={16}
+                          className={`w-query-chevron ${isExpanded ? 'is-open' : ''}`}
+                          aria-hidden="true"
+                        />
+                      </div>
+                    </button>
+
+                    {isExpanded && (
+                      <div className="w-query-expanded-body">
+                        <div className="w-query-message">{tr(q.message)}</div>
+
+                        {isReplied && (
+                          <div className={`w-query-reply ${!isAcked ? 'is-new' : ''}`}>
+                            <div className="w-query-reply-head w-num">
+                              {t('managerOwnerReply')}{q.replied_at ? ` · ${formatWhen(q.replied_at, locale)}` : ''}
+                            </div>
+                            <div className="w-query-reply-body">{tr(q.manager_reply)}</div>
+                          </div>
+                        )}
+
+                        {isInlineOpen ? (
+                          <form
+                            className="w-query-inline-form"
+                            onSubmit={(e) => handleSendInlineReply(e, q, overdueTitle)}
+                          >
+                            <label className="w-label" htmlFor={`inline-reply-${q.id}`} style={{ marginBottom: 0 }}>
+                              {isLunchAlert
+                                ? t('explainLateLunch')
+                                : t('respondDelayedTask')}
+                            </label>
+                            <textarea
+                              id={`inline-reply-${q.id}`}
+                              className="w-textarea"
+                              rows={2}
+                              value={replyDraft}
+                              onChange={(e) => {
+                                setReplyDraft(e.target.value);
+                                if (replyError) setReplyError('');
+                              }}
+                              placeholder={t('addUpdatePlaceholder')}
+                            />
+                            {replyError && (
+                              <div style={{ color: '#dc2626', fontSize: 13, fontWeight: 800 }}>
+                                {replyError}
+                              </div>
+                            )}
+                            <div className="w-query-actions" style={{ justifyContent: 'flex-end' }}>
+                              <button
+                                type="button"
+                                className="w-btn w-btn-subtle w-btn-sm"
+                                onClick={() => {
+                                  setReplyingId(null);
+                                  setReplyDraft('');
+                                  setReplyError('');
+                                }}
+                              >
+                                {t('cancel')}
+                              </button>
+                              <button
+                                type="submit"
+                                className="w-btn w-btn-primary w-btn-sm"
+                                disabled={replyBusy}
+                              >
+                                <Send size={14} />
+                                <span>{replyBusy ? t('sending') : t('send')}</span>
+                              </button>
+                            </div>
+                          </form>
+                        ) : (
+                          <div className="w-query-actions">
+                            {canDoTask && (
+                              <button
+                                type="button"
+                                className="w-btn w-btn-danger w-btn-sm"
+                                onClick={(e) => onOpenTask(matchedSop, e)}
+                              >
+                                <Play size={14} fill="currentColor" />
+                                <span>{t('doTask')}</span>
+                              </button>
+                            )}
+                            {canScanLunch && (
+                              <button
+                                type="button"
+                                className="w-btn w-btn-danger w-btn-sm"
+                                onClick={(e) => onScanLunchQr(e)}
+                              >
+                                <QrCode size={14} />
+                                <span>{t('scanQr')}</span>
+                              </button>
+                            )}
+                            {showAckBtn && (
+                              <button
+                                type="button"
+                                className={`w-btn w-btn-sm ${canDoTask || canScanLunch ? 'w-btn-subtle' : 'w-btn-green'}`}
+                                onClick={() => handleAcknowledge(q)}
+                              >
+                                <Check size={15} strokeWidth={2.8} />
+                                <span>{t('acknowledge')}</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="w-btn w-btn-subtle w-btn-sm"
+                              onClick={() => openInlineReply(q)}
+                            >
+                              <CornerUpLeft size={14} />
+                              <span>{t('respond')}</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     )}
                   </div>
+                );
+              }
 
-                  <div className="w-query-message">{tr(q.message)}</div>
-
-                  {isReplied && (
-                    <div className={`w-query-reply ${!isAcked ? 'is-new' : ''}`}>
-                      <div className="w-query-reply-head w-num">
-                        {t('managerOwnerReply')}{q.replied_at ? ` · ${formatWhen(q.replied_at, locale)}` : ''}
+              return (
+                <div key={q.id} className={cardClass}>
+                  <button
+                    type="button"
+                    className="w-query-summary-btn"
+                    onClick={() => toggleExpanded(q.id)}
+                    aria-expanded={isExpanded}
+                  >
+                    <div className="w-query-summary-left">
+                      <div className="w-query-summary-title">
+                        <span>{summary.title}</span>
                       </div>
-                      <div className="w-query-reply-body">{tr(q.manager_reply)}</div>
+                      <div className="w-query-summary-time w-num">
+                        {formatWhen(q.created_at, locale)}
+                      </div>
                     </div>
-                  )}
-
-                  {isInlineOpen ? (
-                    <form
-                      className="w-query-inline-form"
-                      onSubmit={(e) => handleSendInlineReply(e, q, overdueTitle)}
-                    >
-                      <label className="w-label" htmlFor={`inline-reply-${q.id}`} style={{ marginBottom: 0 }}>
-                        {isLunchAlert
-                          ? t('explainLateLunch')
-                          : isOverdueAlert
-                          ? t('respondDelayedTask')
-                          : t('sendFollowUp')}
-                      </label>
-                      <textarea
-                        id={`inline-reply-${q.id}`}
-                        className="w-textarea"
-                        rows={2}
-                        value={replyDraft}
-                        onChange={(e) => {
-                          setReplyDraft(e.target.value);
-                          if (replyError) setReplyError('');
-                        }}
-                        placeholder={
-                          isAlert
-                            ? t('addUpdatePlaceholder')
-                            : t('writeReplyPlaceholder')
-                        }
+                    <div className="w-query-summary-right">
+                      {statusPill}
+                      <ChevronDown
+                        size={16}
+                        className={`w-query-chevron ${isExpanded ? 'is-open' : ''}`}
+                        aria-hidden="true"
                       />
-                      {replyError && (
-                        <div style={{ color: '#dc2626', fontSize: 13, fontWeight: 800 }}>
-                          {replyError}
+                    </div>
+                  </button>
+
+                  {isExpanded && (
+                    <div className="w-query-expanded-body">
+                      <div className="w-query-message">{tr(q.message)}</div>
+
+                      {isReplied && (
+                        <div className={`w-query-reply ${!isAcked ? 'is-new' : ''}`}>
+                          <div className="w-query-reply-head w-num">
+                            {t('managerOwnerReply')}{q.replied_at ? ` · ${formatWhen(q.replied_at, locale)}` : ''}
+                          </div>
+                          <div className="w-query-reply-body">{tr(q.manager_reply)}</div>
                         </div>
                       )}
-                      <div className="w-query-actions" style={{ justifyContent: 'flex-end' }}>
-                        <button
-                          type="button"
-                          className="w-btn w-btn-subtle w-btn-sm"
-                          onClick={() => {
-                            setReplyingId(null);
-                            setReplyDraft('');
-                            setReplyError('');
-                          }}
+
+                      {isInlineOpen ? (
+                        <form
+                          className="w-query-inline-form"
+                          onSubmit={(e) => handleSendInlineReply(e, q, overdueTitle)}
                         >
-                          {t('cancel')}
-                        </button>
-                        <button
-                          type="submit"
-                          className="w-btn w-btn-primary w-btn-sm"
-                          disabled={replyBusy}
-                        >
-                          <Send size={14} />
-                          <span>{replyBusy ? t('sending') : t('send')}</span>
-                        </button>
-                      </div>
-                    </form>
-                  ) : (
-                    (canDoTask || canScanLunch || showAckBtn || isReplied || isAlert) && (
-                      <div className="w-query-actions">
-                        {canDoTask && (
-                          <button
-                            type="button"
-                            className="w-btn w-btn-danger w-btn-sm"
-                            onClick={(e) => onOpenTask(matchedSop, e)}
-                          >
-                            <Play size={14} fill="currentColor" />
-                            <span>{t('doTask')}</span>
-                          </button>
-                        )}
-                        {canScanLunch && (
-                          <button
-                            type="button"
-                            className="w-btn w-btn-danger w-btn-sm"
-                            onClick={(e) => onScanLunchQr(e)}
-                          >
-                            <QrCode size={14} />
-                            <span>{t('scanQr')}</span>
-                          </button>
-                        )}
-                        {showAckBtn && (
-                          <button
-                            type="button"
-                            className={`w-btn w-btn-sm ${canDoTask || canScanLunch ? 'w-btn-subtle' : 'w-btn-green'}`}
-                            onClick={() => handleAcknowledge(q)}
-                          >
-                            <Check size={15} strokeWidth={2.8} />
-                            <span>{t('acknowledge')}</span>
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="w-btn w-btn-subtle w-btn-sm"
-                          onClick={() => openInlineReply(q)}
-                        >
-                          <CornerUpLeft size={14} />
-                          <span>{t('respond')}</span>
-                        </button>
-                      </div>
-                    )
+                          <label className="w-label" htmlFor={`inline-reply-${q.id}`} style={{ marginBottom: 0 }}>
+                            {t('sendFollowUp')}
+                          </label>
+                          <textarea
+                            id={`inline-reply-${q.id}`}
+                            className="w-textarea"
+                            rows={2}
+                            value={replyDraft}
+                            onChange={(e) => {
+                              setReplyDraft(e.target.value);
+                              if (replyError) setReplyError('');
+                            }}
+                            placeholder={t('writeReplyPlaceholder')}
+                          />
+                          {replyError && (
+                            <div style={{ color: '#dc2626', fontSize: 13, fontWeight: 800 }}>
+                              {replyError}
+                            </div>
+                          )}
+                          <div className="w-query-actions" style={{ justifyContent: 'flex-end' }}>
+                            <button
+                              type="button"
+                              className="w-btn w-btn-subtle w-btn-sm"
+                              onClick={() => {
+                                setReplyingId(null);
+                                setReplyDraft('');
+                                setReplyError('');
+                              }}
+                            >
+                              {t('cancel')}
+                            </button>
+                            <button
+                              type="submit"
+                              className="w-btn w-btn-primary w-btn-sm"
+                              disabled={replyBusy}
+                            >
+                              <Send size={14} />
+                              <span>{replyBusy ? t('sending') : t('send')}</span>
+                            </button>
+                          </div>
+                        </form>
+                      ) : (
+                        (showAckBtn || isReplied) && (
+                          <div className="w-query-actions">
+                            {showAckBtn && (
+                              <button
+                                type="button"
+                                className="w-btn w-btn-sm w-btn-green"
+                                onClick={() => handleAcknowledge(q)}
+                              >
+                                <Check size={15} strokeWidth={2.8} />
+                                <span>{t('acknowledge')}</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="w-btn w-btn-subtle w-btn-sm"
+                              onClick={() => openInlineReply(q)}
+                            >
+                              <CornerUpLeft size={14} />
+                              <span>{t('respond')}</span>
+                            </button>
+                          </div>
+                        )
+                      )}
+                    </div>
                   )}
                 </div>
               );

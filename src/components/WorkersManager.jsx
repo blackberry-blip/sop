@@ -65,7 +65,9 @@ import {
   getWorkerCanHandover,
   saveWorkerCanHandover,
   deleteWorkerHandoverFallback,
+  listTaskHandovers,
   createTaskHandover,
+  isHandoverActiveOnDate,
   HANDOVERS_CHANGED_EVENT,
 } from '../lib/handovers.js';
 import { isWorkerOnApprovedLeave } from '../lib/leaves.js';
@@ -129,6 +131,7 @@ export default function WorkersManager({
   completions = [],
   attendanceLogs = [],
   leaves = [],
+  handovers: handoversProp = null,
   restaurantId,
   managerId,
   outlets = [],
@@ -163,6 +166,7 @@ export default function WorkersManager({
   const [handoverBusy, setHandoverBusy] = useState(false);
   const [handoverErr, setHandoverErr] = useState('');
   const [handoverTick, setHandoverTick] = useState(0);
+  const [liveHandovers, setLiveHandovers] = useState([]);
 
   const [form, setForm] = useState({
     name: '',
@@ -236,6 +240,34 @@ export default function WorkersManager({
     };
   }, [showFilters]);
 
+  useEffect(() => {
+    let active = true;
+    const effectiveRestaurantId = restaurantId || workers[0]?.restaurant_id || '';
+    if (!effectiveRestaurantId) {
+      setLiveHandovers([]);
+      return undefined;
+    }
+    listTaskHandovers({ restaurantId: effectiveRestaurantId }).then(({ data }) => {
+      if (active) setLiveHandovers(Array.isArray(data) ? data : []);
+    });
+    return () => {
+      active = false;
+    };
+  }, [restaurantId, workers, handoverTick]);
+
+  const effectiveHandovers = useMemo(() => {
+    const byId = new Map();
+    if (Array.isArray(handoversProp)) {
+      handoversProp.forEach((h) => {
+        if (h?.id && h.status !== 'cancelled') byId.set(h.id, h);
+      });
+    }
+    liveHandovers.forEach((h) => {
+      if (h?.id && h.status !== 'cancelled') byId.set(h.id, h);
+    });
+    return Array.from(byId.values());
+  }, [handoversProp, liveHandovers]);
+
   const todayStr = todayKey();
   const checkedInTodayMap = useMemo(() => {
     const map = new Map();
@@ -306,6 +338,40 @@ export default function WorkersManager({
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workers, checkedInTodayMap, leaves, todayStr, nowTick, lunchTick, shiftTick]);
+
+  const presentWorkerIds = useMemo(() => {
+    const ids = new Set();
+    workerRecords.forEach((r) => {
+      const isPresentNow =
+        (r.liveStatus === 'on_duty' || r.liveStatus === 'lunch' || r.liveStatus === 'lunch_overdue') &&
+        !r.approvedLeaveToday &&
+        !r.todayLog?.checked_out_at;
+      if (isPresentNow) ids.add(r.worker.id);
+    });
+    return ids;
+  }, [workerRecords]);
+
+  const workerNameById = useMemo(() => {
+    const map = new Map();
+    workers.forEach((w) => map.set(w.id, String(w.full_name || '').trim()));
+    return map;
+  }, [workers]);
+
+  const outgoingHandoverByWorker = useMemo(() => {
+    const map = new Map();
+    effectiveHandovers.forEach((h) => {
+      if (!isHandoverActiveOnDate(h, todayStr)) return;
+      if (!h.from_worker_id) return;
+      if (!map.has(h.from_worker_id)) {
+        map.set(h.from_worker_id, { sopIds: new Set(), toIds: new Set(), count: 0 });
+      }
+      const entry = map.get(h.from_worker_id);
+      if (h.sop_id) entry.sopIds.add(h.sop_id);
+      if (h.to_worker_id) entry.toIds.add(h.to_worker_id);
+      entry.count += 1;
+    });
+    return map;
+  }, [effectiveHandovers, todayStr]);
 
   const anyOnLunch = useMemo(
     () => workerRecords.some((r) => r.liveStatus === 'lunch' || r.liveStatus === 'lunch_overdue'),
@@ -678,8 +744,11 @@ export default function WorkersManager({
 
   const handleManagerHandover = async () => {
     if (!handoverWorker) return;
-    if (handoverTargets.length === 0) {
-      setHandoverErr('Select at least one staff member to cover tasks.');
+    const validTargets = handoverTargets.filter(
+      (id) => id !== handoverWorker.id && presentWorkerIds.has(id)
+    );
+    if (validTargets.length === 0) {
+      setHandoverErr('Select at least one present staff member who is checked in today.');
       return;
     }
     const assignedSops = sops.filter((s) => (s.assigned_to || []).includes(handoverWorker.id));
@@ -687,14 +756,19 @@ export default function WorkersManager({
       setHandoverErr('This staff member has no assigned tasks today.');
       return;
     }
+    const existingInfo = outgoingHandoverByWorker.get(handoverWorker.id);
+    const uncoveredSops = assignedSops.filter((s) => !existingInfo?.sopIds?.has(s.id));
+    const sopsToHandOver = uncoveredSops.length > 0 ? uncoveredSops : assignedSops;
+
     setHandoverBusy(true);
     setHandoverErr('');
     const restId = restaurantId || handoverWorker.restaurant_id;
-    for (let i = 0; i < assignedSops.length; i += 1) {
-      const targetId = handoverTargets[i % handoverTargets.length];
-      await createTaskHandover({
+    const createdRows = [];
+    for (let i = 0; i < sopsToHandOver.length; i += 1) {
+      const targetId = validTargets[i % validTargets.length];
+      const { data, error: hoErr } = await createTaskHandover({
         restaurantId: restId,
-        sopId: assignedSops[i].id,
+        sopId: sopsToHandOver[i].id,
         fromWorkerId: handoverWorker.id,
         toWorkerId: targetId,
         startDate: todayStr,
@@ -703,12 +777,24 @@ export default function WorkersManager({
         source: 'manager',
         createdBy: managerId || null,
       });
+      if (hoErr) {
+        setHandoverBusy(false);
+        setHandoverErr(hoErr.message || 'Could not hand over tasks.');
+        return;
+      }
+      if (data) createdRows.push(data);
     }
+    if (createdRows.length > 0) {
+      setLiveHandovers((prev) => {
+        const seen = new Set(createdRows.map((r) => r.id));
+        return [...createdRows, ...prev.filter((r) => !seen.has(r.id))];
+      });
+    }
+    setHandoverTick((t) => t + 1);
     setHandoverBusy(false);
     setHandoverWorker(null);
     setHandoverTargets([]);
   };
-  void handoverTick;
 
   return (
     <div>
@@ -1046,9 +1132,25 @@ export default function WorkersManager({
                     localStaffPhoto = '';
                   }
                   const photoUrl = w.avatar_url || w.photo_url || localStaffPhoto;
-                  const hasAssignedSops = sops.some((s) => (s.assigned_to || []).includes(w.id));
+                  const assignedSopsForWorker = sops.filter((s) => (s.assigned_to || []).includes(w.id));
+                  const hasAssignedSops = assignedSopsForWorker.length > 0;
+                  const outgoingInfo = outgoingHandoverByWorker.get(w.id) || null;
+                  const coveredCount = outgoingInfo
+                    ? assignedSopsForWorker.filter((s) => outgoingInfo.sopIds.has(s.id)).length
+                    : 0;
+                  const isHandedOverToday = Boolean(outgoingInfo && outgoingInfo.count > 0);
+                  const isFullyHandedOver =
+                    isHandedOverToday &&
+                    (assignedSopsForWorker.length === 0 || coveredCount >= assignedSopsForWorker.length);
+                  const handoverRecipientNames = outgoingInfo
+                    ? Array.from(outgoingInfo.toIds)
+                        .map((id) => workerNameById.get(id)?.split(/\s+/)[0] || '')
+                        .filter(Boolean)
+                    : [];
                   const canHandoverToday =
-                    (liveStatus === 'absent' || liveStatus === 'on_leave') && hasAssignedSops;
+                    (liveStatus === 'absent' || liveStatus === 'on_leave') &&
+                    hasAssignedSops &&
+                    !isHandedOverToday;
                   const initials = String(w.full_name || 'E')
                     .trim()
                     .split(/\s+/)
@@ -1183,6 +1285,38 @@ export default function WorkersManager({
                           )}
                         </div>
 
+                        {isHandedOverToday && (
+                          <button
+                            type="button"
+                            className={`m-team-card-handed-badge ${isFullyHandedOver ? '' : 'is-partial'}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setHandoverWorker(w);
+                              setHandoverTargets([]);
+                              setHandoverErr('');
+                            }}
+                            title={
+                              handoverRecipientNames.length > 0
+                                ? `Handed over to ${handoverRecipientNames.join(', ')}`
+                                : 'Tasks handed over today'
+                            }
+                            aria-label={
+                              handoverRecipientNames.length > 0
+                                ? `${w.full_name}'s tasks handed over to ${handoverRecipientNames.join(', ')}`
+                                : `${w.full_name}'s tasks handed over`
+                            }
+                          >
+                            <Check size={11} strokeWidth={3} />
+                            <span>
+                              {isFullyHandedOver
+                                ? handoverRecipientNames.length === 1
+                                  ? `Handed → ${handoverRecipientNames[0]}`
+                                  : 'Handed over'
+                                : `Handed ${coveredCount}/${assignedSopsForWorker.length}`}
+                            </span>
+                          </button>
+                        )}
+
                         {canHandoverToday && (
                           <button
                             type="button"
@@ -1289,50 +1423,85 @@ export default function WorkersManager({
               </button>
             </div>
 
-            <div className="w-label" style={{ marginBottom: 8 }}>Select colleague(s)</div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-              {workers
-                .filter((ow) => ow.id !== handoverWorker.id)
-                .map((ow) => {
-                  const active = handoverTargets.includes(ow.id);
-                  return (
-                    <button
-                      key={ow.id}
-                      type="button"
-                      className={`m-chip-btn ${active ? 'active' : ''}`}
-                      onClick={() =>
-                        setHandoverTargets((prev) =>
-                          prev.includes(ow.id) ? prev.filter((id) => id !== ow.id) : [...prev, ow.id]
-                        )
-                      }
+            <div className="w-label" style={{ marginBottom: 8 }}>Select present colleague(s)</div>
+            {(() => {
+              const eligibleColleagues = workers.filter(
+                (ow) => ow.id !== handoverWorker.id && presentWorkerIds.has(ow.id)
+              );
+              const excludedCount = workers.filter(
+                (ow) => ow.id !== handoverWorker.id && !presentWorkerIds.has(ow.id)
+              ).length;
+              return (
+                <>
+                  {eligibleColleagues.length === 0 ? (
+                    <div
+                      style={{
+                        padding: '12px 14px',
+                        borderRadius: 14,
+                        background: '#fef2f2',
+                        border: '1px solid #fecaca',
+                        color: '#991b1b',
+                        fontSize: 13,
+                        fontWeight: 700,
+                      }}
                     >
-                      {active ? '✓ ' : ''}
-                      {ow.full_name}
+                      No present staff available right now. Tasks can only be handed over to staff who are checked in today.
+                    </div>
+                  ) : (
+                    <>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                        {eligibleColleagues.map((ow) => {
+                          const active = handoverTargets.includes(ow.id);
+                          return (
+                            <button
+                              key={ow.id}
+                              type="button"
+                              className={`m-chip-btn ${active ? 'active' : ''}`}
+                              onClick={() =>
+                                setHandoverTargets((prev) =>
+                                  prev.includes(ow.id)
+                                    ? prev.filter((id) => id !== ow.id)
+                                    : [...prev, ow.id]
+                                )
+                              }
+                            >
+                              {active ? '✓ ' : ''}
+                              {ow.full_name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {excludedCount > 0 && (
+                        <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--w-muted)', marginTop: 8 }}>
+                          Absent, on-leave, and unchecked-in staff are hidden.
+                        </div>
+                      )}
+                    </>
+                  )}
+
+                  {handoverErr && (
+                    <div style={{ color: 'var(--w-red)', fontSize: 13, fontWeight: 700, marginTop: 10 }}>
+                      {handoverErr}
+                    </div>
+                  )}
+
+                  <div style={{ display: 'flex', gap: 8, marginTop: 18, justifyContent: 'flex-end' }}>
+                    <button type="button" className="w-btn w-btn-subtle w-btn-sm" onClick={() => setHandoverWorker(null)}>
+                      Cancel
                     </button>
-                  );
-                })}
-            </div>
-
-            {handoverErr && (
-              <div style={{ color: 'var(--w-red)', fontSize: 13, fontWeight: 700, marginTop: 10 }}>
-                {handoverErr}
-              </div>
-            )}
-
-            <div style={{ display: 'flex', gap: 8, marginTop: 18, justifyContent: 'flex-end' }}>
-              <button type="button" className="w-btn w-btn-subtle w-btn-sm" onClick={() => setHandoverWorker(null)}>
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="w-btn w-btn-primary w-btn-sm"
-                disabled={handoverBusy}
-                onClick={handleManagerHandover}
-              >
-                <ArrowRightLeft size={15} />
-                <span>{handoverBusy ? 'Assigning...' : 'Hand over today'}</span>
-              </button>
-            </div>
+                    <button
+                      type="button"
+                      className="w-btn w-btn-primary w-btn-sm"
+                      disabled={handoverBusy || eligibleColleagues.length === 0}
+                      onClick={handleManagerHandover}
+                    >
+                      <ArrowRightLeft size={15} />
+                      <span>{handoverBusy ? 'Assigning...' : 'Hand over today'}</span>
+                    </button>
+                  </div>
+                </>
+              );
+            })()}
           </div>
         </div>
       )}

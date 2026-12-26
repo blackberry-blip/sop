@@ -110,6 +110,51 @@ export function extractOverdueTaskTitle(message) {
   return match ? match[1].trim() : '';
 }
 
+export function getQueryAlertSummary(query, workerName = '', labels = {}) {
+  const msg = String(query?.message || '').trim();
+  const cleanName = String(workerName || '').trim();
+  const withName = (label) => (cleanName ? `${label} - ${cleanName}` : label);
+
+  if (msg.startsWith('Lunch break overdue:')) {
+    const label = labels.lateLunch || 'Late lunch';
+    return {
+      kind: 'lunch_overdue',
+      shortLabel: label,
+      title: withName(label),
+      detail: msg.replace(/^Lunch break overdue:\s*/i, ''),
+      isAlert: true,
+    };
+  }
+
+  if (msg.startsWith('Overdue task:')) {
+    const label = labels.overdueTask || 'Overdue task';
+    const taskTitle = extractOverdueTaskTitle(msg);
+    return {
+      kind: 'overdue_task',
+      shortLabel: label,
+      title: withName(label),
+      subtitle: taskTitle,
+      detail: msg.replace(/^Overdue task:\s*/i, ''),
+      isAlert: true,
+    };
+  }
+
+  const catLabels = {
+    issue: labels.issue || 'Issue',
+    supply: labels.supply || 'Supply',
+    shift: labels.shift || 'Shift',
+    question: labels.question || 'Question',
+  };
+  const label = catLabels[query?.category] || labels.query || 'Query';
+  return {
+    kind: 'query',
+    shortLabel: label,
+    title: withName(label),
+    detail: msg,
+    isAlert: false,
+  };
+}
+
 export function isQueryReplied(query) {
   return query?.status === 'replied' && Boolean(String(query?.manager_reply || '').trim());
 }

@@ -2,11 +2,22 @@ import { useState, useMemo } from 'react';
 import { Check, XCircle, CalendarDays, ArrowRightLeft } from 'lucide-react';
 import { approveLeaveRequest, rejectLeaveRequest } from '../lib/leaves.js';
 import { formatDateRangeShort } from '../lib/handovers.js';
+import { todayKey } from '../lib/api.js';
+
+function rangesOverlap(startA, endA, startB, endB) {
+  const sA = String(startA || '').slice(0, 10);
+  const eA = String(endA || sA).slice(0, 10);
+  const sB = String(startB || '').slice(0, 10);
+  const eB = String(endB || sB).slice(0, 10);
+  if (!sA || !sB) return false;
+  return sA <= eB && sB <= eA;
+}
 
 export default function LeaveRequestsSection({
   leaves = [],
   workers = [],
   sops = [],
+  attendanceLogs = [],
   managerId,
   syncNotice = '',
   onChange,
@@ -33,11 +44,44 @@ export default function LeaveRequestsSection({
     });
   }, [leaves]);
 
+  const todayStr = todayKey();
+  const presentTodayIds = useMemo(() => {
+    const ids = new Set();
+    attendanceLogs.forEach((l) => {
+      if (l?.day_key === todayStr && l.worker_id && l.checked_in_at && !l.checked_out_at) {
+        ids.add(l.worker_id);
+      }
+    });
+    return ids;
+  }, [attendanceLogs, todayStr]);
+
+  const getEligibleWorkersForLeave = (leave) => {
+    const lStart = String(leave.start_date || '').slice(0, 10);
+    const lEnd = String(leave.end_date || lStart).slice(0, 10);
+    const coversToday = Boolean(lStart && lStart <= todayStr && todayStr <= lEnd);
+    return workers.filter((w) => {
+      if (w.id === leave.worker_id) return false;
+      const onApprovedLeave = leaves.some(
+        (lv) =>
+          lv.id !== leave.id &&
+          lv.worker_id === w.id &&
+          lv.status === 'approved' &&
+          rangesOverlap(lv.start_date, lv.end_date, lStart, lEnd)
+      );
+      if (onApprovedLeave) return false;
+      if (coversToday && !presentTodayIds.has(w.id)) return false;
+      return true;
+    });
+  };
+
   const getSelectedTargets = (leave) => {
-    if (Array.isArray(handoverOverrides[leave.id])) {
-      return handoverOverrides[leave.id];
-    }
-    return Array.isArray(leave.handover_to_worker_ids) ? leave.handover_to_worker_ids : [];
+    const eligibleIds = new Set(getEligibleWorkersForLeave(leave).map((w) => w.id));
+    const raw = Array.isArray(handoverOverrides[leave.id])
+      ? handoverOverrides[leave.id]
+      : Array.isArray(leave.handover_to_worker_ids)
+      ? leave.handover_to_worker_ids
+      : [];
+    return raw.filter((id) => eligibleIds.has(id));
   };
 
   const toggleTarget = (leave, targetId) => {
@@ -127,9 +171,12 @@ export default function LeaveRequestsSection({
         const isApproved = leave.status === 'approved';
         const isRejecting = rejectingId === leave.id;
         const targets = getSelectedTargets(leave);
-        const otherWorkers = workers.filter((w) => w.id !== leave.worker_id);
+        const otherWorkers = getEligibleWorkersForLeave(leave);
         const assignedCount = sops.filter((s) => (s.assigned_to || []).includes(leave.worker_id)).length;
-        const targetNames = targets.map((id) => workerMap.get(id)?.full_name).filter(Boolean);
+        const rawApprovedTargets = Array.isArray(leave.handover_to_worker_ids) ? leave.handover_to_worker_ids : [];
+        const targetNames = (isApproved ? rawApprovedTargets : targets)
+          .map((id) => workerMap.get(id)?.full_name)
+          .filter(Boolean);
         const cardBg = isApproved ? '#16a34a' : isPending ? '#f1522a' : '#dc2626';
 
         return (
@@ -181,7 +228,7 @@ export default function LeaveRequestsSection({
               </div>
             )}
 
-            {isPending && otherWorkers.length > 0 && !isRejecting && (
+            {isPending && !isRejecting && (
               <div style={{ marginTop: 11 }}>
                 <div
                   style={{
@@ -195,34 +242,49 @@ export default function LeaveRequestsSection({
                   }}
                 >
                   <ArrowRightLeft size={13} />
-                  <span>Hand over to:</span>
+                  <span>Hand over to (present staff):</span>
                 </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                  {otherWorkers.map((ow) => {
-                    const active = targets.includes(ow.id);
-                    return (
-                      <button
-                        key={ow.id}
-                        type="button"
-                        onClick={() => toggleTarget(leave, ow.id)}
-                        style={{
-                          border: active ? '1.5px solid #ffffff' : '1px solid rgba(255,255,255,0.34)',
-                          background: active ? '#ffffff' : 'rgba(255,255,255,0.16)',
-                          color: active ? '#111317' : '#ffffff',
-                          borderRadius: 999,
-                          padding: '5px 11px',
-                          fontSize: 12,
-                          fontWeight: 800,
-                          fontFamily: 'inherit',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        {active ? '✓ ' : ''}
-                        {ow.full_name}
-                      </button>
-                    );
-                  })}
-                </div>
+                {otherWorkers.length === 0 ? (
+                  <div
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 700,
+                      color: 'rgba(255, 255, 255, 0.88)',
+                      background: 'rgba(17, 19, 23, 0.18)',
+                      padding: '6px 10px',
+                      borderRadius: 10,
+                    }}
+                  >
+                    No eligible present staff available to cover these dates.
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {otherWorkers.map((ow) => {
+                      const active = targets.includes(ow.id);
+                      return (
+                        <button
+                          key={ow.id}
+                          type="button"
+                          onClick={() => toggleTarget(leave, ow.id)}
+                          style={{
+                            border: active ? '1.5px solid #ffffff' : '1px solid rgba(255,255,255,0.34)',
+                            background: active ? '#ffffff' : 'rgba(255,255,255,0.16)',
+                            color: active ? '#111317' : '#ffffff',
+                            borderRadius: 999,
+                            padding: '5px 11px',
+                            fontSize: 12,
+                            fontWeight: 800,
+                            fontFamily: 'inherit',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {active ? '✓ ' : ''}
+                          {ow.full_name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
 

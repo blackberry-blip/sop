@@ -10,12 +10,14 @@ import {
   HelpCircle,
   MessageSquare,
   Bell,
+  ChevronDown,
 } from 'lucide-react';
 import {
   replyToQuery,
   isQueryExpired,
   isOverdueTaskQuery,
   extractOverdueTaskTitle,
+  getQueryAlertSummary,
 } from '../lib/queries.js';
 
 const CATEGORY_META = {
@@ -67,6 +69,11 @@ export default function ManagerInbox({
   const [busyId, setBusyId] = useState(null);
   const [error, setError] = useState('');
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [expandedIds, setExpandedIds] = useState({});
+
+  const toggleExpanded = (id) => {
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 30000);
@@ -154,6 +161,11 @@ export default function ManagerInbox({
             const isReplied = q.status === 'replied';
             const isLunchAlert = String(q.message || '').startsWith('Lunch break overdue:');
             const isOverdueTask = isOverdueTaskQuery(q);
+            const isExpanded = Boolean(expandedIds[q.id]);
+            const summary = getQueryAlertSummary(q, workerName, {
+              lateLunch: 'Late lunch',
+              overdueTask: 'Overdue task',
+            });
 
             if (isOverdueTask) {
               const taskTitle = extractOverdueTaskTitle(q.message) || cleanMessage(q.message);
@@ -164,43 +176,69 @@ export default function ManagerInbox({
               return (
                 <div
                   key={q.id}
-                  className="logs-solid-card"
-                  style={{ background: isTaskDone ? '#16a34a' : '#dc2626' }}
+                  className="logs-solid-card is-clickable"
+                  style={{ background: isTaskDone ? '#16a34a' : '#dc2626', flexDirection: 'column', alignItems: 'stretch', gap: 8 }}
+                  role="button"
+                  tabIndex={0}
+                  aria-expanded={isExpanded}
+                  onClick={() => toggleExpanded(q.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      toggleExpanded(q.id);
+                    }
+                  }}
                 >
-                  <span className="logs-solid-icon" aria-hidden="true">
-                    {isTaskDone ? (
-                      <CheckCircle2 size={16} strokeWidth={2.5} />
-                    ) : (
-                      <Clock size={16} strokeWidth={2.5} />
-                    )}
-                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 11, width: '100%' }}>
+                    <span className="logs-solid-icon" aria-hidden="true">
+                      {isTaskDone ? (
+                        <CheckCircle2 size={16} strokeWidth={2.5} />
+                      ) : (
+                        <Clock size={16} strokeWidth={2.5} />
+                      )}
+                    </span>
 
-                  <div className="logs-solid-body">
-                    <div className="logs-solid-what">{taskTitle}</div>
-                    <div className="logs-solid-who w-num">
-                      <span>{workerName}</span>
-                      {dueLabel ? <span>· Due {dueLabel}</span> : null}
-                      {isReplied && !isTaskDone ? <span>· Reminded</span> : null}
+                    <div className="logs-solid-body">
+                      <div className="logs-solid-what" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{summary.title}</span>
+                        <ChevronDown
+                          size={14}
+                          className={`logs-solid-chevron ${isExpanded ? 'is-open' : ''}`}
+                          aria-hidden="true"
+                        />
+                      </div>
+                      <div className="logs-solid-who w-num">
+                        {dueLabel ? <span>Due {dueLabel}</span> : <span>{formatTimeShort(q.created_at)}</span>}
+                        {isReplied && !isTaskDone ? <span>· Reminded</span> : null}
+                      </div>
                     </div>
+
+                    {isTaskDone ? (
+                      <span className="logs-solid-when w-num" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        <Check size={12} strokeWidth={3} />
+                        <span>Done {formatTimeShort(completedRow.completed_at)}</span>
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="solid-white-btn"
+                        disabled={busyId === q.id}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          sendQuickRemind(q, `Reminder: please complete "${taskTitle}" now.`);
+                        }}
+                      >
+                        <Bell size={13} strokeWidth={2.5} />
+                        <span>{busyId === q.id ? '...' : 'Remind'}</span>
+                      </button>
+                    )}
                   </div>
 
-                  {isTaskDone ? (
-                    <span className="logs-solid-when w-num" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                      <Check size={12} strokeWidth={3} />
-                      <span>Done {formatTimeShort(completedRow.completed_at)}</span>
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      className="solid-white-btn"
-                      disabled={busyId === q.id}
-                      onClick={() =>
-                        sendQuickRemind(q, `Reminder: please complete "${taskTitle}" now.`)
-                      }
-                    >
-                      <Bell size={13} strokeWidth={2.5} />
-                      <span>{busyId === q.id ? '...' : 'Remind'}</span>
-                    </button>
+                  {isExpanded && (
+                    <div className="logs-solid-reason">
+                      <div style={{ fontWeight: 800, marginBottom: 2 }}>{taskTitle}</div>
+                      <div>{cleanMessage(q.message)}</div>
+                    </div>
                   )}
                 </div>
               );
@@ -218,37 +256,64 @@ export default function ManagerInbox({
             return (
               <div
                 key={q.id}
-                className="logs-solid-card"
-                style={{ background: cardBg }}
+                className="logs-solid-card is-clickable"
+                style={{ background: cardBg, flexDirection: 'column', alignItems: 'stretch', gap: 8 }}
+                role="button"
+                tabIndex={0}
+                aria-expanded={isExpanded}
+                onClick={() => toggleExpanded(q.id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    toggleExpanded(q.id);
+                  }
+                }}
               >
-                <span className="logs-solid-icon" aria-hidden="true">
-                  <CatIcon size={16} strokeWidth={2.5} />
-                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 11, width: '100%' }}>
+                  <span className="logs-solid-icon" aria-hidden="true">
+                    <CatIcon size={16} strokeWidth={2.5} />
+                  </span>
 
-                <div className="logs-solid-body">
-                  <div className="logs-solid-what">{cleanMessage(q.message)}</div>
-                  <div className="logs-solid-who w-num">
-                    <span>{workerName}</span>
-                    <span>· {meta.label}</span>
-                    <span>· {formatTimeShort(q.created_at)}</span>
+                  <div className="logs-solid-body">
+                    <div className="logs-solid-what" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{summary.title}</span>
+                      <ChevronDown
+                        size={14}
+                        className={`logs-solid-chevron ${isExpanded ? 'is-open' : ''}`}
+                        aria-hidden="true"
+                      />
+                    </div>
+                    <div className="logs-solid-who w-num">
+                      <span>{meta.label}</span>
+                      <span>· {formatTimeShort(q.created_at)}</span>
+                    </div>
                   </div>
+
+                  {isReplied ? (
+                    <span className="logs-solid-when w-num" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      <Check size={12} strokeWidth={3} />
+                      <span>{q.replied_at ? formatTimeShort(q.replied_at) : 'Reminded'}</span>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="solid-white-btn"
+                      disabled={busyId === q.id}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        sendQuickRemind(q, reminderText);
+                      }}
+                    >
+                      <Bell size={13} strokeWidth={2.5} />
+                      <span>{busyId === q.id ? '...' : 'Remind'}</span>
+                    </button>
+                  )}
                 </div>
 
-                {isReplied ? (
-                  <span className="logs-solid-when w-num" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                    <Check size={12} strokeWidth={3} />
-                    <span>{q.replied_at ? formatTimeShort(q.replied_at) : 'Reminded'}</span>
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    className="solid-white-btn"
-                    disabled={busyId === q.id}
-                    onClick={() => sendQuickRemind(q, reminderText)}
-                  >
-                    <Bell size={13} strokeWidth={2.5} />
-                    <span>{busyId === q.id ? '...' : 'Remind'}</span>
-                  </button>
+                {isExpanded && (
+                  <div className="logs-solid-reason">
+                    {cleanMessage(q.message)}
+                  </div>
                 )}
               </div>
             );

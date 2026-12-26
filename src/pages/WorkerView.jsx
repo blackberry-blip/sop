@@ -121,6 +121,7 @@ export default function WorkerView() {
   const [sharedCompletions, setSharedCompletions] = useState([]);
   const [handovers, setHandovers] = useState([]);
   const [leaves, setLeaves] = useState([]);
+  const [restaurantLeaves, setRestaurantLeaves] = useState([]);
   const [queries, setQueries] = useState([]);
   const [queryAckMap, setQueryAckMap] = useState(() => readQueryAckMap(profile.id));
   const [unreadNotices, setUnreadNotices] = useState([]);
@@ -128,6 +129,7 @@ export default function WorkerView() {
   const [outlets, setOutlets] = useState([]);
   const [todayCheckIn, setTodayCheckIn] = useState(null);
   const [attendanceLogs, setAttendanceLogs] = useState([]);
+  const [restaurantAttendanceToday, setRestaurantAttendanceToday] = useState([]);
   const [attendanceLoaded, setAttendanceLoaded] = useState(false);
   const [showCheckIn, setShowCheckIn] = useState(false);
   const [showCheckOutQr, setShowCheckOutQr] = useState(false);
@@ -378,9 +380,10 @@ export default function WorkerView() {
   const loadLeaves = useCallback(async () => {
     const { data } = await listLeaveRequests({
       restaurantId: profile.restaurant_id,
-      workerId: profile.id,
     });
-    setLeaves(data || []);
+    const allRows = data || [];
+    setRestaurantLeaves(allRows);
+    setLeaves(allRows.filter((lv) => lv.worker_id === profile.id));
   }, [profile.restaurant_id, profile.id]);
 
   const loadSharedCompletions = useCallback(async () => {
@@ -535,13 +538,20 @@ export default function WorkerView() {
   }, [profile.restaurant_id, restaurant?.name]);
 
   const loadTodayAttendance = useCallback(async () => {
-    const { data } = await listAttendanceLogs({
-      restaurantId: profile.restaurant_id,
-      workerId: profile.id,
-    });
-    const logs = data || [];
     const today = todayKey();
+    const [{ data }, { data: allToday }] = await Promise.all([
+      listAttendanceLogs({
+        restaurantId: profile.restaurant_id,
+        workerId: profile.id,
+      }),
+      listAttendanceLogs({
+        restaurantId: profile.restaurant_id,
+        dayKey: today,
+      }),
+    ]);
+    const logs = data || [];
     setAttendanceLogs(logs);
+    setRestaurantAttendanceToday(Array.isArray(allToday) ? allToday : []);
     setTodayCheckIn(logs.find((l) => l.day_key === today) || null);
     setAttendanceLoaded(true);
   }, [profile.restaurant_id, profile.id]);
@@ -766,6 +776,9 @@ export default function WorkerView() {
         loadHandovers();
         loadAllRestaurantSops();
       })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'attendance_logs' }, () => {
+        loadTodayAttendance();
+      })
       .subscribe();
     const onLocalQueries = () => {
       setQueryAckMap(readQueryAckMap(profile.id));
@@ -800,6 +813,7 @@ export default function WorkerView() {
         loadNotices();
         loadQueries();
         loadHolidays();
+        loadTodayAttendance();
         loadLiveProfile();
         setNowTick(Date.now());
       }
@@ -814,6 +828,7 @@ export default function WorkerView() {
         loadLeaves();
         loadNotices();
         loadQueries();
+        loadTodayAttendance();
         loadLiveProfile();
       }
     }, 20000);
@@ -1190,10 +1205,48 @@ export default function WorkerView() {
     });
   }, [effectiveTaskEntries, completions, sharedCompletions, profile.id, teammateMap, nowTick]);
 
+  const presentTodayWorkerIds = useMemo(() => {
+    const ids = new Set();
+    const today = todayKey();
+    restaurantAttendanceToday.forEach((l) => {
+      if (l?.day_key === today && l.worker_id && l.checked_in_at && !l.checked_out_at) {
+        ids.add(l.worker_id);
+      }
+    });
+    return ids;
+  }, [restaurantAttendanceToday]);
+
+  const isTeammateEligibleForRange = useCallback(
+    (workerId, startDate, endDate) => {
+      if (!workerId || workerId === profile.id) return false;
+      const today = todayKey();
+      const s = String(startDate || today).slice(0, 10);
+      const e = String(endDate || s).slice(0, 10);
+      const onApprovedLeave = restaurantLeaves.some((lv) => {
+        if (lv.worker_id !== workerId || lv.status !== 'approved') return false;
+        const ls = String(lv.start_date || '').slice(0, 10);
+        const le = String(lv.end_date || ls).slice(0, 10);
+        return Boolean(ls && s <= le && ls <= e);
+      });
+      if (onApprovedLeave) return false;
+      const includesToday = s <= today && today <= e;
+      if (includesToday && !presentTodayWorkerIds.has(workerId)) return false;
+      return true;
+    },
+    [profile.id, restaurantLeaves, presentTodayWorkerIds]
+  );
+
   const handleSubmitHandover = async (e) => {
     e.preventDefault();
     if (!handoverSop || !handoverTargetId) {
-      setHandoverErr('Choose a teammate to hand over this task.');
+      setHandoverErr('Choose a present teammate to hand over this task.');
+      return;
+    }
+    const startDate = handoverStartDate || todayKey();
+    const endDate = handoverEndDate || startDate;
+    if (!isTeammateEligibleForRange(handoverTargetId, startDate, endDate)) {
+      setHandoverTargetId('');
+      setHandoverErr('Tasks can only be handed over to present staff who are not on leave.');
       return;
     }
     setHandoverBusy(true);
@@ -1240,13 +1293,17 @@ export default function WorkerView() {
     e.preventDefault();
     setLeaveBusy(true);
     setLeaveErr('');
+    const finalEnd = leaveEndDate || leaveStartDate;
+    const validLeaveTargets = leaveHandoverIds.filter((id) =>
+      isTeammateEligibleForRange(id, leaveStartDate, finalEnd)
+    );
     const { error, localOnly } = await createLeaveRequest({
       restaurantId: profile.restaurant_id,
       workerId: profile.id,
       startDate: leaveStartDate,
-      endDate: leaveEndDate || leaveStartDate,
+      endDate: finalEnd,
       reason: leaveReason,
-      handoverToWorkerIds: leaveHandoverIds,
+      handoverToWorkerIds: validLeaveTargets,
     });
     setLeaveBusy(false);
     if (error) {
@@ -1788,6 +1845,8 @@ export default function WorkerView() {
                                           setHandoverEndDate(todayKey());
                                           setHandoverReason('');
                                           setHandoverErr('');
+                                          loadTodayAttendance();
+                                          loadLeaves();
                                         }}
                                       >
                                         <ArrowRightLeft size={12} />
@@ -2307,6 +2366,8 @@ export default function WorkerView() {
                       setLeaveHandoverIds([]);
                       setLeaveErr('');
                       setShowLeaveModal(true);
+                      loadTodayAttendance();
+                      loadLeaves();
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
@@ -2469,76 +2530,127 @@ export default function WorkerView() {
               </button>
             </div>
 
-            <div className="w-label" style={{ marginBottom: 8 }}>{t('selectTeammate')}</div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-              {teammates
-                .filter((tm) => tm.id !== profile.id)
-                .map((tm) => {
-                  const active = handoverTargetId === tm.id;
-                  return (
-                    <button
-                      key={tm.id}
-                      type="button"
-                      className={`m-chip-btn ${active ? 'active' : ''}`}
-                      onClick={() => setHandoverTargetId(tm.id)}
+            {(() => {
+              const hoStart = handoverStartDate || todayKey();
+              const hoEnd = handoverEndDate || hoStart;
+              const eligibleTeammates = teammates.filter((tm) =>
+                isTeammateEligibleForRange(tm.id, hoStart, hoEnd)
+              );
+              const excludedAny = teammates.filter((tm) => tm.id !== profile.id).length > eligibleTeammates.length;
+              return (
+                <>
+                  <div className="w-label" style={{ marginBottom: 8 }}>{t('selectTeammate')}</div>
+                  {eligibleTeammates.length === 0 ? (
+                    <div
+                      style={{
+                        padding: '11px 13px',
+                        borderRadius: 12,
+                        background: '#fef2f2',
+                        border: '1px solid #fecaca',
+                        color: '#991b1b',
+                        fontSize: 13,
+                        fontWeight: 700,
+                      }}
                     >
-                      {active ? '✓ ' : ''}
-                      {tm.full_name}
+                      No present teammates available for these dates. Tasks can only be handed over to staff who are checked in and not on leave.
+                    </div>
+                  ) : (
+                    <>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                        {eligibleTeammates.map((tm) => {
+                          const active = handoverTargetId === tm.id;
+                          return (
+                            <button
+                              key={tm.id}
+                              type="button"
+                              className={`m-chip-btn ${active ? 'active' : ''}`}
+                              onClick={() => setHandoverTargetId(tm.id)}
+                            >
+                              {active ? '✓ ' : ''}
+                              {tm.full_name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {excludedAny && (
+                        <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--w-muted)', marginTop: 6 }}>
+                          Absent and on-leave staff are hidden.
+                        </div>
+                      )}
+                    </>
+                  )}
+
+                  <div style={{ height: 12 }} />
+                  <div className="m-grid-2">
+                    <div>
+                      <label className="w-label" htmlFor="ho-start">{t('from')}</label>
+                      <input
+                        id="ho-start"
+                        type="date"
+                        className="w-input w-num"
+                        value={handoverStartDate}
+                        onChange={(e) => {
+                          const nextStart = e.target.value;
+                          setHandoverStartDate(nextStart);
+                          const nextEnd = handoverEndDate < nextStart ? nextStart : handoverEndDate;
+                          if (handoverEndDate < nextStart) setHandoverEndDate(nextStart);
+                          if (handoverTargetId && !isTeammateEligibleForRange(handoverTargetId, nextStart, nextEnd)) {
+                            setHandoverTargetId('');
+                          }
+                        }}
+                      />
+                    </div>
+                    <div>
+                      <label className="w-label" htmlFor="ho-end">{t('until')}</label>
+                      <input
+                        id="ho-end"
+                        type="date"
+                        className="w-input w-num"
+                        value={handoverEndDate}
+                        min={handoverStartDate}
+                        onChange={(e) => {
+                          const nextEnd = e.target.value;
+                          setHandoverEndDate(nextEnd);
+                          if (handoverTargetId && !isTeammateEligibleForRange(handoverTargetId, handoverStartDate, nextEnd)) {
+                            setHandoverTargetId('');
+                          }
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  <div style={{ height: 12 }} />
+                  <label className="w-label" htmlFor="ho-reason">{t('noteOptional')}</label>
+                  <input
+                    id="ho-reason"
+                    className="w-input"
+                    value={handoverReason}
+                    onChange={(e) => setHandoverReason(e.target.value)}
+                    placeholder={t('egOnLeave')}
+                  />
+
+                  {handoverErr && (
+                    <div style={{ color: 'var(--w-red)', fontSize: 13, fontWeight: 700, marginTop: 10 }}>
+                      {handoverErr}
+                    </div>
+                  )}
+
+                  <div style={{ display: 'flex', gap: 8, marginTop: 18, justifyContent: 'flex-end' }}>
+                    <button type="button" className="w-btn w-btn-subtle w-btn-sm" onClick={() => setHandoverSop(null)}>
+                      {t('cancel')}
                     </button>
-                  );
-                })}
-            </div>
-
-            <div style={{ height: 12 }} />
-            <div className="m-grid-2">
-              <div>
-                <label className="w-label" htmlFor="ho-start">{t('from')}</label>
-                <input
-                  id="ho-start"
-                  type="date"
-                  className="w-input w-num"
-                  value={handoverStartDate}
-                  onChange={(e) => setHandoverStartDate(e.target.value)}
-                />
-              </div>
-              <div>
-                <label className="w-label" htmlFor="ho-end">{t('until')}</label>
-                <input
-                  id="ho-end"
-                  type="date"
-                  className="w-input w-num"
-                  value={handoverEndDate}
-                  min={handoverStartDate}
-                  onChange={(e) => setHandoverEndDate(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div style={{ height: 12 }} />
-            <label className="w-label" htmlFor="ho-reason">{t('noteOptional')}</label>
-            <input
-              id="ho-reason"
-              className="w-input"
-              value={handoverReason}
-              onChange={(e) => setHandoverReason(e.target.value)}
-              placeholder={t('egOnLeave')}
-            />
-
-            {handoverErr && (
-              <div style={{ color: 'var(--w-red)', fontSize: 13, fontWeight: 700, marginTop: 10 }}>
-                {handoverErr}
-              </div>
-            )}
-
-            <div style={{ display: 'flex', gap: 8, marginTop: 18, justifyContent: 'flex-end' }}>
-              <button type="button" className="w-btn w-btn-subtle w-btn-sm" onClick={() => setHandoverSop(null)}>
-                {t('cancel')}
-              </button>
-              <button type="submit" className="w-btn w-btn-primary w-btn-sm" disabled={handoverBusy}>
-                <ArrowRightLeft size={15} />
-                <span>{handoverBusy ? t('saving') : t('confirmHandover')}</span>
-              </button>
-            </div>
+                    <button
+                      type="submit"
+                      className="w-btn w-btn-primary w-btn-sm"
+                      disabled={handoverBusy || eligibleTeammates.length === 0}
+                    >
+                      <ArrowRightLeft size={15} />
+                      <span>{handoverBusy ? t('saving') : t('confirmHandover')}</span>
+                    </button>
+                  </div>
+                </>
+              );
+            })()}
           </form>
         </div>
       )}
@@ -2606,40 +2718,60 @@ export default function WorkerView() {
               placeholder={t('leaveReasonPlaceholder')}
             />
 
-            {teammates.filter((tm) => tm.id !== profile.id).length > 0 && (
-              <>
-                <div style={{ height: 12 }} />
-                <div className="w-label" style={{ marginBottom: 4 }}>
-                  {t('handOverIfApproved')}
-                </div>
-                <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--w-muted)', marginBottom: 7 }}>
-                  {t('handOverIfApprovedNote')}
-                </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                  {teammates
-                    .filter((tm) => tm.id !== profile.id)
-                    .map((tm) => {
-                      const active = leaveHandoverIds.includes(tm.id);
-                      return (
-                        <button
-                          key={tm.id}
-                          type="button"
-                          className={`m-chip-btn ${active ? 'active' : ''}`}
-                          style={{ fontSize: 12.5, padding: '5px 11px' }}
-                          onClick={() =>
-                            setLeaveHandoverIds((prev) =>
-                              prev.includes(tm.id) ? prev.filter((id) => id !== tm.id) : [...prev, tm.id]
-                            )
-                          }
-                        >
-                          {active ? '✓ ' : ''}
-                          {tm.full_name}
-                        </button>
-                      );
-                    })}
-                </div>
-              </>
-            )}
+            {(() => {
+              const eligibleLeaveCover = teammates.filter((tm) =>
+                isTeammateEligibleForRange(tm.id, leaveStartDate, leaveEndDate || leaveStartDate)
+              );
+              if (teammates.filter((tm) => tm.id !== profile.id).length === 0) return null;
+              return (
+                <>
+                  <div style={{ height: 12 }} />
+                  <div className="w-label" style={{ marginBottom: 4 }}>
+                    {t('handOverIfApproved')}
+                  </div>
+                  <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--w-muted)', marginBottom: 7 }}>
+                    {t('handOverIfApprovedNote')}
+                  </div>
+                  {eligibleLeaveCover.length === 0 ? (
+                    <div
+                      style={{
+                        fontSize: 12.5,
+                        fontWeight: 700,
+                        color: '#991b1b',
+                        background: '#fef2f2',
+                        border: '1px solid #fecaca',
+                        padding: '8px 11px',
+                        borderRadius: 11,
+                      }}
+                    >
+                      No eligible present teammates available for these dates.
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                      {eligibleLeaveCover.map((tm) => {
+                        const active = leaveHandoverIds.includes(tm.id);
+                        return (
+                          <button
+                            key={tm.id}
+                            type="button"
+                            className={`m-chip-btn ${active ? 'active' : ''}`}
+                            style={{ fontSize: 12.5, padding: '5px 11px' }}
+                            onClick={() =>
+                              setLeaveHandoverIds((prev) =>
+                                prev.includes(tm.id) ? prev.filter((id) => id !== tm.id) : [...prev, tm.id]
+                              )
+                            }
+                          >
+                            {active ? '✓ ' : ''}
+                            {tm.full_name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
 
             {leaveErr && (
               <div style={{ color: 'var(--w-red)', fontSize: 13, fontWeight: 700, marginTop: 10 }}>
