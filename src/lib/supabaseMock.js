@@ -405,6 +405,14 @@ const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)
 export function createMockSupabase() {
   let db = loadState();
   let currentSession = loadSession();
+  if (currentSession?.user?.id && !db.profiles.some((p) => p.id === currentSession.user.id)) {
+    currentSession = null;
+    try {
+      localStorage.removeItem(SESSION_KEY);
+    } catch {
+      // ignore
+    }
+  }
   const authListeners = new Set();
   const channels = new Map();
 

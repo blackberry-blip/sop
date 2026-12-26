@@ -20,7 +20,7 @@ import PrivacyPolicyPage from './components/PrivacyPolicyPage.jsx';
 import PermissionsOnboardingModal from './components/PermissionsOnboardingModal.jsx';
 
 export default function App() {
-  const { session, profile, loading, signOut } = useAuth();
+  const { session, profile, profileError, retryProfile, loading, signOut } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [banner, setBanner] = useState(null);
@@ -239,6 +239,9 @@ export default function App() {
     return <LandingPage />;
   }
   if (!profile) {
+    const errDetail = profileError
+      ? `${profileError.code ? `[${profileError.code}] ` : ''}${profileError.message || 'Could not load your profile.'}`
+      : '';
     return (
       <div className="adm-auth-shell">
         <div className="adm-auth-card">
@@ -246,11 +249,18 @@ export default function App() {
             <Link to="/website" className="adm-brand-link">Churmuri Task</Link>
             <span className="adm-brand-sub">Account setup</span>
           </div>
-          <h1 className="adm-auth-title">No profile linked yet</h1>
+          <h1 className="adm-auth-title">
+            {profileError ? 'Could not load your profile' : 'No profile linked yet'}
+          </h1>
           <p className="adm-auth-desc">
-            You are signed in, but this login has no staff or organization profile row yet. Contact your administrator to finish setting up your account.
+            {profileError
+              ? `Your login succeeded, but loading your profile row failed: ${errDetail}`
+              : 'You are signed in, but this login has no staff or organization profile row yet. Contact your administrator to finish setting up your account.'}
           </p>
           <div className="adm-denied-actions">
+            <button type="button" className="adm-btn adm-btn-primary" onClick={retryProfile}>
+              Retry
+            </button>
             <button type="button" className="adm-btn adm-btn-secondary" onClick={signOut}>
               Sign out
             </button>
