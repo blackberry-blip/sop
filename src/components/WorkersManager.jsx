@@ -1039,7 +1039,13 @@ export default function WorkersManager({
                     : earlyOut?.isEarly
                     ? earlyOut.earlyLabel
                     : '';
-                  const photoUrl = w.avatar_url || w.photo_url || '';
+                  let localStaffPhoto = '';
+                  try {
+                    localStaffPhoto = localStorage.getItem(`sop_fast_staff_photo_${w.id}`) || '';
+                  } catch {
+                    localStaffPhoto = '';
+                  }
+                  const photoUrl = w.avatar_url || w.photo_url || localStaffPhoto;
                   const hasAssignedSops = sops.some((s) => (s.assigned_to || []).includes(w.id));
                   const canHandoverToday =
                     (liveStatus === 'absent' || liveStatus === 'on_leave') && hasAssignedSops;
@@ -1051,6 +1057,21 @@ export default function WorkersManager({
                     .join('')
                     .toUpperCase();
 
+                  const shortStatus =
+                    liveStatus === 'lunch_overdue'
+                      ? `Lunch +${formatCountdownClock(lunchStatus.overdueMs)}`
+                      : liveStatus === 'lunch'
+                      ? `Lunch ${formatCountdownClock(lunchStatus.remainingMs)}`
+                      : liveStatus === 'on_duty'
+                      ? `In ${formatShortTime(todayLog?.checked_in_at)}`
+                      : liveStatus === 'checked_out'
+                      ? `Out ${formatShortTime(todayLog?.checked_out_at)}`
+                      : liveStatus === 'on_leave'
+                      ? 'On leave'
+                      : liveStatus === 'scheduled'
+                      ? `Starts ${formatDueTime(shift?.startTime)}`
+                      : 'Absent';
+
                   return (
                     <div
                       key={w.id}
@@ -1061,6 +1082,8 @@ export default function WorkersManager({
                           ? 'is-leave'
                           : liveStatus === 'lunch_overdue'
                           ? 'is-alert'
+                          : liveStatus === 'checked_out'
+                          ? 'is-checked-out'
                           : ''
                       }`}
                       style={{
@@ -1091,87 +1114,74 @@ export default function WorkersManager({
                         aria-label={`Edit ${w.full_name}`}
                         title="Edit staff"
                       >
-                        <Edit3 size={14} strokeWidth={2.4} />
+                        <Edit3 size={12} strokeWidth={2.5} />
                       </button>
 
-                      {/* Profile photo box */}
-                      <div className="m-team-card-media">
-                        {photoUrl ? (
-                          <img
-                            src={photoUrl}
-                            alt={w.full_name}
-                            className="m-team-card-photo"
-                            loading="lazy"
-                          />
-                        ) : (
-                          <div className="m-team-card-monogram" aria-hidden="true">
-                            {initials || 'E'}
-                          </div>
-                        )}
-
+                      {/* Small circular profile photo */}
+                      <div className="m-team-card-avatar-wrap">
+                        <div className="m-team-card-avatar">
+                          {photoUrl ? (
+                            <img
+                              src={photoUrl}
+                              alt={w.full_name}
+                              className="m-team-card-avatar-img"
+                              loading="lazy"
+                            />
+                          ) : (
+                            <span aria-hidden="true">{initials || 'E'}</span>
+                          )}
+                        </div>
                         <span
                           className={`m-team-card-dot is-${liveStatus}`}
                           title={statusBadge.label}
                           aria-hidden="true"
                         >
                           {liveStatus === 'lunch' ? (
-                            <UtensilsCrossed size={11} strokeWidth={2.8} />
+                            <UtensilsCrossed size={9} strokeWidth={3} />
                           ) : liveStatus === 'lunch_overdue' ? (
-                            <AlertTriangle size={11} strokeWidth={2.8} />
+                            <AlertTriangle size={9} strokeWidth={3} />
                           ) : liveStatus === 'on_leave' ? (
-                            <CalendarOff size={11} strokeWidth={2.6} />
+                            <CalendarOff size={9} strokeWidth={2.8} />
                           ) : liveStatus === 'absent' ? (
-                            <UserX size={11} strokeWidth={2.6} />
+                            <UserX size={9} strokeWidth={2.8} />
                           ) : liveStatus === 'scheduled' ? (
-                            <CalendarClock size={11} strokeWidth={2.6} />
+                            <CalendarClock size={9} strokeWidth={2.8} />
                           ) : (
-                            <Check size={11} strokeWidth={3.4} />
+                            <Check size={9} strokeWidth={3.5} />
                           )}
                         </span>
                       </div>
 
-                      {/* Details below the photo */}
+                      {/* Compact details below the photo */}
                       <div className="m-team-card-body">
                         <div className="m-team-card-name" title={w.full_name}>
                           {w.full_name}
                         </div>
-                        <div className="m-team-card-meta">
-                          <span className="m-dept-badge">{dept}</span>
-                          {w.worker_role && (
-                            <span className="m-team-card-role" title={w.worker_role}>
-                              {w.worker_role}
-                            </span>
-                          )}
+                        <div className="m-team-card-sub" title={`${dept}${w.worker_role ? ` · ${w.worker_role}` : ''}`}>
+                          {w.worker_role || dept}
                         </div>
 
                         <div className="m-team-card-tags">
-                          <span className={`m-status-tag w-num ${statusBadge.cls}`}>
-                            <BadgeIcon size={11} strokeWidth={2.6} />
-                            <span>{statusBadge.label}</span>
+                          <span className={`m-team-pill w-num is-${liveStatus}`}>
+                            <BadgeIcon size={10} strokeWidth={2.7} />
+                            <span>{shortStatus}</span>
                           </span>
                           {isLateCheckIn && shiftEval?.lateCheckInLabel && (
-                            <span className="m-status-tag w-num is-late">
-                              Late {shiftEval.lateCheckInLabel}
+                            <span className="m-team-pill w-num is-flag">
+                              Late
                             </span>
                           )}
                           {earlyLabel && (
-                            <span className="m-status-tag w-num is-lunch-late">
-                              Early {earlyLabel}
+                            <span className="m-team-pill w-num is-flag">
+                              Early
                             </span>
                           )}
                           {isOvertime && shiftEval?.overtimeLabel && (
-                            <span className="m-status-tag w-num is-ot">
-                              <Timer size={11} strokeWidth={2.6} />
-                              <span>OT +{shiftEval.overtimeLabel}</span>
+                            <span className="m-team-pill w-num is-ot-pill">
+                              OT
                             </span>
                           )}
                         </div>
-
-                        {liveStatus === 'on_leave' && approvedLeaveToday?.reason && (
-                          <div className="m-team-card-leave-note" title={approvedLeaveToday.reason}>
-                            {approvedLeaveToday.reason}
-                          </div>
-                        )}
 
                         {canHandoverToday && (
                           <button
@@ -1185,8 +1195,8 @@ export default function WorkersManager({
                             }}
                             aria-label={`Hand over tasks from ${w.full_name}`}
                           >
-                            <ArrowRightLeft size={13} />
-                            <span>Cover tasks</span>
+                            <ArrowRightLeft size={11} />
+                            <span>Cover</span>
                           </button>
                         )}
                       </div>

@@ -210,7 +210,13 @@ export default function StaffDetailsModal({
 
   const dept = getWorkerDepartment(worker);
   const deptColor = getDepartmentColor(dept);
-  const photoUrl = worker.avatar_url || worker.photo_url || '';
+  let localPhoto = '';
+  try {
+    localPhoto = localStorage.getItem(`sop_fast_staff_photo_${worker.id}`) || '';
+  } catch {
+    localPhoto = '';
+  }
+  const photoUrl = worker.avatar_url || worker.photo_url || localPhoto;
   const monthShort = now.toLocaleDateString(undefined, { month: 'short' });
 
   const vw = typeof window !== 'undefined' ? window.innerWidth : 400;

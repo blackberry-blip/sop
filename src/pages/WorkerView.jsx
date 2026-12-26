@@ -19,6 +19,7 @@ import {
   CalendarPlus,
   X,
   Globe,
+  Camera,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
 import { supabase } from '../lib/supabase.js';
@@ -132,6 +133,21 @@ export default function WorkerView() {
   const [showCheckOutQr, setShowCheckOutQr] = useState(false);
   const [showLunchReturnQr, setShowLunchReturnQr] = useState(false);
   const [liveProfile, setLiveProfile] = useState(profile);
+  const [staffPhoto, setStaffPhoto] = useState(() => {
+    try {
+      return (
+        profile?.avatar_url ||
+        profile?.photo_url ||
+        localStorage.getItem(`sop_fast_staff_photo_${profile?.id}`) ||
+        ''
+      );
+    } catch {
+      return profile?.avatar_url || profile?.photo_url || '';
+    }
+  });
+  const [staffPhotoErr, setStaffPhotoErr] = useState('');
+  const [staffPhotoBusy, setStaffPhotoBusy] = useState(false);
+  const staffPhotoInputRef = useRef(null);
   const [lunchVersion, setLunchVersion] = useState(0);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [notifPermission, setNotifPermission] = useState(() => getLunchNotificationPermission());
@@ -1986,25 +2002,151 @@ export default function WorkerView() {
 
               {tab === 'profile' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                  {/* Employee Info */}
+                  {/* Employee Info (with one-time profile photo setup) */}
                   <div className="w-card" style={{ display: 'flex', alignItems: 'center', gap: 16, padding: 20 }}>
-                    <div
-                      style={{
-                        width: 64,
-                        height: 64,
-                        borderRadius: 999,
-                        background: 'var(--w-tab-soft)',
-                        color: 'var(--w-tab-accent)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        fontSize: 26,
-                        fontWeight: 900,
-                        flexShrink: 0,
-                      }}
-                    >
-                      {profile.full_name?.[0] || 'E'}
-                    </div>
+                    {staffPhoto ? (
+                      <div
+                        style={{
+                          width: 64,
+                          height: 64,
+                          borderRadius: 999,
+                          overflow: 'hidden',
+                          border: '2px solid var(--w-tab-accent)',
+                          flexShrink: 0,
+                          background: 'var(--w-tab-soft)',
+                        }}
+                        title="Profile photo saved"
+                      >
+                        <img
+                          src={staffPhoto}
+                          alt={profile.full_name}
+                          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                        />
+                      </div>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => staffPhotoInputRef.current?.click()}
+                          disabled={staffPhotoBusy}
+                          aria-label="Set profile photo once"
+                          title="Tap to set profile photo (one-time)"
+                          style={{
+                            position: 'relative',
+                            width: 64,
+                            height: 64,
+                            borderRadius: 999,
+                            border: '2px dashed var(--w-tab-accent)',
+                            background: 'var(--w-tab-soft)',
+                            color: 'var(--w-tab-accent)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            fontSize: 26,
+                            fontWeight: 900,
+                            flexShrink: 0,
+                            cursor: 'pointer',
+                            padding: 0,
+                          }}
+                        >
+                          <span>{profile.full_name?.[0] || 'E'}</span>
+                          <span
+                            aria-hidden="true"
+                            style={{
+                              position: 'absolute',
+                              right: -2,
+                              bottom: -2,
+                              width: 24,
+                              height: 24,
+                              borderRadius: 999,
+                              background: 'var(--w-ink)',
+                              color: '#ffffff',
+                              border: '2px solid #ffffff',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                          >
+                            <Camera size={12} strokeWidth={2.5} />
+                          </span>
+                        </button>
+                        <input
+                          ref={staffPhotoInputRef}
+                          type="file"
+                          accept="image/*"
+                          style={{ display: 'none' }}
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = '';
+                            if (!file || staffPhoto) return;
+                            if (!file.type.startsWith('image/')) {
+                              setStaffPhotoErr('Choose an image file.');
+                              return;
+                            }
+                            if (file.size > 5 * 1024 * 1024) {
+                              setStaffPhotoErr('Photo must be under 5MB.');
+                              return;
+                            }
+                            setStaffPhotoErr('');
+                            setStaffPhotoBusy(true);
+                            const reader = new FileReader();
+                            reader.onload = () => {
+                              const rawUrl = String(reader.result || '');
+                              if (!rawUrl) {
+                                setStaffPhotoBusy(false);
+                                return;
+                              }
+                              const finishSave = async (finalDataUrl) => {
+                                setStaffPhoto(finalDataUrl);
+                                try {
+                                  localStorage.setItem(`sop_fast_staff_photo_${profile.id}`, finalDataUrl);
+                                } catch {
+                                  // ignore quota errors
+                                }
+                                try {
+                                  await supabase
+                                    .from('profiles')
+                                    .update({ avatar_url: finalDataUrl })
+                                    .eq('id', profile.id);
+                                } catch {
+                                  // keep local copy if avatar_url column isn't added yet
+                                }
+                                setStaffPhotoBusy(false);
+                              };
+                              // Resize to compact square avatar (max 320px JPEG) for fast DB storage
+                              const img = new Image();
+                              img.onload = () => {
+                                try {
+                                  const maxDim = 320;
+                                  const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+                                  const w = Math.max(1, Math.round(img.width * scale));
+                                  const h = Math.max(1, Math.round(img.height * scale));
+                                  const canvas = document.createElement('canvas');
+                                  canvas.width = w;
+                                  canvas.height = h;
+                                  const ctx = canvas.getContext('2d');
+                                  if (ctx) {
+                                    ctx.drawImage(img, 0, 0, w, h);
+                                    finishSave(canvas.toDataURL('image/jpeg', 0.82));
+                                    return;
+                                  }
+                                } catch {
+                                  // fall through to rawUrl
+                                }
+                                finishSave(rawUrl);
+                              };
+                              img.onerror = () => finishSave(rawUrl);
+                              img.src = rawUrl;
+                            };
+                            reader.onerror = () => {
+                              setStaffPhotoErr('Could not read photo.');
+                              setStaffPhotoBusy(false);
+                            };
+                            reader.readAsDataURL(file);
+                          }}
+                        />
+                      </>
+                    )}
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div style={{ fontSize: 21, fontWeight: 900, color: 'var(--w-ink)' }}>
                         {profile.full_name}
@@ -2024,6 +2166,16 @@ export default function WorkerView() {
                       >
                         {profile.phone}
                       </div>
+                      {!staffPhoto && (
+                        <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--w-tab-accent)', marginTop: 4 }}>
+                          {staffPhotoBusy ? 'Saving photo…' : 'Tap circle to set photo (one-time)'}
+                        </div>
+                      )}
+                      {staffPhotoErr && (
+                        <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--w-red)', marginTop: 3 }}>
+                          {staffPhotoErr}
+                        </div>
+                      )}
                     </div>
                   </div>
 
