@@ -15960,19 +15960,24 @@ select.obm-input {
 }
 
 .wp2-avatar {
-  width: 54px;
-  height: 54px;
-  border-radius: 18px;
+  width: 74px;
+  height: 74px;
+  border-radius: 999px;
   background: #141414;
   color: #ffffff;
-  font-size: 22px;
+  font-size: 28px;
   font-weight: 900;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  border: 2px solid #f3f4f6;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.08);
+  border: 2.5px solid #f3f4f6;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.1);
+}
+
+.wp2-avatar-wrap .wp-avatar-verified {
+  bottom: 0;
+  right: 0;
 }
 
 .wp2-avatar img {
@@ -16364,6 +16369,11 @@ select.obm-input {
 }
 
 @media (max-width: 390px) {
+  .wp2-avatar {
+    width: 64px;
+    height: 64px;
+    font-size: 24px;
+  }
   .wp2-cards-grid {
     gap: 10px;
   }

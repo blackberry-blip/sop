@@ -294,32 +294,107 @@ export function getPublicAppOrigin() {
   return '';
 }
 
+const SHORT_PASSPORTS_LOCAL_KEY = 'sop_fast_short_passports_v1';
+
+function readShortPassportsMap() {
+  try {
+    const raw = localStorage.getItem(SHORT_PASSPORTS_LOCAL_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeShortPassportsMap(map) {
+  try {
+    localStorage.setItem(SHORT_PASSPORTS_LOCAL_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function saveShortPassport(snapshot, avatarUrl = '', workerId = '') {
+  if (!snapshot) return '';
+  const refPart = String(snapshot.ref || '')
+    .replace(/^CT-/i, '')
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .toLowerCase()
+    .slice(0, 6);
+  const code = refPart || Math.random().toString(36).slice(2, 8);
+  const map = readShortPassportsMap();
+  map[code] = {
+    snapshot,
+    avatarUrl: avatarUrl || '',
+    workerId: workerId || '',
+    updatedAt: Date.now(),
+  };
+  writeShortPassportsMap(map);
+  return code;
+}
+
+export function getShortPassportEntry(code) {
+  if (!code) return null;
+  const clean = String(code).trim().toLowerCase();
+  const map = readShortPassportsMap();
+  return map[clean] || null;
+}
+
+export function getAvatarForPassportRef(ref = '') {
+  if (!ref) return '';
+  const clean = String(ref)
+    .replace(/^CT-/i, '')
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .toLowerCase();
+  if (!clean) return '';
+  const short = getShortPassportEntry(clean.slice(0, 6));
+  if (short?.avatarUrl) return short.avatarUrl;
+  try {
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('sop_fast_staff_photo_')) {
+        const idClean = k.replace('sop_fast_staff_photo_', '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+        if (idClean && idClean.startsWith(clean.slice(0, 6))) {
+          return localStorage.getItem(k) || '';
+        }
+      }
+    }
+  } catch {
+    // ignore storage access errors
+  }
+  return '';
+}
+
+function sanitizePipe(raw, maxLen = 40) {
+  return clampText(raw, maxLen).replace(/\|/g, ' ');
+}
+
 /**
- * Compact v2 positional array encoding shrinks QR payload ~45% compared to JSON
- * objects so phone cameras, WhatsApp, and Google Lens scan reliably and quickly.
+ * Ultra-compact v3 pipe-delimited base64url encoding (~60% shorter than JSON array)
+ * so cross-device Work Passport links stay clean and small without needing a backend.
  */
 export function encodeWorkPassport(snapshot) {
   try {
-    const arr = [
-      2,
-      clampText(snapshot.ref, 16),
-      clampText(snapshot.name, 48),
-      clampText(snapshot.role, 32),
-      clampText(snapshot.dept, 28),
-      clampText(snapshot.org, 40),
-      /^\d{4}-\d{2}$/.test(snapshot.joined || '') ? snapshot.joined : '',
-      snapshot.openToWork ? 1 : 0,
-      snapshot.score ?? '',
-      snapshot.stars ?? '',
-      snapshot.ratedDays ?? 0,
+    const cleanRef = String(snapshot.ref || '').replace(/^CT-/i, '').replace(/[^a-zA-Z0-9]/g, '').slice(0, 6);
+    const shortJoin = /^\d{4}-\d{2}$/.test(snapshot.joined || '')
+      ? snapshot.joined.slice(2).replace('-', '')
+      : '';
+    const fields = [
+      sanitizePipe(snapshot.name, 28),
+      sanitizePipe(snapshot.role, 20),
+      sanitizePipe(snapshot.org, 22),
+      shortJoin,
       snapshot.attendancePct ?? '',
-      snapshot.tasksPct ?? '',
-      snapshot.punctualityPct ?? '',
       snapshot.qualityPct ?? '',
-      snapshot.presentDays ?? 0,
-      /^\d{4}-\d{2}-\d{2}$/.test(snapshot.issued || '') ? snapshot.issued : '',
+      snapshot.punctualityPct ?? '',
+      snapshot.presentDays ?? '',
+      snapshot.tasksPct ?? '',
+      cleanRef,
     ];
-    return utf8ToBase64Url(JSON.stringify(arr));
+    while (fields.length > 1 && fields[fields.length - 1] === '') {
+      fields.pop();
+    }
+    return `3.${utf8ToBase64Url(fields.join('|'))}`;
   } catch {
     return '';
   }
@@ -328,6 +403,45 @@ export function encodeWorkPassport(snapshot) {
 export function decodeWorkPassport(encoded) {
   if (!encoded || typeof encoded !== 'string' || encoded.length > 2048) return null;
   try {
+    // Check if this is a short registry code first
+    const shortEntry = getShortPassportEntry(encoded);
+    if (shortEntry?.snapshot?.name) {
+      return shortEntry.snapshot;
+    }
+
+    // Ultra-compact v3 format ("3.<base64url>")
+    if (encoded.startsWith('3.')) {
+      const raw = base64UrlToUtf8(encoded.slice(2));
+      const parts = raw.split('|');
+      const name = clampText(parts[0], 60);
+      if (!name) return null;
+      const jm = /^\d{4}$/.test(parts[3] || '')
+        ? `20${parts[3].slice(0, 2)}-${parts[3].slice(2, 4)}`
+        : '';
+      const qualityPct = clampPct(parts[5]);
+      const qualityStars = qualityPct !== null ? clampStar((qualityPct / 100) * 5) : 5.0;
+      const refFrag = String(parts[9] || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+      return {
+        v: 3,
+        ref: refFrag ? `CT-${refFrag}` : 'CT-VERIFIED',
+        name,
+        role: clampText(parts[1] || 'Team Member', 40),
+        dept: '',
+        org: clampText(parts[2] || '', 60),
+        joined: jm,
+        openToWork: false,
+        score: null,
+        stars: qualityStars,
+        ratedDays: 0,
+        attendancePct: clampPct(parts[4]),
+        tasksPct: clampPct(parts[8]),
+        punctualityPct: clampPct(parts[6]),
+        qualityPct,
+        presentDays: Math.max(0, Math.min(3650, Math.round(Number(parts[7] || 0)))),
+        issued: '',
+      };
+    }
+
     const parsed = JSON.parse(base64UrlToUtf8(encoded));
     // v2 compact positional array
     if (Array.isArray(parsed) && parsed[0] === 2) {
@@ -381,11 +495,14 @@ export function decodeWorkPassport(encoded) {
   }
 }
 
-export function getWorkPassportUrl(snapshot) {
+export function getWorkPassportUrl(snapshot, avatarUrl = '', workerId = '') {
   const token = encodeWorkPassport(snapshot);
   const origin = getPublicAppOrigin();
+  if (snapshot) {
+    saveShortPassport(snapshot, avatarUrl, workerId);
+  }
   if (!token || !origin) return '';
-  return `${origin}/passport?d=${token}`;
+  return `${origin}/p/${token}`;
 }
 
 export function formatPassportShareText(snapshot, url) {

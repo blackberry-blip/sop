@@ -279,6 +279,32 @@ export default function WorkPassportCard({
   const handleShare = async () => {
     const shareText = formatPassportShareText(snapshot, shareUrl);
     if (typeof navigator !== 'undefined' && navigator.share) {
+      // Try attaching the worker's face photo so the share sheet shows them instead of a logo
+      if (avatarUrl && typeof navigator.canShare === 'function') {
+        try {
+          const resp = await fetch(avatarUrl);
+          const blob = await resp.blob();
+          if (blob && blob.type.startsWith('image/')) {
+            const ext = blob.type.includes('png') ? 'png' : 'jpg';
+            const fileName = `${String(snapshot.name || 'profile')
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, '-')}.${ext}`;
+            const file = new File([blob], fileName, { type: blob.type });
+            const filePayload = {
+              title: `${snapshot.name} — Work Passport`,
+              text: shareText,
+              url: shareUrl || undefined,
+              files: [file],
+            };
+            if (navigator.canShare(filePayload)) {
+              await navigator.share(filePayload);
+              return;
+            }
+          }
+        } catch (err) {
+          if (err?.name === 'AbortError') return;
+        }
+      }
       try {
         await navigator.share({
           title: `${snapshot.name} — Work Passport`,
@@ -356,7 +382,7 @@ export default function WorkPassportCard({
       {/* Sticky Top Header matching the bold reference layout */}
       <header className="wp2-topbar no-print">
         <div className="wp2-topbar-left">
-          {onBack && (
+          {!isPublicPage && onBack && (
             <button
               type="button"
               className="wp2-nav-circle is-blue"
@@ -370,15 +396,17 @@ export default function WorkPassportCard({
         </div>
 
         <div className="wp2-topbar-actions">
-          <button
-            type="button"
-            className="wp2-nav-circle is-light"
-            onClick={() => setQrOpen(true)}
-            aria-label="Show QR code and copy link"
-            title="QR code & copy link"
-          >
-            <QrCode size={18} strokeWidth={2.5} />
-          </button>
+          {!isPublicPage && (
+            <button
+              type="button"
+              className="wp2-nav-circle is-light"
+              onClick={() => setQrOpen(true)}
+              aria-label="Show QR code and copy link"
+              title="QR code & copy link"
+            >
+              <QrCode size={18} strokeWidth={2.5} />
+            </button>
+          )}
           <button
             type="button"
             className="wp2-nav-circle is-blue"
@@ -502,24 +530,28 @@ export default function WorkPassportCard({
           );
         })()}
 
-        {/* Footer metadata + optional owner controls */}
-        <div className="wp2-footer-meta">
-          <div className="wp2-id-tag w-num">
-            <ShieldCheck size={13} strokeWidth={2.5} />
-            <span>ID: {snapshot.ref}</span>
-            {issuedText && <span>· Updated {issuedText}</span>}
+        {/* Footer metadata + optional owner controls (hidden on clean public link view) */}
+        {!isPublicPage && (
+          <div className="wp2-footer-meta">
+            <div className="wp2-id-tag w-num">
+              <ShieldCheck size={13} strokeWidth={2.5} />
+              <span>ID: {snapshot.ref}</span>
+              {issuedText && <span>· Updated {issuedText}</span>}
+            </div>
+            <p className="wp2-privacy-copy">
+              Verified from QR check-ins, daily tasks &amp; manager reviews on Churmuri Task. No
+              private checklists or photos included.
+            </p>
           </div>
-          <p className="wp2-privacy-copy">
-            Verified from QR check-ins, daily tasks &amp; manager reviews on Churmuri Task. No
-            private checklists or photos included.
-          </p>
-        </div>
+        )}
 
-        {footerSlot && <div className="wp2-footer-slot no-print">{footerSlot}</div>}
+        {!isPublicPage && footerSlot && (
+          <div className="wp2-footer-slot no-print">{footerSlot}</div>
+        )}
       </div>
 
-      {/* QR Code & Copy Link Modal */}
-      {qrOpen && (
+      {/* QR Code & Copy Link Modal (owner view only) */}
+      {!isPublicPage && qrOpen && (
         <div
           className="wp-qr-zoom-backdrop no-print"
           role="dialog"

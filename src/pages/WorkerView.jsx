@@ -1162,8 +1162,8 @@ export default function WorkerView() {
   );
 
   const workPassportUrl = useMemo(
-    () => getWorkPassportUrl(workPassportSnapshot),
-    [workPassportSnapshot]
+    () => getWorkPassportUrl(workPassportSnapshot, staffPhoto, profile?.id || ''),
+    [workPassportSnapshot, staffPhoto, profile?.id]
   );
 
   const handleToggleOpenToWork = async () => {

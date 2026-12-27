@@ -196,8 +196,22 @@ export default function App() {
     return <PublicQrPage routeOutletId={routeOutletId} />;
   }
 
-  if (location.pathname === '/passport' || location.pathname.startsWith('/passport/')) {
-    return <PublicPassportPage />;
+  if (
+    location.pathname === '/passport' ||
+    location.pathname.startsWith('/passport/') ||
+    location.pathname === '/p' ||
+    location.pathname.startsWith('/p/')
+  ) {
+    const shortMatch = location.pathname.match(/^\/(?:p|passport)\/([^/]+)/);
+    let routeToken = '';
+    if (shortMatch?.[1]) {
+      try {
+        routeToken = decodeURIComponent(shortMatch[1]);
+      } catch {
+        routeToken = shortMatch[1];
+      }
+    }
+    return <PublicPassportPage routeToken={routeToken} />;
   }
 
   if (location.pathname === '/hihi' || location.pathname.startsWith('/hihi/')) {
