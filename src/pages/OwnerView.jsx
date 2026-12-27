@@ -32,6 +32,7 @@ import {
 import { useAuth } from '../lib/auth.jsx';
 import { supabase } from '../lib/supabase.js';
 import { todayKey, dayKeyFor, uid } from '../lib/api.js';
+import { isRecipeSop } from '../lib/recipes.js';
 import {
   listOutlets,
   getEntityOutletId,
@@ -245,10 +246,12 @@ export default function OwnerView() {
       .eq('restaurant_id', profile.restaurant_id)
       .eq('archived', false)
       .order('created_at', { ascending: false });
-    const flat = (data || []).map((s) => ({
-      ...s,
-      assigned_to: (s.sop_assignments || []).map((a) => a.worker_id),
-    }));
+    const flat = (data || [])
+      .filter((s) => !isRecipeSop(s))
+      .map((s) => ({
+        ...s,
+        assigned_to: (s.sop_assignments || []).map((a) => a.worker_id),
+      }));
     setSops(flat);
   }, [profile.restaurant_id]);
 

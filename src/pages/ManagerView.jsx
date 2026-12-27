@@ -53,6 +53,7 @@ import ReportsPage from '../components/ReportsPage.jsx';
 import StaffLogsPage from '../components/StaffLogsPage.jsx';
 import { isWorkerArchived, WORKER_ARCHIVE_EVENT } from '../lib/workerArchive.js';
 import { isSopScheduledForDate } from '../lib/sopEngine.js';
+import { isRecipeSop } from '../lib/recipes.js';
 
 const TAB_ORDER = ['today', 'tasks', 'team', 'sops'];
 
@@ -761,7 +762,7 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
     [visibleWorkers, archiveTick]
   );
   const visibleTodaySops = useMemo(
-    () => visibleSops.filter((s) => isSopScheduledForDate(s, todayKey())),
+    () => visibleSops.filter((s) => !isRecipeSop(s) && isSopScheduledForDate(s, todayKey())),
     [visibleSops]
   );
   const workerIdSet = useMemo(() => new Set(workers.map((w) => w.id)), [workers]);

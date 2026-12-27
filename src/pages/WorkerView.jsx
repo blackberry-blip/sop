@@ -24,6 +24,10 @@ import {
   Share2,
   Copy,
   Printer,
+  BookOpen,
+  ChefHat,
+  UtensilsCrossed,
+  Search,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
 import { supabase } from '../lib/supabase.js';
@@ -112,6 +116,8 @@ import PushNotificationsModal from '../components/PushNotificationsModal.jsx';
 import LunchCountdownCard from '../components/LunchCountdownCard.jsx';
 import WorkPassportCard from '../components/WorkPassportCard.jsx';
 import VerifiedBadge from '../components/VerifiedBadge.jsx';
+import RecipeGuideViewer from '../components/RecipeGuideViewer.jsx';
+import { isRecipeSop, parseRecipeFromSop, getTotalRecipeMinutes } from '../lib/recipes.js';
 import {
   getOpenToWorkStatus,
   saveOpenToWorkStatus,
@@ -177,6 +183,8 @@ export default function WorkerView() {
   const [activeSop, setActiveSop] = useState(null);
   const [sopOrigin, setSopOrigin] = useState(null);
   const [sopClosing, setSopClosing] = useState(false);
+  const [activeRecipeGuide, setActiveRecipeGuide] = useState(null);
+  const [workerGuideSearch, setWorkerGuideSearch] = useState('');
   const [showAlerts, setShowAlerts] = useState(false);
   const [handoverSop, setHandoverSop] = useState(null);
   const [handoverTargetId, setHandoverTargetId] = useState('');
@@ -1249,6 +1257,7 @@ export default function WorkerView() {
     const today = todayKey();
     const map = new Map();
     sops.forEach((sop) => {
+      if (isRecipeSop(sop)) return; // Recipe guides stay in the Guides tab, never in daily tasks
       const outgoing = getOutgoingHandoverForSop({
         handovers,
         sopId: sop.id,
@@ -1291,6 +1300,21 @@ export default function WorkerView() {
     });
     return Array.from(map.values());
   }, [sops, allSops, handovers, completions, profile.id, teammateMap]);
+
+  const workerRecipeGuides = useMemo(
+    () => allSops.filter((s) => isRecipeSop(s)),
+    [allSops]
+  );
+
+  const filteredWorkerGuides = useMemo(() => {
+    const q = workerGuideSearch.trim().toLowerCase();
+    if (!q) return workerRecipeGuides;
+    return workerRecipeGuides.filter((sop) => {
+      const r = parseRecipeFromSop(sop);
+      const ingText = r.ingredients.map((i) => i.name).join(' ');
+      return `${r.title} ${r.station} ${r.description} ${ingText}`.toLowerCase().includes(q);
+    });
+  }, [workerRecipeGuides, workerGuideSearch]);
 
   const taskItems = useMemo(() => {
     return effectiveTaskEntries.map(({ sop, handedOverFrom, handoverNote }) => {
@@ -1800,7 +1824,7 @@ export default function WorkerView() {
 
                   {loadingData ? (
                     <div className="spinner" />
-                  ) : taskItems.length === 0 ? (
+                  ) : taskItems.length === 0 && workerRecipeGuides.length === 0 ? (
                     <div className="w-card" style={{ textAlign: 'center', padding: '44px 20px' }}>
                       <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 4 }}>{t('noTasksRightNow')}</div>
                       <div style={{ fontSize: 15, color: 'var(--w-muted)', fontWeight: 600 }}>
@@ -1829,10 +1853,136 @@ export default function WorkerView() {
                           >
                             {t('completed')} ({doneTasks.length})
                           </button>
+                          {workerRecipeGuides.length > 0 && (
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={taskFilter === 'guides'}
+                              className={`w-filter-btn w-num ${taskFilter === 'guides' ? 'active' : ''}`}
+                              onClick={() => setTaskFilter('guides')}
+                              style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                            >
+                              <BookOpen size={14} />
+                              <span>Guides ({workerRecipeGuides.length})</span>
+                            </button>
+                          )}
                         </div>
                       </div>
 
-                      {taskFilter === 'active' ? (
+                      {taskFilter === 'guides' ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                          <div className="m-team-search-wrap" style={{ maxWidth: '100%' }}>
+                            <Search size={17} className="m-team-search-icon" aria-hidden="true" />
+                            <input
+                              type="search"
+                              className="m-team-search-input"
+                              value={workerGuideSearch}
+                              onChange={(e) => setWorkerGuideSearch(e.target.value)}
+                              placeholder="Search dish or ingredient..."
+                              aria-label="Search recipe guides"
+                            />
+                            {workerGuideSearch && (
+                              <button
+                                type="button"
+                                className="m-team-search-clear"
+                                onClick={() => setWorkerGuideSearch('')}
+                                aria-label="Clear search"
+                              >
+                                <X size={15} />
+                              </button>
+                            )}
+                          </div>
+
+                          {filteredWorkerGuides.length === 0 ? (
+                            <div className="w-card" style={{ textAlign: 'center', padding: '32px 20px' }}>
+                              <div style={{ fontSize: 16, fontWeight: 800 }}>No matching recipes</div>
+                            </div>
+                          ) : (
+                            <div className="w-task-list">
+                              {filteredWorkerGuides.map((sop) => {
+                                const r = parseRecipeFromSop(sop);
+                                const totalMins = getTotalRecipeMinutes(r);
+                                const ingCount = r.ingredients.filter((i) => i.name.trim()).length;
+                                const stepCount = r.steps.filter((s) => s.text.trim()).length;
+                                return (
+                                  <button
+                                    key={sop.id}
+                                    type="button"
+                                    className="w-card"
+                                    onClick={() => setActiveRecipeGuide(sop)}
+                                    style={{
+                                      width: '100%',
+                                      textAlign: 'left',
+                                      padding: 12,
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      gap: 12,
+                                      border: '1px solid #e2e8f0',
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    <div
+                                      style={{
+                                        width: 60,
+                                        height: 60,
+                                        borderRadius: 14,
+                                        overflow: 'hidden',
+                                        flexShrink: 0,
+                                        background: '#fff7ed',
+                                        color: '#ea580c',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                      }}
+                                    >
+                                      {r.photoUrl ? (
+                                        <img
+                                          src={r.photoUrl}
+                                          alt={r.title}
+                                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                                        />
+                                      ) : (
+                                        <ChefHat size={26} />
+                                      )}
+                                    </div>
+                                    <div style={{ flex: 1, minWidth: 0 }}>
+                                      <div style={{ fontSize: 16, fontWeight: 900, color: '#0f172a', marginBottom: 2 }}>
+                                        {tr(r.title)}
+                                      </div>
+                                      <div
+                                        className="w-num"
+                                        style={{
+                                          display: 'flex',
+                                          alignItems: 'center',
+                                          flexWrap: 'wrap',
+                                          gap: 8,
+                                          fontSize: 12.5,
+                                          fontWeight: 700,
+                                          color: '#64748b',
+                                        }}
+                                      >
+                                        <span style={{ color: '#ea580c', fontWeight: 800 }}>{tr(r.station)}</span>
+                                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                                          <UtensilsCrossed size={11} />
+                                          {ingCount}
+                                        </span>
+                                        <span>· {stepCount} steps</span>
+                                        {totalMins > 0 && (
+                                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                                            <Clock size={11} />
+                                            {totalMins}m
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+                                    <ChevronRight size={20} color="#94a3b8" style={{ flexShrink: 0 }} />
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      ) : taskFilter === 'active' ? (
                         openTasks.length > 0 ? (
                           <div className="w-task-list">
                             {openTasks.map(({ sop, prog, isInProgress, photoCount, dueTime, isOverdue, review, handedOverFrom, handoverNote, isSharedAnyOne }) => {
@@ -2846,6 +2996,15 @@ export default function WorkerView() {
             })()}
           </form>
         </div>
+      )}
+
+      {/* Full-screen Kitchen Recipe Cook Mode */}
+      {activeRecipeGuide && (
+        <RecipeGuideViewer
+          sop={activeRecipeGuide}
+          lang={lang}
+          onClose={() => setActiveRecipeGuide(null)}
+        />
       )}
 
       {/* Ask Leave Modal */}

@@ -17,6 +17,9 @@ import {
   Search,
   RotateCw,
   SlidersHorizontal,
+  BookOpen,
+  ChefHat,
+  UtensilsCrossed,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase.js';
 import { uid } from '../lib/api.js';
@@ -59,7 +62,15 @@ import {
 } from '../lib/sopEngine.js';
 import { saveEntityOutletFallback, getEntityOutletId } from '../lib/outlets.js';
 import { notifyTaskAssignedPush } from '../lib/pushNotifications.js';
+import {
+  isRecipeSop,
+  parseRecipeFromSop,
+  blankRecipeDraft,
+  getTotalRecipeMinutes,
+} from '../lib/recipes.js';
 import InAppSelect from './InAppSelect.jsx';
+import RecipeEditorModal from './RecipeEditorModal.jsx';
+import RecipeGuideViewer from './RecipeGuideViewer.jsx';
 
 function getOriginFromEvent(e) {
   const rect = e?.currentTarget?.getBoundingClientRect?.();
@@ -89,6 +100,11 @@ export default function SopsManager({
   const [activityClosing, setActivityClosing] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [showGuides, setShowGuides] = useState(false);
+  const [guideSearch, setGuideSearch] = useState('');
+  const [guideStation, setGuideStation] = useState('All');
+  const [editingRecipe, setEditingRecipe] = useState(null);
+  const [viewingRecipe, setViewingRecipe] = useState(null);
 
   const editTimerRef = useRef(null);
   const activityTimerRef = useRef(null);
@@ -121,13 +137,39 @@ export default function SopsManager({
     };
   }, [showFilters]);
 
+  const checklistSops = useMemo(() => sops.filter((s) => !isRecipeSop(s)), [sops]);
+  const recipeSops = useMemo(() => sops.filter((s) => isRecipeSop(s)), [sops]);
+
+  const guideStations = useMemo(() => {
+    const set = new Set();
+    recipeSops.forEach((s) => {
+      const st = parseRecipeFromSop(s).station;
+      if (st) set.add(st);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [recipeSops]);
+
+  const filteredRecipes = useMemo(() => {
+    const q = guideSearch.trim().toLowerCase();
+    return recipeSops.filter((sop) => {
+      const parsed = parseRecipeFromSop(sop);
+      if (guideStation !== 'All' && parsed.station !== guideStation) return false;
+      if (q) {
+        const ingText = parsed.ingredients.map((i) => i.name).join(' ');
+        const hay = `${parsed.title} ${parsed.description} ${parsed.station} ${ingText}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [recipeSops, guideSearch, guideStation]);
+
   const departments = useMemo(() => {
     const active = new Set();
-    sops.forEach((s) => active.add(getSopDepartment(s)));
+    checklistSops.forEach((s) => active.add(getSopDepartment(s)));
     return Array.from(active).sort((a, b) => a.localeCompare(b));
-  }, [sops]);
+  }, [checklistSops]);
 
-  const knownDepartments = useMemo(() => getKnownDepartments(sops), [sops]);
+  const knownDepartments = useMemo(() => getKnownDepartments(checklistSops), [checklistSops]);
 
   const activeFilterCount =
     (selectedDept !== 'All' ? 1 : 0) +
@@ -165,7 +207,7 @@ export default function SopsManager({
 
   const filteredSops = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return sops.filter((s) => {
+    return checklistSops.filter((s) => {
       const dept = getSopDepartment(s);
       if (selectedDept !== 'All' && dept !== selectedDept) return false;
 
@@ -205,7 +247,7 @@ export default function SopsManager({
       }
       return true;
     });
-  }, [sops, selectedDept, scheduleFilter, requirementFilter, searchQuery, workerNameMap]);
+  }, [checklistSops, selectedDept, scheduleFilter, requirementFilter, searchQuery, workerNameMap]);
 
   const groupedByDept = useMemo(() => {
     const groups = new Map();
@@ -475,36 +517,320 @@ export default function SopsManager({
 
   return (
     <div>
-      {/* Clean Header — Live activity icon-only beside New SOP on right edge */}
+      {/* Clean Header — Guides button, Live activity, and primary CTA */}
       <div className="m-toolbar" style={{ marginBottom: 14 }}>
         <div>
           <h1 style={{ fontSize: 26, fontWeight: 900, letterSpacing: '-0.02em', margin: 0, color: 'var(--w-ink)' }}>
-            SOPs
+            {showGuides ? 'Guides' : 'SOPs'}
           </h1>
         </div>
         <div className="m-toolbar-actions m-team-top-actions">
           <button
             type="button"
-            className="w-btn w-btn-subtle w-btn-sm m-qr-icon-btn"
-            onClick={openActivity}
-            aria-label="Live activity"
-            title="Live activity"
+            className={`w-btn w-btn-sm ${showGuides ? 'w-btn-primary' : 'w-btn-subtle'}`}
+            onClick={() => setShowGuides((v) => !v)}
+            aria-pressed={showGuides}
+            title="Recipe & kitchen guides"
+            style={{ gap: 6 }}
           >
-            <Activity size={17} />
+            <BookOpen size={16} />
+            <span>Guides{recipeSops.length > 0 ? ` (${recipeSops.length})` : ''}</span>
           </button>
+          {!showGuides && (
+            <button
+              type="button"
+              className="w-btn w-btn-subtle w-btn-sm m-qr-icon-btn"
+              onClick={openActivity}
+              aria-label="Live activity"
+              title="Live activity"
+            >
+              <Activity size={17} />
+            </button>
+          )}
           <button
             type="button"
             className="w-btn w-btn-primary w-btn-sm"
-            onClick={(e) => openEditor(blank(), e)}
+            onClick={(e) => {
+              if (showGuides) {
+                setEditingRecipe(
+                  blankRecipeDraft({
+                    restaurantId,
+                    outletId: activeOutletId !== 'all' ? activeOutletId : outlets[0]?.id || '',
+                    department: 'Kitchen',
+                  })
+                );
+              } else {
+                openEditor(blank(), e);
+              }
+            }}
+            style={showGuides ? { background: '#ea580c', borderColor: '#ea580c' } : undefined}
           >
             <Plus size={16} />
-            <span>New SOP</span>
+            <span>{showGuides ? 'New Recipe' : 'New SOP'}</span>
           </button>
         </div>
       </div>
 
+      {/* ==================== RECIPE GUIDES VIEW (inside Guide button) ==================== */}
+      {showGuides ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          {recipeSops.length > 0 && (
+            <>
+              <div className="m-team-search-wrap" style={{ maxWidth: '100%' }}>
+                <Search size={17} className="m-team-search-icon" aria-hidden="true" />
+                <input
+                  type="search"
+                  className="m-team-search-input"
+                  value={guideSearch}
+                  onChange={(e) => setGuideSearch(e.target.value)}
+                  placeholder="Search dish name, station, or ingredient..."
+                  aria-label="Search recipes"
+                />
+                {guideSearch && (
+                  <button
+                    type="button"
+                    className="m-team-search-clear"
+                    onClick={() => setGuideSearch('')}
+                    aria-label="Clear search"
+                  >
+                    <X size={15} />
+                  </button>
+                )}
+              </div>
+
+              {guideStations.length > 1 && (
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className={`m-chip-btn w-num ${guideStation === 'All' ? 'active' : ''}`}
+                    onClick={() => setGuideStation('All')}
+                  >
+                    All ({recipeSops.length})
+                  </button>
+                  {guideStations.map((st) => {
+                    const cnt = recipeSops.filter((s) => parseRecipeFromSop(s).station === st).length;
+                    return (
+                      <button
+                        key={st}
+                        type="button"
+                        className={`m-chip-btn w-num ${guideStation === st ? 'active' : ''}`}
+                        onClick={() => setGuideStation(st)}
+                      >
+                        {st} ({cnt})
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          )}
+
+          {recipeSops.length === 0 ? (
+            <div className="w-card" style={{ textAlign: 'center', padding: '44px 20px' }}>
+              <div
+                style={{
+                  width: 54,
+                  height: 54,
+                  borderRadius: 16,
+                  background: '#fff7ed',
+                  color: '#ea580c',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  margin: '0 auto 12px',
+                }}
+              >
+                <ChefHat size={28} />
+              </div>
+              <div style={{ fontSize: 18, fontWeight: 900, marginBottom: 4 }}>No recipe guides yet</div>
+              <div style={{ fontSize: 14.5, color: 'var(--w-muted)', fontWeight: 600, maxWidth: 320, margin: '0 auto 16px' }}>
+                Add step-by-step dish recipes with ingredients, photos, and timers for your kitchen team.
+              </div>
+              <button
+                type="button"
+                className="w-btn w-btn-primary w-btn-sm"
+                style={{ background: '#ea580c', borderColor: '#ea580c' }}
+                onClick={() =>
+                  setEditingRecipe(
+                    blankRecipeDraft({
+                      restaurantId,
+                      outletId: activeOutletId !== 'all' ? activeOutletId : outlets[0]?.id || '',
+                      department: 'Kitchen',
+                    })
+                  )
+                }
+              >
+                <Plus size={16} />
+                <span>Add first recipe</span>
+              </button>
+            </div>
+          ) : filteredRecipes.length === 0 ? (
+            <div className="w-card" style={{ textAlign: 'center', padding: '36px 20px' }}>
+              <div style={{ fontSize: 17, fontWeight: 800, marginBottom: 4 }}>No matching recipes</div>
+              <button
+                type="button"
+                className="w-btn w-btn-subtle w-btn-sm"
+                style={{ marginTop: 10 }}
+                onClick={() => {
+                  setGuideSearch('');
+                  setGuideStation('All');
+                }}
+              >
+                Clear filters
+              </button>
+            </div>
+          ) : (
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
+                gap: 12,
+              }}
+            >
+              {filteredRecipes.map((sop) => {
+                const r = parseRecipeFromSop(sop);
+                const totalMins = getTotalRecipeMinutes(r);
+                const ingCount = r.ingredients.filter((i) => i.name.trim()).length;
+                const stepCount = r.steps.filter((s) => s.text.trim()).length;
+                return (
+                  <div
+                    key={sop.id}
+                    className="w-card"
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setViewingRecipe(sop)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setViewingRecipe(sop);
+                      }
+                    }}
+                    style={{
+                      padding: 0,
+                      overflow: 'hidden',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      border: '1px solid #e2e8f0',
+                    }}
+                  >
+                    <div
+                      style={{
+                        height: 118,
+                        background: r.photoUrl ? '#0f172a' : 'linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%)',
+                        position: 'relative',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: '#ea580c',
+                      }}
+                    >
+                      {r.photoUrl ? (
+                        <img
+                          src={r.photoUrl}
+                          alt={r.title}
+                          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                        />
+                      ) : (
+                        <ChefHat size={34} strokeWidth={1.8} />
+                      )}
+                      <span
+                        style={{
+                          position: 'absolute',
+                          top: 10,
+                          left: 10,
+                          background: 'rgba(15,23,42,0.78)',
+                          color: '#ffffff',
+                          fontSize: 11,
+                          fontWeight: 800,
+                          padding: '3px 9px',
+                          borderRadius: 999,
+                        }}
+                      >
+                        {r.station}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setEditingRecipe(parseRecipeFromSop(sop));
+                        }}
+                        aria-label={`Edit ${r.title}`}
+                        style={{
+                          position: 'absolute',
+                          top: 8,
+                          right: 8,
+                          background: 'rgba(255,255,255,0.92)',
+                          color: '#0f172a',
+                          border: 'none',
+                          borderRadius: 999,
+                          padding: '5px 10px',
+                          fontSize: 11.5,
+                          fontWeight: 800,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <Edit3 size={12} />
+                        <span>Edit</span>
+                      </button>
+                    </div>
+                    <div style={{ padding: '12px 14px 14px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <div style={{ fontSize: 16.5, fontWeight: 900, color: '#0f172a', lineHeight: 1.25 }}>
+                        {r.title}
+                      </div>
+                      {r.description && (
+                        <div
+                          style={{
+                            fontSize: 13,
+                            color: '#64748b',
+                            fontWeight: 600,
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
+                        >
+                          {r.description}
+                        </div>
+                      )}
+                      <div
+                        className="w-num"
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          flexWrap: 'wrap',
+                          gap: 10,
+                          fontSize: 12.5,
+                          fontWeight: 700,
+                          color: '#475569',
+                          marginTop: 2,
+                        }}
+                      >
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          <UtensilsCrossed size={12} color="#ea580c" />
+                          {ingCount} items
+                        </span>
+                        <span>· {stepCount} {stepCount === 1 ? 'step' : 'steps'}</span>
+                        {totalMins > 0 && (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                            <Clock size={12} color="#ea580c" />
+                            {totalMins} min
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ) : (
+      <>
       {/* Search Bar + Filter Icon Popover */}
-      {sops.length > 0 && (
+      {checklistSops.length > 0 && (
         <div className="m-team-controls" ref={filterWrapRef}>
           <div className="m-team-search-wrap">
             <Search size={17} className="m-team-search-icon" aria-hidden="true" />
@@ -569,10 +895,10 @@ export default function SopsManager({
                     className={`m-chip-btn w-num ${selectedDept === 'All' ? 'active' : ''}`}
                     onClick={() => setSelectedDept('All')}
                   >
-                    All ({sops.length})
+                    All ({checklistSops.length})
                   </button>
                   {departments.map((dept) => {
-                    const count = sops.filter((s) => getSopDepartment(s) === dept).length;
+                    const count = checklistSops.filter((s) => getSopDepartment(s) === dept).length;
                     return (
                       <button
                         key={dept}
@@ -676,7 +1002,7 @@ export default function SopsManager({
       )}
 
       {/* SOP Cards grouped cleanly by Department */}
-      {sops.length === 0 ? (
+      {checklistSops.length === 0 ? (
         <div className="w-card" style={{ textAlign: 'center', padding: '44px 20px' }}>
           <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 4 }}>No SOPs yet</div>
           <div style={{ fontSize: 15, color: 'var(--w-muted)', fontWeight: 600 }}>
@@ -817,6 +1143,9 @@ export default function SopsManager({
         })
       )}
 
+      </>
+      )}
+
       {/* SOP Editor Modal with Pop-out / Pop-in Animation */}
       {editing && (
         <SopEditorModal
@@ -836,12 +1165,40 @@ export default function SopsManager({
         />
       )}
 
+      {/* Recipe Builder Modal */}
+      {editingRecipe && (
+        <RecipeEditorModal
+          initialDraft={editingRecipe}
+          restaurantId={restaurantId}
+          outlets={outlets}
+          activeOutletId={activeOutletId}
+          onClose={() => setEditingRecipe(null)}
+          onSaved={() => {
+            setEditingRecipe(null);
+            onChange();
+          }}
+        />
+      )}
+
+      {/* Full-screen Step-by-Step Recipe Cook Mode */}
+      {viewingRecipe && (
+        <RecipeGuideViewer
+          sop={viewingRecipe}
+          onClose={() => setViewingRecipe(null)}
+          onEdit={() => {
+            const target = viewingRecipe;
+            setViewingRecipe(null);
+            setEditingRecipe(parseRecipeFromSop(target));
+          }}
+        />
+      )}
+
       {/* Live Activity Modal with today-default date, employee, and task filters */}
       {showActivity && (
         <LiveActivityModal
           events={feedEvents}
           workers={workers}
-          sops={sops}
+          sops={checklistSops}
           origin={activityOrigin}
           closing={activityClosing}
           onClose={closeActivity}
