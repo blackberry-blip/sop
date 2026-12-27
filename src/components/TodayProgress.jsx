@@ -1076,6 +1076,14 @@ export function CompletionViewer({
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
+
   const canReview = Boolean(completion.completed_at) && review?.status !== 'approved';
   const isApproved = review?.status === 'approved';
   const isRejected = review?.status === 'rejected';
