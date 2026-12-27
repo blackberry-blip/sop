@@ -14,6 +14,7 @@ import LiveDemoPhones from '../components/LiveDemoPhones.jsx';
 import OnboardingModal from '../components/OnboardingModal.jsx';
 import IndustryCarousel from '../components/IndustryCarousel.jsx';
 import OpeningSplash from '../components/OpeningSplash.jsx';
+import LandingBottomSections from '../components/LandingBottomSections.jsx';
 import {
   DEFAULT_SITE_SETTINGS,
   SITE_SETTINGS_UPDATED_EVENT,
@@ -339,146 +340,8 @@ export default function LandingPage() {
           />
         </section>
 
-        {/* Frequently Asked Questions */}
-        <section id="faq" className="mkt-section mkt-section-paper">
-          <div className="mkt-container mkt-faq-container">
-            <div className="mkt-faq-head">
-              <h2 className="mkt-section-title">Frequently asked questions</h2>
-              <p className="mkt-section-sub">
-                Quick answers about onboarding, staff sign-in, and daily operations.
-              </p>
-            </div>
-
-            <div className="mkt-faq-list">
-              {FAQ_ITEMS.map((item, idx) => {
-                const isOpen = openFaq === idx;
-                return (
-                  <div key={item.q} className={`mkt-faq-item ${isOpen ? 'is-open' : ''}`}>
-                    <button
-                      type="button"
-                      className="mkt-faq-trigger"
-                      aria-expanded={isOpen}
-                      onClick={() => setOpenFaq(isOpen ? -1 : idx)}
-                    >
-                      <span>{item.q}</span>
-                      <ChevronDown size={18} className="mkt-faq-chevron" />
-                    </button>
-                    {isOpen && (
-                      <div className="mkt-faq-answer">
-                        <p>{item.a}</p>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </section>
-
-        {/* Quiet Closing CTA */}
-        <section className="mkt-cta-band">
-          <div className="mkt-container mkt-cta-inner">
-            <h2 className="mkt-cta-title">Try it at one branch.</h2>
-            <div className="mkt-hero-cta-row">
-              <button
-                type="button"
-                className="mkt-btn mkt-btn-primary mkt-btn-lg"
-                onClick={() => openRequestModal(selectedIndustry, 'growth')}
-              >
-                Request access
-              </button>
-              <Link to="/login" className="mkt-btn mkt-btn-secondary mkt-btn-lg">
-                Sign in
-              </Link>
-            </div>
-          </div>
-        </section>
+        <LandingBottomSections brandName={brandName} />
       </main>
-
-      {/* Proper Footer with Super Admin configurable contact info */}
-      <footer className="mkt-footer-rich">
-        <div className="mkt-container">
-          <div className="mkt-footer-grid">
-            <div className="mkt-footer-col mkt-footer-col-brand">
-              <div className="mkt-brand mkt-footer-logo">{brandName}</div>
-              <p className="mkt-footer-tagline">{site.tagline}</p>
-              {site.hours && (
-                <div className="mkt-footer-meta-row">
-                  <Clock size={14} />
-                  <span>{site.hours}</span>
-                </div>
-              )}
-            </div>
-
-            <div className="mkt-footer-col">
-              <div className="mkt-footer-heading">Product</div>
-              <div className="mkt-footer-col-links">
-                <a href="#demo">Live demo</a>
-                <a href="#features">Features</a>
-                <Link to="/pricing">Pricing</Link>
-                <a href="#faq">FAQ</a>
-              </div>
-            </div>
-
-            <div className="mkt-footer-col">
-              <div className="mkt-footer-heading">Account</div>
-              <div className="mkt-footer-col-links">
-                <button
-                  type="button"
-                  className="mkt-footer-link-btn"
-                  onClick={() => openRequestModal(selectedIndustry, 'growth')}
-                >
-                  Request access
-                </button>
-                <Link to="/login">Sign in</Link>
-                <Link to="/privacy">Privacy policy</Link>
-              </div>
-            </div>
-
-            <div className="mkt-footer-col mkt-footer-col-contact">
-              <div className="mkt-footer-heading">Contact</div>
-              <div className="mkt-footer-contact-list">
-                {site.address && (
-                  <div className="mkt-footer-contact-row">
-                    <MapPin size={15} />
-                    <span>{site.address}</span>
-                  </div>
-                )}
-                {site.email && (
-                  <a href={`mailto:${site.email}`} className="mkt-footer-contact-row is-link">
-                    <Mail size={15} />
-                    <span>{site.email}</span>
-                  </a>
-                )}
-                {site.phone && (
-                  <a
-                    href={`tel:${site.phone.replace(/[^\d+]/g, '')}`}
-                    className="mkt-footer-contact-row is-link mkt-num"
-                  >
-                    <Phone size={15} />
-                    <span>{site.phone}</span>
-                  </a>
-                )}
-                {waHref && (
-                  <a
-                    href={waHref}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="mkt-footer-contact-row is-link"
-                  >
-                    <MessageCircle size={15} />
-                    <span>Chat on WhatsApp</span>
-                  </a>
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="mkt-footer-bottom">
-            <span>© {new Date().getFullYear()} {brandName}. All rights reserved.</span>
-          </div>
-        </div>
-      </footer>
 
       {/* Compact Onboarding Approval Request Popup */}
       <OnboardingModal

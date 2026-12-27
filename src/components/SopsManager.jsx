@@ -20,6 +20,7 @@ import {
   BookOpen,
   ChefHat,
   UtensilsCrossed,
+  Layers,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase.js';
 import { uid } from '../lib/api.js';
@@ -71,6 +72,8 @@ import {
 import InAppSelect from './InAppSelect.jsx';
 import RecipeEditorModal from './RecipeEditorModal.jsx';
 import RecipeGuideViewer from './RecipeGuideViewer.jsx';
+import SopTemplatesModal from './SopTemplatesModal.jsx';
+import { templateToEditorDraft } from '../lib/sopTemplates.js';
 
 function getOriginFromEvent(e) {
   const rect = e?.currentTarget?.getBoundingClientRect?.();
@@ -105,6 +108,7 @@ export default function SopsManager({
   const [guideStation, setGuideStation] = useState('All');
   const [editingRecipe, setEditingRecipe] = useState(null);
   const [viewingRecipe, setViewingRecipe] = useState(null);
+  const [showTemplates, setShowTemplates] = useState(false);
 
   const editTimerRef = useRef(null);
   const activityTimerRef = useRef(null);
@@ -517,18 +521,21 @@ export default function SopsManager({
 
   return (
     <div>
-      {/* Clean Header — Guides button, Live activity, and primary CTA */}
+      {/* Clean Header — Guides, Templates, Live activity, and primary CTA */}
       <div className="m-toolbar" style={{ marginBottom: 14 }}>
         <div>
           <h1 style={{ fontSize: 26, fontWeight: 900, letterSpacing: '-0.02em', margin: 0, color: 'var(--w-ink)' }}>
-            {showGuides ? 'Guides' : 'SOPs'}
+            {showGuides ? 'Guides' : showTemplates ? 'Templates' : 'SOPs'}
           </h1>
         </div>
         <div className="m-toolbar-actions m-team-top-actions">
           <button
             type="button"
             className={`w-btn w-btn-sm ${showGuides ? 'w-btn-primary' : 'w-btn-subtle'}`}
-            onClick={() => setShowGuides((v) => !v)}
+            onClick={() => {
+              setShowTemplates(false);
+              setShowGuides((v) => !v);
+            }}
             aria-pressed={showGuides}
             title="Recipe & kitchen guides"
             style={{ gap: 6 }}
@@ -536,7 +543,21 @@ export default function SopsManager({
             <BookOpen size={16} />
             <span>Guides{recipeSops.length > 0 ? ` (${recipeSops.length})` : ''}</span>
           </button>
-          {!showGuides && (
+          <button
+            type="button"
+            className={`w-btn w-btn-sm ${showTemplates ? 'w-btn-primary' : 'w-btn-subtle'}`}
+            onClick={() => {
+              setShowGuides(false);
+              setShowTemplates((v) => !v);
+            }}
+            aria-pressed={showTemplates}
+            title="Restaurant & FSSAI checklist templates"
+            style={{ gap: 6 }}
+          >
+            <Layers size={15} />
+            <span>Templates</span>
+          </button>
+          {!showGuides && !showTemplates && (
             <button
               type="button"
               className="w-btn w-btn-subtle w-btn-sm m-qr-icon-btn"
@@ -560,6 +581,7 @@ export default function SopsManager({
                   })
                 );
               } else {
+                setShowTemplates(false);
                 openEditor(blank(), e);
               }
             }}
@@ -571,8 +593,26 @@ export default function SopsManager({
         </div>
       </div>
 
-      {/* ==================== RECIPE GUIDES VIEW (inside Guide button) ==================== */}
-      {showGuides ? (
+      {/* ==================== TEMPLATES VIEW (inline, matches SOPs & Guides UX) ==================== */}
+      {showTemplates ? (
+        <SopTemplatesModal
+          existingSops={checklistSops}
+          restaurantId={restaurantId}
+          outletId={activeOutletId !== 'all' ? activeOutletId : outlets[0]?.id || ''}
+          onUseTemplate={(tpl) => {
+            setShowTemplates(false);
+            openEditor(
+              templateToEditorDraft(tpl, {
+                restaurantId,
+                outletId: activeOutletId !== 'all' ? activeOutletId : outlets[0]?.id || '',
+              })
+            );
+          }}
+          onPackInstalled={() => {
+            onChange();
+          }}
+        />
+      ) : showGuides ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           {recipeSops.length > 0 && (
             <>
@@ -1005,8 +1045,26 @@ export default function SopsManager({
       {checklistSops.length === 0 ? (
         <div className="w-card" style={{ textAlign: 'center', padding: '44px 20px' }}>
           <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 4 }}>No SOPs yet</div>
-          <div style={{ fontSize: 15, color: 'var(--w-muted)', fontWeight: 600 }}>
-            Tap New SOP to create your first department checklist.
+          <div style={{ fontSize: 15, color: 'var(--w-muted)', fontWeight: 600, marginBottom: 16 }}>
+            Start fast with built-in FSSAI &amp; restaurant templates or tap New SOP.
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="w-btn w-btn-primary w-btn-sm"
+              onClick={() => setShowTemplates(true)}
+            >
+              <Layers size={15} />
+              <span>Browse Templates</span>
+            </button>
+            <button
+              type="button"
+              className="w-btn w-btn-subtle w-btn-sm"
+              onClick={(e) => openEditor(blank(), e)}
+            >
+              <Plus size={15} />
+              <span>New SOP</span>
+            </button>
           </div>
         </div>
       ) : filteredSops.length === 0 ? (

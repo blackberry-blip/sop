@@ -5,9 +5,9 @@ export const SITE_SETTINGS_UPDATED_EVENT = 'churmuri-site-settings-updated';
 
 export const DEFAULT_SITE_SETTINGS = {
   brandName: 'Churmuri Task',
-  tagline: 'Daily checklists, photo proof, cash counts, and QR attendance for multi-branch teams.',
-  address: '100 Feet Road, Indiranagar, Bengaluru, Karnataka 560038, India',
-  email: 'support@churmuritask.app',
+  tagline: 'Daily checklists, photo proof, cash counts, FSSAI templates, and QR attendance for restaurants.',
+  address: 'Solan, Himachal Pradesh, India',
+  email: 'info@churmuri.com',
   phone: '+91 98765 43210',
   whatsapp: '919876543210',
   hours: 'Mon – Sat · 9:00 AM – 7:00 PM IST',

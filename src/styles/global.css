@@ -16415,3 +16415,324 @@ select.obm-input {
 
 
 
+
+
+/* ============================================================================
+   Landing Bottom Sections (FAQ, Gradient Banner, Rounded White Footer Box)
+   ============================================================================ */
+.ct-wrap {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 0 24px;
+  box-sizing: border-box;
+}
+
+/* 1. FAQ Band */
+.ct-faq-band {
+  background: #f8fafc;
+  padding: 80px 0;
+  border-top: 1px solid #e5e7eb;
+}
+
+.ct-faq-grid {
+  display: grid;
+  grid-template-columns: 380px minmax(0, 1fr);
+  gap: 44px;
+  align-items: center;
+}
+
+.ct-faq-art-card {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 22px;
+  padding: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.04);
+}
+
+.ct-faq-art {
+  width: 100%;
+  max-width: 300px;
+  height: auto;
+  object-fit: contain;
+  mix-blend-mode: multiply;
+  display: block;
+}
+
+.ct-faq-title {
+  font-size: clamp(28px, 3.6vw, 40px);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: #0f172a;
+  margin: 0 0 10px;
+  line-height: 1.15;
+}
+
+.ct-faq-sub {
+  font-size: 15px;
+  color: #64748b;
+  margin: 0 0 24px;
+  line-height: 1.5;
+}
+
+.ct-faq-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ct-faq-item {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.ct-faq-trigger {
+  width: 100%;
+  padding: 16px 18px;
+  background: transparent;
+  border: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #0f172a;
+  cursor: pointer;
+}
+
+.ct-faq-icon {
+  color: #64748b;
+  flex-shrink: 0;
+}
+
+.ct-faq-answer {
+  padding: 0 18px 16px;
+}
+
+.ct-faq-answer p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: #475569;
+}
+
+/* 2. Gradient CTA Banner */
+.ct-banner-band {
+  background: #ffffff;
+  padding: 56px 0 20px;
+}
+
+.ct-gradient-banner {
+  background: linear-gradient(125deg, #bae6fd 0%, #c4b5fd 55%, #f5a3e0 100%);
+  border-radius: 24px;
+  padding: 48px 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+
+.ct-banner-title {
+  font-size: clamp(28px, 3.6vw, 40px);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: #0f172a;
+  margin: 0 0 8px;
+  line-height: 1.1;
+}
+
+.ct-banner-sub {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.ct-banner-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  background: #ffffff;
+  color: #0f172a;
+  text-decoration: none;
+  font-size: 15px;
+  font-weight: 800;
+  padding: 12px 14px 12px 22px;
+  border-radius: 999px;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.12);
+  transition: transform 0.15s ease;
+}
+
+.ct-banner-cta:hover {
+  transform: translateY(-1px);
+}
+
+.ct-banner-arrow {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: #0f172a;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 3. Rounded White Footer Box (matches gradient banner shape above it) */
+.ct-footer-band {
+  background: #ffffff;
+  padding: 0 0 56px;
+}
+
+.ct-footer-box {
+  background: #ffffff;
+  color: #0f172a;
+  border: 1px solid #e5e7eb;
+  border-radius: 24px;
+  padding: 44px 44px 28px;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.04);
+}
+
+.ct-footer-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 40px;
+  flex-wrap: wrap;
+  padding-bottom: 32px;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.ct-footer-brand {
+  max-width: 360px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ct-footer-logo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ct-logo-box {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: #0f172a;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ct-footer-name {
+  font-size: 16px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.ct-footer-loc {
+  font-size: 12.5px;
+  color: #64748b;
+  font-weight: 600;
+}
+
+.ct-footer-tagline {
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #475569;
+  margin: 0;
+}
+
+.ct-footer-email {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0f172a;
+  text-decoration: none;
+}
+
+.ct-footer-email:hover {
+  text-decoration: underline;
+}
+
+.ct-footer-links-group {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ct-footer-group-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: #0f172a;
+  letter-spacing: 0.02em;
+}
+
+.ct-footer-links {
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  gap: 10px 28px;
+}
+
+.ct-footer-links a {
+  color: #475569;
+  text-decoration: none;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.ct-footer-links a:hover {
+  color: #0f172a;
+}
+
+.ct-footer-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding-top: 20px;
+  font-size: 12.5px;
+  color: #64748b;
+  font-weight: 600;
+}
+
+.ct-footer-legal {
+  display: flex;
+  gap: 20px;
+}
+
+.ct-footer-legal a {
+  color: #475569;
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.ct-footer-legal a:hover {
+  color: #0f172a;
+}
+
+@media (max-width: 1024px) {
+  .ct-faq-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .ct-gradient-banner {
+    padding: 34px 24px;
+  }
+  .ct-footer-box {
+    padding: 32px 24px 22px;
+  }
+}
