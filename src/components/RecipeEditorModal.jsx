@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useMemo } from 'react';
 import {
   X,
   Plus,
@@ -11,12 +11,13 @@ import {
   ChefHat,
   UtensilsCrossed,
   Image as ImageIcon,
+  Search,
+  Check,
 } from 'lucide-react';
-import { uploadReferenceFile, saveSopMetaFallback, deleteSopMetaFallback } from '../lib/sopEngine.js';
+import { saveSopMetaFallback, deleteSopMetaFallback } from '../lib/sopEngine.js';
 import { saveEntityOutletFallback } from '../lib/outlets.js';
 import { supabase } from '../lib/supabase.js';
 import {
-  RECIPE_STATIONS,
   RECIPE_UNITS,
   BATCH_UNITS,
   TIMER_QUICK_PRESETS,
@@ -24,10 +25,16 @@ import {
   blankRecipeStep,
   formatRecipeDuration,
   saveRecipeSop,
+  uploadRecipePhoto,
+  getAllRecipeStations,
+  saveCustomStation,
+  getAllIngredientOptions,
+  saveCustomIngredient,
 } from '../lib/recipes.js';
 
 export default function RecipeEditorModal({
   initialDraft,
+  existingSops = [],
   restaurantId,
   outlets = [],
   activeOutletId = 'all',
@@ -39,6 +46,18 @@ export default function RecipeEditorModal({
   const [error, setError] = useState('');
   const [uploadingCover, setUploadingCover] = useState(false);
   const [uploadingStepId, setUploadingStepId] = useState(null);
+
+  // Custom Category / Station state
+  const [stationOptions, setStationOptions] = useState(() => getAllRecipeStations(existingSops));
+  const [addingStation, setAddingStation] = useState(false);
+  const [customStationInput, setCustomStationInput] = useState('');
+
+  // Searchable Ingredient Dropdown state
+  const [ingredientOptions, setIngredientOptions] = useState(() =>
+    getAllIngredientOptions(existingSops)
+  );
+  const [openIngId, setOpenIngId] = useState(null);
+
   const [openTimers, setOpenTimers] = useState(() => {
     const map = {};
     (initialDraft.steps || []).forEach((s) => {
@@ -57,6 +76,8 @@ export default function RecipeEditorModal({
   const coverInputRef = useRef(null);
   const stepFileRefs = useRef({});
   const ingNameRefs = useRef({});
+  const ingQtyRefs = useRef({});
+  const customStationRef = useRef(null);
 
   const updateField = (key, val) => setDraft((prev) => ({ ...prev, [key]: val }));
 
@@ -64,47 +85,91 @@ export default function RecipeEditorModal({
     if (!file) return;
     setUploadingCover(true);
     setError('');
-    const { url, error: upErr } = await uploadReferenceFile({
-      restaurantId,
-      sopId: draft.id || 'recipe-draft',
-      file,
-    });
-    setUploadingCover(false);
-    if (upErr || !url) {
-      setError(upErr?.message || 'Could not upload dish photo.');
-      return;
+    try {
+      const { url, error: upErr } = await uploadRecipePhoto({
+        restaurantId,
+        recipeId: draft.id || 'draft',
+        file,
+      });
+      if (upErr || !url) {
+        setError(upErr?.message || 'Could not upload dish photo.');
+      } else {
+        updateField('photoUrl', url);
+      }
+    } catch (err) {
+      setError(err?.message || 'Could not upload dish photo.');
+    } finally {
+      setUploadingCover(false);
     }
-    updateField('photoUrl', url);
   };
 
   const handleStepPhotoUpload = async (stepId, file) => {
     if (!file) return;
     setUploadingStepId(stepId);
     setError('');
-    const { url, name, error: upErr } = await uploadReferenceFile({
-      restaurantId,
-      sopId: draft.id || 'recipe-draft',
-      file,
-    });
-    setUploadingStepId(null);
-    if (upErr || !url) {
-      setError(upErr?.message || 'Could not upload step photo.');
+    try {
+      const { url, name, error: upErr } = await uploadRecipePhoto({
+        restaurantId,
+        recipeId: draft.id || 'draft',
+        file,
+      });
+      if (upErr || !url) {
+        setError(upErr?.message || 'Could not upload step photo.');
+      } else {
+        setDraft((prev) => ({
+          ...prev,
+          steps: prev.steps.map((s) =>
+            s.id === stepId ? { ...s, photoUrl: url, photoName: name || file.name } : s
+          ),
+        }));
+      }
+    } catch (err) {
+      setError(err?.message || 'Could not upload step photo.');
+    } finally {
+      setUploadingStepId(null);
+    }
+  };
+
+  // Custom Station creator
+  const handleAddCustomStation = () => {
+    const clean = customStationInput.trim();
+    if (!clean) {
+      setAddingStation(false);
       return;
     }
-    setDraft((prev) => ({
-      ...prev,
-      steps: prev.steps.map((s) =>
-        s.id === stepId ? { ...s, photoUrl: url, photoName: name || file.name } : s
-      ),
-    }));
+    saveCustomStation(clean);
+    setStationOptions((prev) =>
+      prev.some((s) => s.toLowerCase() === clean.toLowerCase()) ? prev : [...prev, clean]
+    );
+    updateField('station', clean);
+    setCustomStationInput('');
+    setAddingStation(false);
   };
 
   // Ingredients helpers
-  const updateIngredient = (id, key, value) => {
+  const updateIngredient = (id, patch) => {
     setDraft((prev) => ({
       ...prev,
-      ingredients: prev.ingredients.map((ing) => (ing.id === id ? { ...ing, [key]: value } : ing)),
+      ingredients: prev.ingredients.map((ing) => (ing.id === id ? { ...ing, ...patch } : ing)),
     }));
+  };
+
+  const selectIngredientOption = (ingId, option) => {
+    const cleanName = String(option?.name || '').trim();
+    const cleanUnit = option?.unit || 'g';
+    if (!cleanName) return;
+
+    // Save custom ingredient if it isn't already in our options list
+    if (!ingredientOptions.some((o) => o.name.toLowerCase() === cleanName.toLowerCase())) {
+      saveCustomIngredient(cleanName, cleanUnit);
+      setIngredientOptions((prev) => [{ name: cleanName, unit: cleanUnit }, ...prev]);
+    }
+
+    updateIngredient(ingId, { name: cleanName, unit: cleanUnit });
+    setOpenIngId(null);
+    window.setTimeout(() => {
+      ingQtyRefs.current[ingId]?.focus?.();
+    }, 20);
   };
 
   const addIngredientAndFocus = () => {
@@ -115,15 +180,32 @@ export default function RecipeEditorModal({
     }));
     window.setTimeout(() => {
       ingNameRefs.current[next.id]?.focus?.();
+      setOpenIngId(next.id);
     }, 30);
   };
 
   const removeIngredient = (id) => {
+    if (openIngId === id) setOpenIngId(null);
     setDraft((prev) => {
       const next = prev.ingredients.filter((ing) => ing.id !== id);
       return { ...prev, ingredients: next.length > 0 ? next : [blankIngredient()] };
     });
   };
+
+  const getFilteredIngredientMatches = useMemo(() => {
+    return (query) => {
+      const q = String(query || '').trim().toLowerCase();
+      if (!q) return ingredientOptions.slice(0, 40);
+      const starts = [];
+      const includes = [];
+      for (const opt of ingredientOptions) {
+        const lower = opt.name.toLowerCase();
+        if (lower.startsWith(q)) starts.push(opt);
+        else if (lower.includes(q)) includes.push(opt);
+      }
+      return [...starts, ...includes].slice(0, 30);
+    };
+  }, [ingredientOptions]);
 
   // Steps helpers
   const updateStep = (id, patch) => {
@@ -166,6 +248,12 @@ export default function RecipeEditorModal({
       setError('Add at least one cooking step.');
       return;
     }
+
+    // Remember any newly typed custom ingredients and custom station automatically
+    if (draft.station?.trim()) saveCustomStation(draft.station.trim());
+    (draft.ingredients || []).forEach((ing) => {
+      if (ing.name?.trim()) saveCustomIngredient(ing.name.trim(), ing.unit || 'g');
+    });
 
     setSaving(true);
     setError('');
@@ -235,7 +323,10 @@ export default function RecipeEditorModal({
           padding: 0,
           overflow: 'hidden',
         }}
-        onClick={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (!e.target.closest?.('.rcp-ing-combo')) setOpenIngId(null);
+        }}
       >
         {/* Header */}
         <div
@@ -286,7 +377,7 @@ export default function RecipeEditorModal({
         <div
           style={{
             overflowY: 'auto',
-            padding: '18px 20px 24px',
+            padding: '18px 20px 44px',
             display: 'flex',
             flexDirection: 'column',
             gap: 20,
@@ -318,65 +409,94 @@ export default function RecipeEditorModal({
             </div>
 
             <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-              {/* Photo Picker */}
-              <button
-                type="button"
-                onClick={() => coverInputRef.current?.click()}
-                disabled={uploadingCover}
-                style={{
-                  width: 84,
-                  height: 84,
-                  borderRadius: 14,
-                  border: draft.photoUrl ? 'none' : '2px dashed #cbd5e1',
-                  background: draft.photoUrl ? '#0f172a' : '#ffffff',
-                  overflow: 'hidden',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 4,
-                  cursor: 'pointer',
-                  flexShrink: 0,
-                  padding: 0,
-                  color: '#64748b',
-                  position: 'relative',
-                }}
-                aria-label="Upload dish photo"
-              >
-                {draft.photoUrl ? (
-                  <>
-                    <img
-                      src={draft.photoUrl}
-                      alt={draft.title || 'Dish preview'}
-                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                    />
-                    <span
-                      style={{
-                        position: 'absolute',
-                        bottom: 4,
-                        right: 4,
-                        background: 'rgba(15,23,42,0.72)',
-                        color: '#fff',
-                        borderRadius: 999,
-                        width: 24,
-                        height: 24,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                    >
-                      <Camera size={12} />
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <Camera size={20} />
-                    <span style={{ fontSize: 10.5, fontWeight: 800 }}>
-                      {uploadingCover ? 'Saving...' : 'Dish photo'}
-                    </span>
-                  </>
+              {/* Dish Photo Picker with reliable compression + Remove button */}
+              <div style={{ position: 'relative', flexShrink: 0 }}>
+                <button
+                  type="button"
+                  onClick={() => coverInputRef.current?.click()}
+                  disabled={uploadingCover}
+                  style={{
+                    width: 88,
+                    height: 88,
+                    borderRadius: 14,
+                    border: draft.photoUrl ? '1px solid #e2e8f0' : '2px dashed #cbd5e1',
+                    background: draft.photoUrl ? '#0f172a' : '#ffffff',
+                    overflow: 'hidden',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 4,
+                    cursor: 'pointer',
+                    padding: 0,
+                    color: '#64748b',
+                    position: 'relative',
+                  }}
+                  aria-label="Upload dish photo"
+                >
+                  {draft.photoUrl ? (
+                    <>
+                      <img
+                        src={draft.photoUrl}
+                        alt={draft.title || 'Dish preview'}
+                        style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                      />
+                      <span
+                        style={{
+                          position: 'absolute',
+                          bottom: 4,
+                          right: 4,
+                          background: 'rgba(15,23,42,0.75)',
+                          color: '#fff',
+                          borderRadius: 999,
+                          width: 24,
+                          height: 24,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <Camera size={12} />
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Camera size={21} />
+                      <span style={{ fontSize: 10.5, fontWeight: 800 }}>
+                        {uploadingCover ? 'Saving...' : 'Dish photo'}
+                      </span>
+                    </>
+                  )}
+                </button>
+                {draft.photoUrl && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      updateField('photoUrl', '');
+                    }}
+                    aria-label="Remove dish photo"
+                    style={{
+                      position: 'absolute',
+                      top: -6,
+                      right: -6,
+                      width: 22,
+                      height: 22,
+                      borderRadius: 999,
+                      border: '2px solid #fff',
+                      background: '#ef4444',
+                      color: '#fff',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      cursor: 'pointer',
+                      padding: 0,
+                    }}
+                  >
+                    <X size={12} strokeWidth={3} />
+                  </button>
                 )}
-              </button>
+              </div>
               <input
                 ref={coverInputRef}
                 type="file"
@@ -414,14 +534,14 @@ export default function RecipeEditorModal({
               </div>
             </div>
 
-            {/* Station Quick Picks */}
+            {/* Station Quick Picks + Custom Creator */}
             <div>
               <div className="w-label" style={{ marginBottom: 6 }}>
                 Category / Station
               </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                {RECIPE_STATIONS.map((st) => {
-                  const active = draft.station === st;
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                {stationOptions.map((st) => {
+                  const active = draft.station?.toLowerCase() === st.toLowerCase();
                   return (
                     <button
                       key={st}
@@ -434,7 +554,72 @@ export default function RecipeEditorModal({
                     </button>
                   );
                 })}
+                {!addingStation && (
+                  <button
+                    type="button"
+                    className="m-chip-btn"
+                    onClick={() => {
+                      setAddingStation(true);
+                      window.setTimeout(() => customStationRef.current?.focus?.(), 20);
+                    }}
+                    style={{
+                      fontSize: 12.5,
+                      padding: '5px 11px',
+                      borderStyle: 'dashed',
+                      color: '#ea580c',
+                      borderColor: '#fdba74',
+                      background: '#fff7ed',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4,
+                    }}
+                  >
+                    <Plus size={13} />
+                    <span>Custom</span>
+                  </button>
+                )}
               </div>
+
+              {addingStation && (
+                <div style={{ display: 'flex', gap: 6, marginTop: 8, alignItems: 'center' }}>
+                  <input
+                    ref={customStationRef}
+                    className="w-input"
+                    value={customStationInput}
+                    onChange={(e) => setCustomStationInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddCustomStation();
+                      } else if (e.key === 'Escape') {
+                        setAddingStation(false);
+                        setCustomStationInput('');
+                      }
+                    }}
+                    placeholder="e.g. Tandoor, Sushi, South Indian..."
+                    style={{ fontSize: 13.5, padding: '7px 10px', flex: 1 }}
+                  />
+                  <button
+                    type="button"
+                    className="w-btn w-btn-primary w-btn-sm"
+                    onClick={handleAddCustomStation}
+                    style={{ background: '#ea580c', borderColor: '#ea580c' }}
+                  >
+                    <Check size={14} />
+                    <span>Add</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="w-btn w-btn-subtle w-btn-sm"
+                    onClick={() => {
+                      setAddingStation(false);
+                      setCustomStationInput('');
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Yield & Time */}
@@ -507,7 +692,7 @@ export default function RecipeEditorModal({
             </div>
           </section>
 
-          {/* BLOCK 2: INGREDIENTS */}
+          {/* BLOCK 2: SEARCHABLE INGREDIENTS */}
           <section
             style={{
               background: '#ffffff',
@@ -519,7 +704,7 @@ export default function RecipeEditorModal({
               gap: 10,
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
               <div
                 style={{
                   display: 'flex',
@@ -536,74 +721,229 @@ export default function RecipeEditorModal({
                 <span>2. Ingredients ({nonEmptyIngCount})</span>
               </div>
               <span style={{ fontSize: 11.5, color: '#94a3b8', fontWeight: 600 }}>
-                Press Enter to add next
+                Search {ingredientOptions.length}+ items or type a new one
               </span>
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {draft.ingredients.map((ing, idx) => (
-                <div
-                  key={ing.id}
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: '1fr 74px 86px 34px',
-                    gap: 6,
-                    alignItems: 'center',
-                  }}
-                >
-                  <input
-                    ref={(el) => {
-                      ingNameRefs.current[ing.id] = el;
+              {draft.ingredients.map((ing, idx) => {
+                const isOpen = openIngId === ing.id;
+                const matches = isOpen ? getFilteredIngredientMatches(ing.name) : [];
+                const trimmedName = ing.name.trim();
+                const exactExists =
+                  trimmedName.length > 0 &&
+                  ingredientOptions.some(
+                    (o) => o.name.toLowerCase() === trimmedName.toLowerCase()
+                  );
+
+                return (
+                  <div
+                    key={ing.id}
+                    className="rcp-ing-combo"
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: '1fr 70px 84px 32px',
+                      gap: 6,
+                      alignItems: 'center',
+                      position: 'relative',
+                      zIndex: isOpen ? 30 : 1,
                     }}
-                    className="w-input"
-                    value={ing.name}
-                    onChange={(e) => updateIngredient(ing.id, 'name', e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        addIngredientAndFocus();
-                      }
-                    }}
-                    placeholder={`Ingredient ${idx + 1} (e.g. Chicken)`}
-                    style={{ fontSize: 14, padding: '8px 10px' }}
-                  />
-                  <input
-                    className="w-input w-num"
-                    value={ing.qty}
-                    onChange={(e) => updateIngredient(ing.id, 'qty', e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        addIngredientAndFocus();
-                      }
-                    }}
-                    placeholder="Qty"
-                    style={{ fontSize: 14, padding: '8px 8px', textAlign: 'center', fontWeight: 700 }}
-                  />
-                  <select
-                    className="w-input"
-                    value={ing.unit}
-                    onChange={(e) => updateIngredient(ing.id, 'unit', e.target.value)}
-                    style={{ fontSize: 13, padding: '8px 6px' }}
-                    aria-label="Unit"
                   >
-                    {RECIPE_UNITS.map((u) => (
-                      <option key={u} value={u}>
-                        {u}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    className="w-icon-btn"
-                    onClick={() => removeIngredient(ing.id)}
-                    aria-label="Remove ingredient"
-                    style={{ width: 34, height: 34, color: '#94a3b8' }}
-                  >
-                    <Trash2 size={15} />
-                  </button>
-                </div>
-              ))}
+                    {/* Searchable Combobox Input */}
+                    <div style={{ position: 'relative' }}>
+                      <Search
+                        size={13}
+                        color="#94a3b8"
+                        style={{
+                          position: 'absolute',
+                          left: 9,
+                          top: '50%',
+                          transform: 'translateY(-50%)',
+                          pointerEvents: 'none',
+                        }}
+                      />
+                      <input
+                        ref={(el) => {
+                          ingNameRefs.current[ing.id] = el;
+                        }}
+                        className="w-input"
+                        value={ing.name}
+                        onFocus={() => setOpenIngId(ing.id)}
+                        onChange={(e) => {
+                          updateIngredient(ing.id, { name: e.target.value });
+                          setOpenIngId(ing.id);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            if (trimmedName) {
+                              if (matches.length > 0 && matches[0].name.toLowerCase() === trimmedName.toLowerCase()) {
+                                selectIngredientOption(ing.id, matches[0]);
+                              } else if (!exactExists) {
+                                selectIngredientOption(ing.id, { name: trimmedName, unit: ing.unit || 'g' });
+                              } else {
+                                setOpenIngId(null);
+                                ingQtyRefs.current[ing.id]?.focus?.();
+                              }
+                            } else {
+                              addIngredientAndFocus();
+                            }
+                          } else if (e.key === 'Escape') {
+                            setOpenIngId(null);
+                          }
+                        }}
+                        placeholder={`Search ingredient ${idx + 1}...`}
+                        autoComplete="off"
+                        style={{ fontSize: 14, padding: '8px 10px 8px 28px', width: '100%' }}
+                      />
+
+                      {isOpen && (
+                        <div
+                          role="listbox"
+                          style={{
+                            position: 'absolute',
+                            top: 'calc(100% + 4px)',
+                            left: 0,
+                            right: -90,
+                            minWidth: 230,
+                            maxHeight: 220,
+                            overflowY: 'auto',
+                            background: '#ffffff',
+                            border: '1px solid #cbd5e1',
+                            borderRadius: 12,
+                            boxShadow: '0 14px 32px rgba(15,23,42,0.16)',
+                            zIndex: 50,
+                            padding: 4,
+                          }}
+                        >
+                          {trimmedName && !exactExists && (
+                            <button
+                              type="button"
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                selectIngredientOption(ing.id, {
+                                  name: trimmedName,
+                                  unit: ing.unit || 'g',
+                                });
+                              }}
+                              style={{
+                                width: '100%',
+                                textAlign: 'left',
+                                padding: '8px 10px',
+                                borderRadius: 8,
+                                border: 'none',
+                                background: '#fff7ed',
+                                color: '#c2410c',
+                                fontSize: 13.5,
+                                fontWeight: 800,
+                                cursor: 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 6,
+                                marginBottom: matches.length > 0 ? 4 : 0,
+                              }}
+                            >
+                              <Plus size={14} />
+                              <span>Use &ldquo;{trimmedName}&rdquo;</span>
+                            </button>
+                          )}
+
+                          {matches.map((opt) => (
+                            <button
+                              key={opt.name}
+                              type="button"
+                              role="option"
+                              aria-selected={ing.name.toLowerCase() === opt.name.toLowerCase()}
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                selectIngredientOption(ing.id, opt);
+                              }}
+                              style={{
+                                width: '100%',
+                                textAlign: 'left',
+                                padding: '7px 10px',
+                                borderRadius: 8,
+                                border: 'none',
+                                background:
+                                  ing.name.toLowerCase() === opt.name.toLowerCase()
+                                    ? '#f1f5f9'
+                                    : 'transparent',
+                                color: '#0f172a',
+                                fontSize: 13.5,
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: 8,
+                              }}
+                            >
+                              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                {opt.name}
+                              </span>
+                              <span style={{ fontSize: 11.5, fontWeight: 700, color: '#94a3b8', flexShrink: 0 }}>
+                                {opt.unit}
+                              </span>
+                            </button>
+                          ))}
+
+                          {matches.length === 0 && !trimmedName && (
+                            <div style={{ padding: '10px', fontSize: 13, color: '#64748b' }}>
+                              Type an ingredient name to search or add.
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Quantity */}
+                    <input
+                      ref={(el) => {
+                        ingQtyRefs.current[ing.id] = el;
+                      }}
+                      className="w-input w-num"
+                      value={ing.qty}
+                      onFocus={() => setOpenIngId(null)}
+                      onChange={(e) => updateIngredient(ing.id, { qty: e.target.value })}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          addIngredientAndFocus();
+                        }
+                      }}
+                      placeholder="Qty"
+                      style={{ fontSize: 14, padding: '8px 6px', textAlign: 'center', fontWeight: 700 }}
+                    />
+
+                    {/* Unit */}
+                    <select
+                      className="w-input"
+                      value={ing.unit}
+                      onFocus={() => setOpenIngId(null)}
+                      onChange={(e) => updateIngredient(ing.id, { unit: e.target.value })}
+                      style={{ fontSize: 13, padding: '8px 5px' }}
+                      aria-label="Unit"
+                    >
+                      {RECIPE_UNITS.map((u) => (
+                        <option key={u} value={u}>
+                          {u}
+                        </option>
+                      ))}
+                    </select>
+
+                    {/* Remove */}
+                    <button
+                      type="button"
+                      className="w-icon-btn"
+                      onClick={() => removeIngredient(ing.id)}
+                      aria-label="Remove ingredient"
+                      style={{ width: 32, height: 32, color: '#94a3b8' }}
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                );
+              })}
             </div>
 
             <button
@@ -1023,7 +1363,7 @@ export default function RecipeEditorModal({
             className="w-btn w-btn-primary"
             onClick={handleSave}
             disabled={saving}
-            style={{ minWidth: 150 }}
+            style={{ minWidth: 150, background: '#ea580c', borderColor: '#ea580c' }}
           >
             <ChefHat size={17} />
             <span>{saving ? 'Saving...' : draft.id ? 'Save Recipe' : 'Create Recipe'}</span>

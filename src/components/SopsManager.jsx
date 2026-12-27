@@ -1169,6 +1169,7 @@ export default function SopsManager({
       {editingRecipe && (
         <RecipeEditorModal
           initialDraft={editingRecipe}
+          existingSops={recipeSops}
           restaurantId={restaurantId}
           outlets={outlets}
           activeOutletId={activeOutletId}
