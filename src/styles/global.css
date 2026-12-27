@@ -15803,6 +15803,602 @@ select.obm-input {
   }
 }
 
+/* ==========================================================================
+   Work Passport v2 — Full-Screen White Canvas & 2×2 Bold Colored Grid
+   ========================================================================== */
+.wp2-public-root {
+  width: 100%;
+  min-height: 100dvh;
+  background: #ffffff;
+}
+
+.wp2-modal-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 950;
+  width: 100%;
+  height: 100dvh;
+  background: #ffffff;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.wp2-screen {
+  width: 100%;
+  height: 100dvh;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  color: #141414;
+  overflow: hidden;
+}
+
+.wp2-screen.is-public {
+  min-height: 100dvh;
+  height: auto;
+  overflow: visible;
+}
+
+.wp2-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: calc(14px + env(safe-area-inset-top, 0px)) 16px 12px;
+  background: #ffffff;
+}
+
+.wp2-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.wp2-page-title {
+  margin: 0;
+  font-family: 'Plus Jakarta Sans', 'DM Sans', sans-serif;
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: #141414;
+  line-height: 1.05;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wp2-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.wp2-nav-circle {
+  width: 38px;
+  height: 38px;
+  border-radius: 13px;
+  border: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.14s ease, opacity 0.14s ease;
+}
+
+.wp2-nav-circle:active {
+  transform: scale(0.93);
+}
+
+.wp2-nav-circle.is-blue {
+  background: #1659e6;
+  color: #ffffff;
+  box-shadow: 0 6px 14px rgba(22, 89, 230, 0.24);
+}
+
+.wp2-nav-circle.is-light {
+  background: #f3f4f6;
+  color: #141414;
+  border: 1px solid #e5e7eb;
+}
+
+.wp2-toast {
+  position: fixed;
+  top: calc(68px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 980;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 16px;
+  border-radius: 999px;
+  background: #141414;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.22);
+}
+
+.wp2-scroll {
+  flex: 1;
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 6px 16px calc(32px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.wp2-screen.is-public .wp2-scroll {
+  overflow-y: visible;
+}
+
+/* Identity strip */
+.wp2-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 2px 4px;
+}
+
+.wp2-avatar-wrap {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.wp2-avatar {
+  width: 54px;
+  height: 54px;
+  border-radius: 18px;
+  background: #141414;
+  color: #ffffff;
+  font-size: 22px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 2px solid #f3f4f6;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.08);
+}
+
+.wp2-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.wp2-id-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.wp2-name {
+  font-size: 18px;
+  font-weight: 900;
+  color: #141414;
+  line-height: 1.15;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wp2-role {
+  font-size: 13px;
+  font-weight: 700;
+  color: #52525b;
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wp2-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.wp2-meta-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #f3f4f6;
+  color: #374151;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.wp2-overall-pill {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 13px;
+  border-radius: 16px;
+  background: #141414;
+  color: #fde047;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.14);
+}
+
+.wp2-overall-rating {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: 'Plus Jakarta Sans', 'DM Sans', sans-serif;
+  font-size: 19px;
+  font-weight: 900;
+  line-height: 1;
+  color: #ffffff;
+}
+
+/* Bold 2×2 Colored Metric Grid */
+.wp2-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.wp2-metric-card {
+  width: 100%;
+  min-height: 186px;
+  border: 1.5px solid transparent;
+  border-radius: 24px;
+  padding: 15px 15px 16px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  box-shadow: 0 10px 22px rgba(20, 20, 20, 0.08);
+  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.wp2-metric-card:active {
+  transform: scale(0.975);
+}
+
+.wp2-metric-card.is-selected {
+  box-shadow: 0 0 0 3px rgba(22, 89, 230, 0.25), 0 12px 24px rgba(20, 20, 20, 0.12);
+}
+
+.wp2-tile-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+.wp2-art-wrap {
+  width: 72px;
+  height: 62px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wp2-art {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.wp2-tile-bottom {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  width: 100%;
+}
+
+.wp2-metric-label {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.wp2-metric-value {
+  font-family: 'Plus Jakarta Sans', 'DM Sans', sans-serif;
+  font-size: 32px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+  margin-top: 1px;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.wp2-metric-value.is-text {
+  font-size: 23px;
+  letter-spacing: -0.03em;
+  line-height: 1.12;
+}
+
+.wp2-metric-unit {
+  font-size: 15px;
+  font-weight: 700;
+  opacity: 0.78;
+  letter-spacing: -0.01em;
+}
+
+.wp2-metric-status {
+  font-size: 12px;
+  font-weight: 800;
+  opacity: 0.85;
+  margin-top: 1px;
+}
+
+.wp2-metric-arrow {
+  width: 28px;
+  height: 26px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.wp2-metric-arrow svg {
+  transition: transform 0.16s ease;
+}
+
+/* Full-width detail strip below the 2×2 grid */
+.wp2-detail-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.wp2-detail-strip.is-white {
+  background: #f0f5ff;
+  color: #1e3a8a;
+  border: 1.5px solid #cfe0ff;
+}
+.wp2-detail-strip.is-black {
+  background: #141414;
+  color: #dcfce7;
+}
+.wp2-detail-strip.is-blue {
+  background: #1659e6;
+  color: #ffffff;
+}
+.wp2-detail-strip.is-emerald {
+  background: #0d9f6e;
+  color: #ffffff;
+}
+
+.wp2-detail-strip-close {
+  border: none;
+  background: rgba(255, 255, 255, 0.2);
+  color: inherit;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.wp2-detail-strip.is-white .wp2-detail-strip-close {
+  background: rgba(22, 89, 230, 0.1);
+}
+
+/* Card 1: Soft Ice-Blue + Cobalt Blue (pops crisply on white background) */
+.wp2-metric-card.is-white {
+  background: #f0f5ff;
+  border-color: #d6e4ff;
+  color: #1659e6;
+}
+.wp2-metric-card.is-white .wp2-metric-label {
+  color: #2f4e94;
+}
+.wp2-metric-card.is-white .wp2-metric-arrow {
+  background: #1659e6;
+  color: #ffffff;
+}
+
+/* Card 2: Jet Black + Vibrant Emerald Green */
+.wp2-metric-card.is-black {
+  background: #141414;
+  color: #22c55e;
+}
+.wp2-metric-card.is-black .wp2-metric-label {
+  color: rgba(34, 197, 94, 0.85);
+}
+.wp2-metric-card.is-black .wp2-metric-arrow {
+  background: #22c55e;
+  color: #141414;
+}
+
+/* Card 3: Cobalt Blue + Crisp White */
+.wp2-metric-card.is-blue {
+  background: #1659e6;
+  color: #ffffff;
+}
+.wp2-metric-card.is-blue .wp2-metric-label {
+  color: rgba(255, 255, 255, 0.88);
+}
+.wp2-metric-card.is-blue .wp2-metric-arrow {
+  background: #ffffff;
+  color: #1659e6;
+}
+
+/* Card 4: Rich Emerald + Crisp White */
+.wp2-metric-card.is-emerald {
+  background: #0d9f6e;
+  color: #ffffff;
+}
+.wp2-metric-card.is-emerald .wp2-metric-label {
+  color: rgba(255, 255, 255, 0.9);
+}
+.wp2-metric-card.is-emerald .wp2-metric-arrow {
+  background: #ffffff;
+  color: #0d9f6e;
+}
+
+/* Footer metadata inside scrollable passport */
+.wp2-footer-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 6px 10px 4px;
+}
+
+.wp2-id-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: #f3f4f6;
+  color: #111827;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.wp2-privacy-copy {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #6b7280;
+  line-height: 1.45;
+  max-width: 380px;
+}
+
+.wp2-footer-slot {
+  display: flex;
+  justify-content: center;
+  padding-bottom: 8px;
+}
+
+.wp2-privacy-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: #f9fafb;
+  border: 1px solid #e5e7eb;
+  font-size: 13px;
+  font-weight: 700;
+  color: #141414;
+  cursor: pointer;
+}
+
+.wp2-public-cta {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #6b7280;
+}
+
+.wp2-public-cta a {
+  color: #1659e6;
+  font-weight: 900;
+  text-decoration: none;
+}
+
+.wp2-empty-full {
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+/* Copy Link button inside QR modal */
+.wp2-qr-copy-btn {
+  width: 100%;
+  margin-top: 12px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  border: none;
+  background: #1659e6;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+
+.wp2-qr-copy-btn:active {
+  transform: scale(0.98);
+}
+
+.wp2-qr-copy-btn.is-copied {
+  background: #0d9f6e;
+}
+
+@media (max-width: 390px) {
+  .wp2-cards-grid {
+    gap: 10px;
+  }
+  .wp2-metric-card {
+    min-height: 168px;
+    padding: 13px 13px 14px;
+    border-radius: 22px;
+  }
+  .wp2-art-wrap {
+    width: 60px;
+    height: 52px;
+  }
+  .wp2-metric-value {
+    font-size: 28px;
+  }
+  .wp2-metric-value.is-text {
+    font-size: 20px;
+  }
+}
+
+@media print {
+  .wp2-screen,
+  .wp2-public-root {
+    background: #ffffff !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  .wp2-metric-card {
+    box-shadow: none !important;
+    border: 1.5px solid #e5e7eb;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
+
 
 
 

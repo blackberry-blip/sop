@@ -334,12 +334,12 @@ export async function notifyTaskAssignedPush(sopId, workerIds = []) {
   try {
     const { data, error } = await invokePush({ action: 'notify_task_assigned', sopId, workerIds });
     if (error || data?.error) {
-      console.warn('[SOP-Fast] Task assigned push failed:', data?.error || error?.message || error);
+      console.warn('[Churmuri Task] Task assigned push failed:', data?.error || error?.message || error);
       return { ok: false, error: data?.error || error?.message };
     }
     return { ok: true, ...data };
   } catch (err) {
-    console.warn('[SOP-Fast] Task assigned push exception:', err);
+    console.warn('[Churmuri Task] Task assigned push exception:', err);
     return { ok: false, error: err?.message };
   }
 }
@@ -349,12 +349,12 @@ export async function notifyTaskCompletedPush(completionId) {
   try {
     const { data, error } = await invokePush({ action: 'notify_task_completed', completionId });
     if (error || data?.error) {
-      console.warn('[SOP-Fast] Task completed push failed:', data?.error || error?.message || error);
+      console.warn('[Churmuri Task] Task completed push failed:', data?.error || error?.message || error);
       return { ok: false, error: data?.error || error?.message };
     }
     return { ok: true, ...data };
   } catch (err) {
-    console.warn('[SOP-Fast] Task completed push exception:', err);
+    console.warn('[Churmuri Task] Task completed push exception:', err);
     return { ok: false, error: err?.message };
   }
 }
@@ -364,12 +364,12 @@ export async function notifyTaskRejectedPush(completionId, reason = '') {
   try {
     const { data, error } = await invokePush({ action: 'notify_task_rejected', completionId, reason });
     if (error || data?.error) {
-      console.warn('[SOP-Fast] Redo push failed:', data?.error || error?.message || error);
+      console.warn('[Churmuri Task] Redo push failed:', data?.error || error?.message || error);
       return { ok: false, error: data?.error || error?.message };
     }
     return { ok: true, ...data };
   } catch (err) {
-    console.warn('[SOP-Fast] Redo push exception:', err);
+    console.warn('[Churmuri Task] Redo push exception:', err);
     return { ok: false, error: err?.message };
   }
 }
@@ -379,12 +379,12 @@ export async function notifyTaskApprovedPush(completionId) {
   try {
     const { data, error } = await invokePush({ action: 'notify_task_approved', completionId });
     if (error || data?.error) {
-      console.warn('[SOP-Fast] Approval push failed:', data?.error || error?.message || error);
+      console.warn('[Churmuri Task] Approval push failed:', data?.error || error?.message || error);
       return { ok: false, error: data?.error || error?.message };
     }
     return { ok: true, ...data };
   } catch (err) {
-    console.warn('[SOP-Fast] Approval push exception:', err);
+    console.warn('[Churmuri Task] Approval push exception:', err);
     return { ok: false, error: err?.message };
   }
 }
@@ -400,12 +400,12 @@ export async function notifyAttendancePush({ eventType, eventTime, outletId = nu
       outletId,
     });
     if (error || data?.error) {
-      console.warn('[SOP-Fast] Attendance push failed:', data?.error || error?.message || error);
+      console.warn('[Churmuri Task] Attendance push failed:', data?.error || error?.message || error);
       return { ok: false, error: data?.error || error?.message };
     }
     return { ok: true, ...data };
   } catch (err) {
-    console.warn('[SOP-Fast] Attendance push exception:', err);
+    console.warn('[Churmuri Task] Attendance push exception:', err);
     return { ok: false, error: err?.message };
   }
 }
@@ -415,12 +415,12 @@ export async function notifyHolidayPush(holidayId) {
   try {
     const { data, error } = await invokePush({ action: 'notify_holiday', holidayId });
     if (error || data?.error) {
-      console.warn('[SOP-Fast] Holiday push failed:', data?.error || error?.message || error);
+      console.warn('[Churmuri Task] Holiday push failed:', data?.error || error?.message || error);
       return { ok: false, error: data?.error || error?.message };
     }
     return { ok: true, ...data };
   } catch (err) {
-    console.warn('[SOP-Fast] Holiday push exception:', err);
+    console.warn('[Churmuri Task] Holiday push exception:', err);
     return { ok: false, error: err?.message };
   }
 }
@@ -430,12 +430,12 @@ export async function notifyQueryCreatedPush(queryId) {
   try {
     const { data, error } = await invokePush({ action: 'notify_query_created', queryId });
     if (error || data?.error) {
-      console.warn('[SOP-Fast] Query push failed:', data?.error || error?.message || error);
+      console.warn('[Churmuri Task] Query push failed:', data?.error || error?.message || error);
       return { ok: false, error: data?.error || error?.message };
     }
     return { ok: true, ...data };
   } catch (err) {
-    console.warn('[SOP-Fast] Query push exception:', err);
+    console.warn('[Churmuri Task] Query push exception:', err);
     return { ok: false, error: err?.message };
   }
 }
@@ -445,12 +445,12 @@ export async function notifyQueryRepliedPush(queryId) {
   try {
     const { data, error } = await invokePush({ action: 'notify_query_replied', queryId });
     if (error || data?.error) {
-      console.warn('[SOP-Fast] Query reply push failed:', data?.error || error?.message || error);
+      console.warn('[Churmuri Task] Query reply push failed:', data?.error || error?.message || error);
       return { ok: false, error: data?.error || error?.message };
     }
     return { ok: true, ...data };
   } catch (err) {
-    console.warn('[SOP-Fast] Query reply push exception:', err);
+    console.warn('[Churmuri Task] Query reply push exception:', err);
     return { ok: false, error: err?.message };
   }
 }

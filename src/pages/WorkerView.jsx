@@ -87,7 +87,7 @@ import { loadNotificationPreferences } from '../lib/pushNotifications.js';
 import { listOutlets, OUTLETS_CHANGED_EVENT } from '../lib/outlets.js';
 import { listAttendanceLogs, ATTENDANCE_CHANGED_EVENT } from '../lib/attendance.js';
 import { getCompletionReview, REVIEW_CHANGED_EVENT } from '../lib/reviews.js';
-import { getDueRecurringSteps, getSopMeta } from '../lib/sopEngine.js';
+import { getDueRecurringSteps, getSopMeta, getSopShiftLabel, isSopScheduledForDate } from '../lib/sopEngine.js';
 import {
   listTaskHandovers,
   createTaskHandover,
@@ -1156,9 +1156,9 @@ export default function WorkerView() {
         restaurantName: restaurant?.name || '',
         deptFallback: getWorkerDepartment(profile),
         includeWorkplace,
-        openToWork,
+        openToWork: false,
       }),
-    [profile, ratingTrend30d, metrics, attendanceLogs, restaurant?.name, includeWorkplace, openToWork]
+    [profile, ratingTrend30d, metrics, attendanceLogs, restaurant?.name, includeWorkplace]
   );
 
   const workPassportUrl = useMemo(
@@ -1256,6 +1256,11 @@ export default function WorkerView() {
         dayKey: today,
       });
       if (outgoing) return; // Handed over to a teammate for today
+      const dKey = dayKeyFor(sop.type);
+      const hasTodayActivity = completions.some(
+        (c) => c.sop_id === sop.id && c.day_key === dKey
+      );
+      if (!hasTodayActivity && !isSopScheduledForDate(sop, today)) return;
       map.set(sop.id, { sop, handedOverFrom: null, handoverNote: '' });
     });
 
@@ -1285,7 +1290,7 @@ export default function WorkerView() {
       }
     });
     return Array.from(map.values());
-  }, [sops, allSops, handovers, profile.id, teammateMap]);
+  }, [sops, allSops, handovers, completions, profile.id, teammateMap]);
 
   const taskItems = useMemo(() => {
     return effectiveTaskEntries.map(({ sop, handedOverFrom, handoverNote }) => {
@@ -1940,6 +1945,28 @@ export default function WorkerView() {
                                         </span>
                                       </div>
                                     )}
+                                    {(() => {
+                                      const shLabel = getSopShiftLabel(getSopMeta(sop)?.schedule_config?.shift);
+                                      if (!shLabel || isRejected) return null;
+                                      return (
+                                        <span
+                                          style={{
+                                            display: 'inline-flex',
+                                            alignItems: 'center',
+                                            marginTop: 5,
+                                            marginLeft: dueTime ? 8 : 0,
+                                            padding: '2px 8px',
+                                            borderRadius: 999,
+                                            background: 'rgba(255,255,255,0.2)',
+                                            color: '#ffffff',
+                                            fontSize: 11.5,
+                                            fontWeight: 800,
+                                          }}
+                                        >
+                                          {shLabel} shift
+                                        </span>
+                                      );
+                                    })()}
                                     {prog.done > 0 && (
                                       <div className="w-progress" style={{ marginTop: 10 }}>
                                         <div className="w-progress-fill" style={{ width: `${prog.pct}%` }} />
@@ -2459,12 +2486,6 @@ export default function WorkerView() {
                             : t('workPassportSub')}
                         </div>
                       </div>
-                      {openToWork && (
-                        <span className="wp-manager-open-badge" style={{ marginTop: 0 }}>
-                          <Briefcase size={11} strokeWidth={2.5} />
-                          <span>{t('openToWorkLabel')}</span>
-                        </span>
-                      )}
                     </div>
 
                     <button
@@ -2963,62 +2984,22 @@ export default function WorkerView() {
         </div>
       )}
 
-      {/* Shareable Verified Work Passport Modal */}
+      {/* Shareable Verified Work Passport Full-Screen View */}
       {showWorkPassport && (
         <div
-          className="w-modal-backdrop"
+          className="wp2-modal-fullscreen"
           role="dialog"
           aria-modal="true"
           aria-label={t('workPassportTitle')}
-          onClick={() => setShowWorkPassport(false)}
         >
-          <div
-            className="wp-modal-sheet"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="wp-modal-head no-print">
-              <h2 className="w-modal-title" style={{ margin: 0 }}>
-                {t('workPassportTitle')}
-              </h2>
-              <button
-                type="button"
-                className="w-icon-btn"
-                onClick={() => setShowWorkPassport(false)}
-                aria-label="Close"
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <div className="wp-modal-scroll">
-              <WorkPassportCard
-                snapshot={workPassportSnapshot}
-                shareUrl={workPassportUrl}
-                avatarUrl={staffPhoto}
-                locale={getLocaleForLang(lang)}
-              />
-            </div>
-
-            <div className="wp-modal-controls no-print">
-              <div className="wp-toggle-row is-compact">
-                <div className="wp-toggle-label">
-                  <Briefcase size={14} />
-                  <span>{t('openToWorkLabel')}</span>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={openToWork}
-                  aria-label={t('openToWorkLabel')}
-                  disabled={openToWorkBusy}
-                  className={`wp-switch ${openToWork ? 'is-on' : ''}`}
-                  onClick={handleToggleOpenToWork}
-                >
-                  <span className="wp-switch-thumb" />
-                </button>
-              </div>
-
-              <label className="wp-privacy-check">
+          <WorkPassportCard
+            snapshot={workPassportSnapshot}
+            shareUrl={workPassportUrl}
+            avatarUrl={staffPhoto}
+            locale={getLocaleForLang(lang)}
+            onBack={() => setShowWorkPassport(false)}
+            footerSlot={
+              <label className="wp2-privacy-check">
                 <input
                   type="checkbox"
                   checked={includeWorkplace}
@@ -3026,35 +3007,8 @@ export default function WorkerView() {
                 />
                 <span>{t('showWorkplaceLabel')}</span>
               </label>
-            </div>
-
-            <div className="wp-modal-actions no-print">
-              <button
-                type="button"
-                className="wp-action-btn"
-                onClick={handleCopyPassportLink}
-              >
-                {passportCopied ? <Check size={15} /> : <Copy size={15} />}
-                <span>{passportCopied ? t('linkCopied') : t('copyLink')}</span>
-              </button>
-              <button
-                type="button"
-                className="wp-action-btn"
-                onClick={() => window.print()}
-              >
-                <Printer size={15} />
-                <span>{t('printCard')}</span>
-              </button>
-              <button
-                type="button"
-                className="wp-action-btn is-primary"
-                onClick={handleSharePassport}
-              >
-                <Share2 size={15} />
-                <span>{t('shareCard')}</span>
-              </button>
-            </div>
-          </div>
+            }
+          />
         </div>
       )}
     </div>

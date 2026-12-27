@@ -51,6 +51,7 @@ import {
   isMissingDynamicSopColumnError,
   uploadReferenceFile,
   WEEKDAY_OPTIONS,
+  SOP_SHIFT_OPTIONS,
   INTERVAL_PRESETS,
   STEP_REPEAT_PRESETS,
   formatIntervalMinutes,
@@ -1176,6 +1177,98 @@ function SopEditorModal({
                 />
               </div>
             </div>
+          </div>
+        )}
+
+        {/* Shift & Active Days selector for recurring SOPs */}
+        {scheduleTrigger !== 'once' && (
+          <div style={{ marginTop: 12, padding: '12px 14px', borderRadius: 14, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+            <div style={{ marginBottom: scheduleTrigger !== 'weekly' && scheduleTrigger !== 'monthly' && scheduleTrigger !== 'manual' ? 12 : 0 }}>
+              <div className="w-label" style={{ marginBottom: 8 }}>Shift (optional)</div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {SOP_SHIFT_OPTIONS.map((sh) => {
+                  const currentShift = scheduleConfig.shift || 'all_day';
+                  const active = currentShift === sh.id;
+                  return (
+                    <button
+                      key={sh.id}
+                      type="button"
+                      className={`m-chip-btn ${active ? 'active' : ''}`}
+                      style={{
+                        padding: '6px 11px',
+                        fontSize: 12.5,
+                        borderColor: active ? undefined : '#e2e8f0',
+                        background: active ? undefined : '#fff',
+                      }}
+                      onClick={() => updateScheduleConfig({ shift: sh.id })}
+                    >
+                      {sh.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {scheduleTrigger !== 'weekly' && scheduleTrigger !== 'monthly' && scheduleTrigger !== 'manual' && (
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+                  <div className="w-label" style={{ marginBottom: 0 }}>Active days</div>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      type="button"
+                      className="m-filter-reset-btn"
+                      onClick={() => updateScheduleConfig({ days_of_week: [] })}
+                    >
+                      Every day
+                    </button>
+                    <button
+                      type="button"
+                      className="m-filter-reset-btn"
+                      onClick={() => updateScheduleConfig({ days_of_week: [1, 2, 3, 4, 5] })}
+                    >
+                      Mon–Fri
+                    </button>
+                    <button
+                      type="button"
+                      className="m-filter-reset-btn"
+                      onClick={() => updateScheduleConfig({ days_of_week: [6, 0] })}
+                    >
+                      Weekends
+                    </button>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                  {WEEKDAY_OPTIONS.map((d) => {
+                    const days = Array.isArray(scheduleConfig.days_of_week) ? scheduleConfig.days_of_week : [];
+                    const active = days.length === 0 ? true : days.includes(d.id);
+                    return (
+                      <button
+                        key={d.id}
+                        type="button"
+                        className={`m-chip-btn ${active ? 'active' : ''}`}
+                        style={{
+                          padding: '6px 11px',
+                          fontSize: 12.5,
+                          borderColor: active ? undefined : '#e2e8f0',
+                          background: active ? undefined : '#fff',
+                        }}
+                        onClick={() => {
+                          if (days.length === 0) {
+                            updateScheduleConfig({
+                              days_of_week: WEEKDAY_OPTIONS.map((o) => o.id).filter((id) => id !== d.id),
+                            });
+                          } else {
+                            toggleWeekday(d.id);
+                          }
+                        }}
+                      >
+                        {d.short}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         )}
 

@@ -41,7 +41,7 @@ import {
   evaluateTemperature,
   evaluateExpiry,
 } from '../lib/stepLogs.js';
-import { getSopMeta, getStepPhotos } from '../lib/sopEngine.js';
+import { getSopMeta, getStepPhotos, isSopScheduledForDate } from '../lib/sopEngine.js';
 import { isHandoverActiveOnDate } from '../lib/handovers.js';
 
 function getOriginFromEvent(e) {
@@ -201,6 +201,7 @@ export default function TodayProgress({
     };
 
     sops.forEach((sop) => {
+      if (!isSopScheduledForDate(sop, today)) return;
       const department = getSopDepartment(sop);
       const dKey = dayKeyFor(sop.type);
       const meta = getSopMeta(sop);

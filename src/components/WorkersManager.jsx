@@ -19,9 +19,21 @@ import {
   ArrowRightLeft,
   CalendarOff,
   Briefcase,
+  Archive,
+  ArchiveRestore,
+  KeyRound,
+  Copy,
+  RefreshCw,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase.js';
-import { createWorker, todayKey } from '../lib/api.js';
+import { createWorker, generateTempPassword, resetWorkerPassword, todayKey } from '../lib/api.js';
+import {
+  isWorkerArchived,
+  getWorkerArchivedAt,
+  setWorkerArchived,
+  clearWorkerArchiveFallback,
+  WORKER_ARCHIVE_EVENT,
+} from '../lib/workerArchive.js';
 import {
   DEFAULT_DEPARTMENTS,
   getWorkerDepartment,
@@ -155,6 +167,8 @@ export default function WorkersManager({
   const [deptTick, setDeptTick] = useState(0);
   const [lunchTick, setLunchTick] = useState(0);
   const [shiftTick, setShiftTick] = useState(0);
+  const [archiveTick, setArchiveTick] = useState(0);
+  const [archiveTab, setArchiveTab] = useState('active'); // 'active' | 'archived'
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [showAdd, setShowAdd] = useState(false);
   const [addOrigin, setAddOrigin] = useState(null);
@@ -215,10 +229,12 @@ export default function WorkersManager({
     };
     const onHandover = () => setHandoverTick((t) => t + 1);
     const onOpenToWork = () => setNowTick(Date.now());
+    const onArchive = () => setArchiveTick((t) => t + 1);
     window.addEventListener(LUNCH_CHANGED_EVENT, onLunch);
     window.addEventListener(SHIFT_CHANGED_EVENT, onShift);
     window.addEventListener(HANDOVERS_CHANGED_EVENT, onHandover);
     window.addEventListener(OPEN_TO_WORK_EVENT, onOpenToWork);
+    window.addEventListener(WORKER_ARCHIVE_EVENT, onArchive);
     window.addEventListener('storage', onLunch);
     window.addEventListener('storage', onShift);
     window.addEventListener('storage', onOpenToWork);
@@ -227,6 +243,7 @@ export default function WorkersManager({
       window.removeEventListener(SHIFT_CHANGED_EVENT, onShift);
       window.removeEventListener(HANDOVERS_CHANGED_EVENT, onHandover);
       window.removeEventListener(OPEN_TO_WORK_EVENT, onOpenToWork);
+      window.removeEventListener(WORKER_ARCHIVE_EVENT, onArchive);
       window.removeEventListener('storage', onLunch);
       window.removeEventListener('storage', onShift);
       window.removeEventListener('storage', onOpenToWork);
@@ -291,9 +308,22 @@ export default function WorkersManager({
     return map;
   }, [attendanceLogs, todayStr]);
 
-  // Compute live operational status for every team member
+  // Partition active vs archived workers so archived staff preserve history
+  // without polluting today's active team counts or attendance metrics.
+  const activeWorkers = useMemo(
+    () => workers.filter((w) => !isWorkerArchived(w)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [workers, archiveTick]
+  );
+  const archivedWorkers = useMemo(
+    () => workers.filter((w) => isWorkerArchived(w)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [workers, archiveTick]
+  );
+
+  // Compute live operational status for every active team member
   const workerRecords = useMemo(() => {
-    return workers.map((w) => {
+    return activeWorkers.map((w) => {
       const dept = getWorkerDepartment(w);
       const todayLog = checkedInTodayMap.get(w.id) || null;
       const lunchSchedule = getWorkerLunchSchedule(w);
@@ -349,7 +379,7 @@ export default function WorkersManager({
       };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workers, checkedInTodayMap, leaves, todayStr, nowTick, lunchTick, shiftTick]);
+  }, [activeWorkers, checkedInTodayMap, leaves, todayStr, nowTick, lunchTick, shiftTick]);
 
   const presentWorkerIds = useMemo(() => {
     const ids = new Set();
@@ -589,6 +619,7 @@ export default function WorkersManager({
       outlet_id: getEntityOutletId('worker', worker, outlets[0]?.id || ''),
       work_hours: existingHours ? String(existingHours) : '',
       can_handover: getWorkerCanHandover(worker),
+      archived: isWorkerArchived(worker),
       shift: existingShift
         ? {
             startTime: existingShift.startTime || '',
@@ -735,6 +766,34 @@ export default function WorkersManager({
     onChange();
   };
 
+  const archive = async (id) => {
+    setBusy(true);
+    setError('');
+    const { error: arcErr } = await setWorkerArchived(id, true);
+    setBusy(false);
+    if (arcErr) {
+      setError(arcErr.message || 'Could not archive staff member.');
+      return;
+    }
+    setArchiveTick((t) => t + 1);
+    closeEdit();
+    onChange();
+  };
+
+  const restore = async (id) => {
+    setBusy(true);
+    setError('');
+    const { error: resErr } = await setWorkerArchived(id, false);
+    setBusy(false);
+    if (resErr) {
+      setError(resErr.message || 'Could not restore staff member.');
+      return;
+    }
+    setArchiveTick((t) => t + 1);
+    closeEdit();
+    onChange();
+  };
+
   const remove = async (id) => {
     setBusy(true);
     setError('');
@@ -744,12 +803,14 @@ export default function WorkersManager({
       setError(delErr.message || 'Could not remove staff member.');
       return;
     }
+    clearWorkerArchiveFallback(id);
     deleteWorkerDepartmentFallback(id);
     deleteWorkerWorkHoursFallback(id);
     deleteWorkerShiftFallback(id);
     deleteWorkerLunchScheduleFallback(id);
     deleteWorkerHandoverFallback(id);
     saveEntityOutletFallback('worker', id, null);
+    setArchiveTick((t) => t + 1);
     closeEdit();
     onChange();
   };
@@ -841,8 +902,37 @@ export default function WorkersManager({
         </button>
       </div>
 
+      {/* Active / Archived Switcher (shown whenever archived staff exist) */}
+      {(archivedWorkers.length > 0 || archiveTab === 'archived') && (
+        <div
+          className="w-lunch-mode-toggle"
+          role="tablist"
+          aria-label="Staff archive filter"
+          style={{ marginBottom: 12, maxWidth: 320 }}
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={archiveTab === 'active'}
+            className={`w-lunch-mode-btn w-num ${archiveTab === 'active' ? 'active' : ''}`}
+            onClick={() => setArchiveTab('active')}
+          >
+            Active ({activeWorkers.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={archiveTab === 'archived'}
+            className={`w-lunch-mode-btn w-num ${archiveTab === 'archived' ? 'active' : ''}`}
+            onClick={() => setArchiveTab('archived')}
+          >
+            Archived ({archivedWorkers.length})
+          </button>
+        </div>
+      )}
+
       {/* Live Team Summary Strip (tap any card to filter) */}
-      {workers.length > 0 && (
+      {archiveTab === 'active' && activeWorkers.length > 0 && (
         <div className="m-team-summary-strip" role="group" aria-label="Team attendance summary">
           <button
             type="button"
@@ -880,7 +970,7 @@ export default function WorkersManager({
       )}
 
       {/* Search Bar + Filter Icon Popover */}
-      {workers.length > 0 && (
+      {archiveTab === 'active' && activeWorkers.length > 0 && (
         <div className="m-team-controls" ref={filterWrapRef}>
           <div className="m-team-search-wrap">
             <Search size={17} className="m-team-search-icon" aria-hidden="true" />
@@ -968,7 +1058,7 @@ export default function WorkersManager({
                     className={`m-chip-btn w-num ${selectedDept === 'All' ? 'active' : ''}`}
                     onClick={() => setSelectedDept('All')}
                   >
-                    All ({workers.length})
+                    All ({activeWorkers.length})
                   </button>
                   {activeDepartments.map((d) => (
                     <button
@@ -1017,7 +1107,7 @@ export default function WorkersManager({
       )}
 
       {/* Active Filter Tags */}
-      {(selectedDept !== 'All' || statusFilter !== 'all') && (
+      {archiveTab === 'active' && (selectedDept !== 'All' || statusFilter !== 'all') && (
         <div className="m-active-filters" aria-label="Active filters">
           {statusFilter !== 'all' && (
             <button
@@ -1047,9 +1137,71 @@ export default function WorkersManager({
         </div>
       )}
 
-      {workers.length === 0 ? (
+      {archiveTab === 'archived' ? (
+        archivedWorkers.length === 0 ? (
+          <div className="w-card" style={{ textAlign: 'center', padding: '44px 20px' }}>
+            <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 4 }}>No archived staff</div>
+            <div style={{ fontSize: 15, color: 'var(--w-muted)', fontWeight: 600 }}>
+              Archived staff keep all completion &amp; attendance history and can be restored anytime.
+            </div>
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {archivedWorkers.map((w) => {
+              const archivedAt = getWorkerArchivedAt(w);
+              const dateLabel = archivedAt
+                ? new Date(archivedAt).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })
+                : '';
+              return (
+                <div
+                  key={w.id}
+                  className="w-card"
+                  style={{
+                    padding: '14px 16px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <div style={{ minWidth: 0, flex: '1 1 180px' }}>
+                    <div style={{ fontSize: 15.5, fontWeight: 800, color: 'var(--w-ink)' }}>
+                      {w.full_name}
+                    </div>
+                    <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--w-muted)', marginTop: 2 }}>
+                      {w.worker_role || getWorkerDepartment(w)} · {w.phone}
+                      {dateLabel ? ` · Archived ${dateLabel}` : ''}
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      className="w-btn w-btn-subtle w-btn-sm"
+                      disabled={busy}
+                      onClick={(e) => openEdit(w, e)}
+                    >
+                      <Edit3 size={14} />
+                      <span>Manage</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="w-btn w-btn-primary w-btn-sm"
+                      disabled={busy}
+                      onClick={() => restore(w.id)}
+                    >
+                      <ArchiveRestore size={14} />
+                      <span>Restore</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )
+      ) : activeWorkers.length === 0 ? (
         <div className="w-card" style={{ textAlign: 'center', padding: '44px 20px' }}>
-          <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 4 }}>No staff yet</div>
+          <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 4 }}>No active staff yet</div>
           <div style={{ fontSize: 15, color: 'var(--w-muted)', fontWeight: 600 }}>
             Tap Add staff to create their login credentials.
           </div>
@@ -1300,15 +1452,6 @@ export default function WorkersManager({
                               OT
                             </span>
                           )}
-                          {getOpenToWorkStatus(w).openToWork && (
-                            <span
-                              className="m-team-pill is-open-to-work"
-                              title="Staff marked themselves Open to work"
-                            >
-                              <Briefcase size={9} strokeWidth={2.7} />
-                              <span>Open to work</span>
-                            </span>
-                          )}
                         </div>
 
                         {isHandedOverToday && (
@@ -1424,6 +1567,8 @@ export default function WorkersManager({
           busy={busy}
           error={error}
           onSave={saveEdit}
+          onArchive={archive}
+          onRestore={restore}
           onDelete={remove}
           onClose={closeEdit}
         />
@@ -1732,10 +1877,53 @@ function EditStaffModal({
   busy,
   error,
   onSave,
+  onArchive,
+  onRestore,
   onDelete,
   onClose,
 }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmArchive, setConfirmArchive] = useState(false);
+  const [tempPassword, setTempPassword] = useState(() => generateTempPassword(8));
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetMsg, setResetMsg] = useState('');
+  const [resetErr, setResetErr] = useState('');
+  const [resetDonePass, setResetDonePass] = useState('');
+  const [copiedPass, setCopiedPass] = useState(false);
+
+  const handleResetPassword = async () => {
+    const clean = String(tempPassword || '').trim();
+    if (clean.length < 6) {
+      setResetErr('Temporary password must be at least 6 characters.');
+      return;
+    }
+    setResetBusy(true);
+    setResetErr('');
+    setResetMsg('');
+    const { error: rErr } = await resetWorkerPassword({
+      workerId: worker.id,
+      newPassword: clean,
+    });
+    setResetBusy(false);
+    if (rErr) {
+      setResetErr(rErr.message || 'Could not reset password.');
+      return;
+    }
+    setResetDonePass(clean);
+    setResetMsg(`Temporary password set for ${worker.full_name}. Share it with them so they can sign in.`);
+  };
+
+  const handleCopyTempPassword = async () => {
+    const text = resetDonePass || tempPassword;
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedPass(true);
+      window.setTimeout(() => setCopiedPass(false), 1800);
+    } catch {
+      // ignore clipboard restrictions
+    }
+  };
 
   const vw = typeof window !== 'undefined' ? window.innerWidth : 400;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
@@ -1889,6 +2077,93 @@ function EditStaffModal({
           </div>
         </div>
 
+        <div style={{ height: 12 }} />
+        <div className="w-lunch-editor">
+          <div className="w-lunch-editor-top">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <KeyRound size={15} />
+              <div>
+                <div className="w-label" style={{ marginBottom: 1 }}>Reset password</div>
+                <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--w-muted)' }}>
+                  Set a temporary password if {worker.full_name || 'this staff member'} forgot theirs
+                </div>
+              </div>
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+            <input
+              type="text"
+              className="w-input w-num"
+              style={{ flex: '1 1 140px', minHeight: 40, fontFamily: 'monospace', fontWeight: 800, letterSpacing: '0.04em' }}
+              value={tempPassword}
+              onChange={(e) => {
+                setTempPassword(e.target.value);
+                setResetMsg('');
+                setResetErr('');
+              }}
+              placeholder="Temp password (min 6)"
+              aria-label="Temporary password"
+            />
+            <button
+              type="button"
+              className="w-btn w-btn-subtle w-btn-sm"
+              onClick={() => {
+                setTempPassword(generateTempPassword(8));
+                setResetMsg('');
+                setResetErr('');
+                setResetDonePass('');
+              }}
+              title="Generate random password"
+            >
+              <RefreshCw size={14} />
+              <span>Generate</span>
+            </button>
+            <button
+              type="button"
+              className="w-btn w-btn-primary w-btn-sm"
+              disabled={resetBusy || worker.archived}
+              onClick={handleResetPassword}
+            >
+              <KeyRound size={14} />
+              <span>{resetBusy ? 'Resetting...' : 'Reset'}</span>
+            </button>
+          </div>
+          {resetErr && (
+            <div style={{ color: 'var(--w-red)', fontSize: 12.5, fontWeight: 700, marginTop: 8 }}>
+              {resetErr}
+            </div>
+          )}
+          {resetMsg && (
+            <div
+              style={{
+                marginTop: 8,
+                padding: '9px 11px',
+                borderRadius: 10,
+                background: '#ecfdf5',
+                border: '1px solid #a7f3d0',
+                color: '#065f46',
+                fontSize: 12.5,
+                fontWeight: 700,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+              }}
+            >
+              <span>{resetMsg}</span>
+              <button
+                type="button"
+                className="w-btn w-btn-subtle w-btn-sm"
+                style={{ padding: '4px 9px', minHeight: 30, flexShrink: 0 }}
+                onClick={handleCopyTempPassword}
+              >
+                {copiedPass ? <Check size={13} /> : <Copy size={13} />}
+                <span>{copiedPass ? 'Copied' : 'Copy'}</span>
+              </button>
+            </div>
+          )}
+        </div>
+
         {error && (
           <div style={{ color: 'var(--w-red)', fontSize: 13.5, fontWeight: 700, marginTop: 10 }}>
             {error}
@@ -1907,21 +2182,63 @@ function EditStaffModal({
             borderTop: '1px solid rgba(15, 28, 24, 0.08)',
           }}
         >
-          {confirmDelete ? (
+          {worker.archived ? (
+            <div className="m-confirm-bar" style={{ flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="w-btn w-btn-primary w-btn-sm"
+                disabled={busy}
+                onClick={() => onRestore(worker.id)}
+              >
+                <ArchiveRestore size={15} />
+                <span>Restore access</span>
+              </button>
+              {confirmDelete ? (
+                <>
+                  <button
+                    type="button"
+                    className="w-btn w-btn-danger w-btn-sm"
+                    disabled={busy}
+                    onClick={() => onDelete(worker.id)}
+                  >
+                    Delete forever
+                  </button>
+                  <button
+                    type="button"
+                    className="w-btn w-btn-subtle w-btn-sm"
+                    disabled={busy}
+                    onClick={() => setConfirmDelete(false)}
+                  >
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="w-btn w-btn-danger w-btn-sm"
+                  disabled={busy}
+                  onClick={() => setConfirmDelete(true)}
+                >
+                  <Trash2 size={15} />
+                  <span>Delete permanently</span>
+                </button>
+              )}
+            </div>
+          ) : confirmArchive ? (
             <div className="m-confirm-bar">
               <button
                 type="button"
                 className="w-btn w-btn-danger w-btn-sm"
                 disabled={busy}
-                onClick={() => onDelete(worker.id)}
+                onClick={() => onArchive(worker.id)}
               >
-                Confirm delete
+                Confirm archive
               </button>
               <button
                 type="button"
                 className="w-btn w-btn-subtle w-btn-sm"
                 disabled={busy}
-                onClick={() => setConfirmDelete(false)}
+                onClick={() => setConfirmArchive(false)}
               >
                 Cancel
               </button>
@@ -1929,12 +2246,14 @@ function EditStaffModal({
           ) : (
             <button
               type="button"
-              className="w-btn w-btn-danger w-btn-sm"
+              className="w-btn w-btn-subtle w-btn-sm"
+              style={{ color: 'var(--w-red)' }}
               disabled={busy}
-              onClick={() => setConfirmDelete(true)}
+              onClick={() => setConfirmArchive(true)}
+              title="Blocks sign-in while preserving completion and attendance history"
             >
-              <Trash2 size={15} />
-              <span>Delete staff</span>
+              <Archive size={15} />
+              <span>Archive staff</span>
             </button>
           )}
 

@@ -1,8 +1,16 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, ChevronRight } from 'lucide-react';
+import { Check, ChevronRight, ShieldCheck, User, Utensils } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
+import { isMockSupabase } from '../lib/supabase.js';
 import { applyThemeColor, TAB_THEME_COLORS } from '../lib/themeColor.js';
+
+const DEMO_ACCOUNTS = [
+  { label: 'Manager', name: 'Shankar Saji', phone: '9000000005', password: 'password', icon: ShieldCheck },
+  { label: 'Worker', name: 'Arjun Nair', phone: '9000000010', password: 'password', icon: Utensils },
+  { label: 'Worker', name: 'Meera Krishnan', phone: '9000000011', password: 'password', icon: User },
+  { label: 'Super Admin', name: 'Platform Supervisor', phone: '9000000001', password: 'password', icon: ShieldCheck },
+];
 
 export default function Login() {
   const { signIn } = useAuth();
@@ -24,6 +32,16 @@ export default function Login() {
     const { error } = await signIn(phone, password);
     setBusy(false);
     if (error) setError(error.message || 'Sign in failed');
+  };
+
+  const handleDemoSignIn = async (acct) => {
+    setPhone(acct.phone);
+    setPassword(acct.password);
+    setBusy(true);
+    setError('');
+    const { error } = await signIn(acct.phone, acct.password);
+    setBusy(false);
+    if (error) setError(error.message || 'Demo sign in failed');
   };
 
   return (
@@ -88,6 +106,49 @@ export default function Login() {
             <ChevronRight size={16} />
           </button>
         </div>
+
+        {isMockSupabase && (
+          <div className="w-card" style={{ padding: '16px 18px', marginTop: 14 }}>
+            <div
+              className="w-label"
+              style={{ marginBottom: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+            >
+              <span>Quick demo sign-in</span>
+              <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--w-muted)' }}>Local mode</span>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              {DEMO_ACCOUNTS.map((acct) => {
+                const Icon = acct.icon;
+                return (
+                  <button
+                    key={acct.phone}
+                    type="button"
+                    className="w-btn w-btn-subtle w-btn-sm"
+                    disabled={busy}
+                    onClick={() => handleDemoSignIn(acct)}
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'flex-start',
+                      gap: 2,
+                      padding: '10px 12px',
+                      height: 'auto',
+                      textAlign: 'left',
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5, fontWeight: 800, opacity: 0.72 }}>
+                      <Icon size={12} />
+                      {acct.label}
+                    </span>
+                    <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--w-ink)' }}>
+                      {acct.name}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         <div
           style={{

@@ -816,6 +816,13 @@ export function createMockSupabase() {
         if (!user || user.password !== password) {
           return { data: { user: null, session: null }, error: { message: 'Invalid phone number or password' } };
         }
+        const matchedProfile = db.profiles.find((p) => p.id === user.id);
+        if (matchedProfile?.archived) {
+          return {
+            data: { user: null, session: null },
+            error: { message: 'This account has been archived. Ask your manager to restore access.' },
+          };
+        }
         currentSession = {
           access_token: `mock-token-${user.id}`,
           user: { id: user.id, email: user.email },
@@ -1062,6 +1069,38 @@ export function createMockSupabase() {
             return { data: { deletedId: orgId }, error: null };
           }
           return { data: null, error: new Error(`Unknown admin action: ${action}`) };
+        }
+
+        if (name === 'reset-worker-password') {
+          if (!currentSession?.user) {
+            return { data: null, error: new Error('Not signed in') };
+          }
+          const caller = db.profiles.find((p) => p.id === currentSession.user.id);
+          if (!caller || (caller.role !== 'manager' && caller.role !== 'owner')) {
+            return { data: null, error: new Error('Only owners or managers can reset staff passwords') };
+          }
+          const targetId = body?.workerId;
+          const newPassword = String(body?.newPassword || '');
+          if (!targetId) {
+            return { data: null, error: new Error('Missing staff member ID') };
+          }
+          if (newPassword.length < 6) {
+            return { data: null, error: new Error('Temporary password must be at least 6 characters') };
+          }
+          const targetProfile = db.profiles.find(
+            (p) => p.id === targetId && p.restaurant_id === caller.restaurant_id
+          );
+          if (!targetProfile) {
+            return { data: null, error: new Error('Staff member not found in your organization') };
+          }
+          const targetUser = db.users.find((u) => u.id === targetId);
+          if (!targetUser) {
+            return { data: null, error: new Error('Login account not found for this staff member') };
+          }
+          targetUser.password = newPassword;
+          targetProfile.password_reset_at = nowIso();
+          persistDb();
+          return { data: { workerId: targetId, resetAt: targetProfile.password_reset_at }, error: null };
         }
 
         if (name !== 'create-worker') {

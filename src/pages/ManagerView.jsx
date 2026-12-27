@@ -51,6 +51,8 @@ import OutletsModal from '../components/OutletsModal.jsx';
 import AttendanceQrModal from '../components/AttendanceQrModal.jsx';
 import ReportsPage from '../components/ReportsPage.jsx';
 import StaffLogsPage from '../components/StaffLogsPage.jsx';
+import { isWorkerArchived, WORKER_ARCHIVE_EVENT } from '../lib/workerArchive.js';
+import { isSopScheduledForDate } from '../lib/sopEngine.js';
 
 const TAB_ORDER = ['today', 'tasks', 'team', 'sops'];
 
@@ -60,6 +62,7 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
   const [slideDir, setSlideDir] = useState('');
   const [restaurant, setRestaurant] = useState(null);
   const [workers, setWorkers] = useState([]);
+  const [archiveTick, setArchiveTick] = useState(0);
   const [sops, setSops] = useState([]);
   const [completions, setCompletions] = useState([]);
   const [queries, setQueries] = useState([]);
@@ -752,11 +755,26 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
     () => workers.filter((w) => inManagerScope('worker', w)),
     [workers, inManagerScope]
   );
+  const visibleActiveWorkers = useMemo(
+    () => visibleWorkers.filter((w) => !isWorkerArchived(w)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [visibleWorkers, archiveTick]
+  );
+  const visibleTodaySops = useMemo(
+    () => visibleSops.filter((s) => isSopScheduledForDate(s, todayKey())),
+    [visibleSops]
+  );
   const workerIdSet = useMemo(() => new Set(workers.map((w) => w.id)), [workers]);
   const staffLeaves = useMemo(
     () => leaves.filter((lv) => workerIdSet.has(lv.worker_id)),
     [leaves, workerIdSet]
   );
+
+  useEffect(() => {
+    const onArchive = () => setArchiveTick((t) => t + 1);
+    window.addEventListener(WORKER_ARCHIVE_EVENT, onArchive);
+    return () => window.removeEventListener(WORKER_ARCHIVE_EVENT, onArchive);
+  }, []);
 
   const pendingMyManagerTasksCount = useMemo(() => {
     return myManagerTasks.filter((sop) => {
@@ -819,7 +837,7 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
     });
     let presentCount = 0;
     let lateCount = 0;
-    visibleWorkers.forEach((w) => {
+    visibleActiveWorkers.forEach((w) => {
       const log = todayLogs.get(w.id);
       if (log) {
         presentCount += 1;
@@ -827,11 +845,11 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
         if (timing?.isLateCheckIn) lateCount += 1;
       }
     });
-    const visibleWorkerIds = new Set(visibleWorkers.map((w) => w.id));
+    const visibleWorkerIds = new Set(visibleActiveWorkers.map((w) => w.id));
     let assignedTotal = 0;
     let doneTotal = 0;
     let pendingReviewCount = 0;
-    visibleSops.forEach((sop) => {
+    visibleTodaySops.forEach((sop) => {
       const dKey = dayKeyFor(sop.type);
       (sop.assigned_to || [])
         .filter((id) => visibleWorkerIds.has(id))
@@ -847,17 +865,17 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
     });
     const onTimeCount = Math.max(0, presentCount - lateCount);
     return {
-      staffTotal: visibleWorkers.length,
+      staffTotal: visibleActiveWorkers.length,
       presentCount,
       lateCount,
-      attendancePct: visibleWorkers.length ? Math.round((presentCount / visibleWorkers.length) * 100) : 0,
+      attendancePct: visibleActiveWorkers.length ? Math.round((presentCount / visibleActiveWorkers.length) * 100) : 0,
       onTimePct: presentCount ? Math.round((onTimeCount / presentCount) * 100) : 0,
       assignedTotal,
       doneTotal,
       pendingReviewCount,
       taskPct: assignedTotal ? Math.round((doneTotal / assignedTotal) * 100) : 0,
     };
-  }, [visibleWorkers, visibleSops, completions, attendanceLogs]);
+  }, [visibleActiveWorkers, visibleTodaySops, completions, attendanceLogs]);
 
   // Done tasks waiting for manager review (promoted on Manager Home)
   const pendingReviewItems = useMemo(() => {
@@ -1498,8 +1516,8 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
               {/* ==================== TASKS TO REVIEW TAB ==================== */}
               {tab === 'tasks' && (
                 <TodayProgress
-                  sops={visibleSops}
-                  workers={visibleWorkers}
+                  sops={visibleTodaySops}
+                  workers={visibleActiveWorkers}
                   allWorkers={workers}
                   completions={completions}
                   queries={queries}
@@ -1540,7 +1558,7 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
               {tab === 'sops' && (
                 <SopsManager
                   sops={visibleSops}
-                  workers={visibleWorkers}
+                  workers={visibleActiveWorkers}
                   completions={completions}
                   restaurantId={profile.restaurant_id}
                   outlets={outlets}

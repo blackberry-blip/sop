@@ -91,6 +91,72 @@ export const WEEKDAY_OPTIONS = [
   { id: 0, short: 'Sun', label: 'Sunday' },
 ];
 
+export const SOP_SHIFT_OPTIONS = [
+  { id: 'all_day', label: 'All day' },
+  { id: 'morning', label: 'Morning' },
+  { id: 'afternoon', label: 'Afternoon' },
+  { id: 'evening', label: 'Evening' },
+  { id: 'closing', label: 'Closing' },
+];
+
+export function getSopShiftLabel(shiftId) {
+  if (!shiftId || shiftId === 'all_day') return '';
+  return SOP_SHIFT_OPTIONS.find((s) => s.id === shiftId)?.label || '';
+}
+
+function parseDateKeyLocal(dateInput) {
+  if (dateInput instanceof Date && !Number.isNaN(dateInput.getTime())) {
+    return dateInput;
+  }
+  if (typeof dateInput === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateInput)) {
+    const [y, m, d] = dateInput.split('-').map(Number);
+    return new Date(y, m - 1, d, 12, 0, 0, 0);
+  }
+  return new Date();
+}
+
+function formatDayKeyFromDate(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/**
+ * Returns true if the SOP is scheduled to run on the given local date / dayKey.
+ * Backward-compatible: SOPs without specific days_of_week/day_of_month run every day.
+ */
+export function isSopScheduledForDate(sop, dateInput = new Date()) {
+  if (!sop) return false;
+  const meta = getSopMeta(sop);
+  const trigger = meta.schedule_trigger || (sop.type === 'onetime' ? 'once' : 'daily');
+  const cfg = meta.schedule_config || {};
+  const d = parseDateKeyLocal(dateInput);
+  const dayKey = formatDayKeyFromDate(d);
+
+  if (cfg.start_date && /^\d{4}-\d{2}-\d{2}$/.test(cfg.start_date) && dayKey < cfg.start_date) {
+    return false;
+  }
+
+  if (trigger === 'once') return true;
+
+  if (trigger === 'monthly' && cfg.day_of_month) {
+    const dom = d.getDate();
+    if (cfg.day_of_month === 'last') {
+      const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+      return dom === lastDay;
+    }
+    const targetDom = Number(cfg.day_of_month);
+    if (Number.isFinite(targetDom) && targetDom >= 1 && targetDom <= 31) {
+      return dom === targetDom;
+    }
+  }
+
+  const days = Array.isArray(cfg.days_of_week) ? cfg.days_of_week : [];
+  if (days.length > 0 && days.length < 7) {
+    return days.includes(d.getDay());
+  }
+
+  return true;
+}
+
 export const INTERVAL_PRESETS = [
   { value: '30', label: 'Every 30 min' },
   { value: '60', label: 'Every 1 hour' },
@@ -146,23 +212,41 @@ export function formatScheduleSummary(meta = {}) {
   const trigger = meta?.schedule_trigger || 'daily';
   const cfg = meta?.schedule_config || {};
   const base = getScheduleTriggerLabel(trigger);
+  const shiftLabel = getSopShiftLabel(cfg.shift);
+  const withShift = (text) => (shiftLabel ? `${text} · ${shiftLabel} shift` : text);
 
-  if (trigger === 'weekly' && Array.isArray(cfg.days_of_week) && cfg.days_of_week.length > 0) {
-    const names = WEEKDAY_OPTIONS.filter((d) => cfg.days_of_week.includes(d.id)).map((d) => d.short);
-    return names.length ? `Weekly (${names.join(', ')})` : base;
+  const days = Array.isArray(cfg.days_of_week) ? cfg.days_of_week : [];
+  const dayNames =
+    days.length > 0 && days.length < 7
+      ? WEEKDAY_OPTIONS.filter((d) => days.includes(d.id)).map((d) => d.short)
+      : [];
+
+  if (trigger === 'weekly' && dayNames.length > 0) {
+    return withShift(`Weekly (${dayNames.join(', ')})`);
   }
   if (trigger === 'monthly' && cfg.day_of_month) {
-    return cfg.day_of_month === 'last'
-      ? 'Monthly (Last day)'
-      : `Monthly (${ordinalDay(cfg.day_of_month)})`;
+    return withShift(
+      cfg.day_of_month === 'last'
+        ? 'Monthly (Last day)'
+        : `Monthly (${ordinalDay(cfg.day_of_month)})`
+    );
   }
   if (trigger === 'interval' && Number(cfg.interval_minutes) > 0) {
-    return `Every ${formatIntervalMinutes(cfg.interval_minutes)}`;
+    const suffix = dayNames.length > 0 ? ` (${dayNames.join(', ')})` : '';
+    return withShift(`Every ${formatIntervalMinutes(cfg.interval_minutes)}${suffix}`);
   }
   if (trigger === 'manual' && cfg.manual_due_date) {
-    return `Manual (${cfg.manual_due_date})`;
+    return withShift(`Manual (${cfg.manual_due_date})`);
   }
-  return base;
+  if (dayNames.length > 0) {
+    const isWeekdays =
+      dayNames.length === 5 && [1, 2, 3, 4, 5].every((id) => days.includes(id));
+    const isWeekends =
+      dayNames.length === 2 && [6, 0].every((id) => days.includes(id));
+    const label = isWeekdays ? 'Mon–Fri' : isWeekends ? 'Weekends' : dayNames.join(', ');
+    return withShift(`${base} (${label})`);
+  }
+  return withShift(base);
 }
 
 /** Evaluate recurring step interval state (e.g. temperature check every 4 hours) */

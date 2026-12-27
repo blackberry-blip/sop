@@ -302,12 +302,6 @@ export default function StaffDetailsModal({
                   <span>{worker.phone}</span>
                 </div>
               )}
-              {getOpenToWorkStatus(worker).openToWork && (
-                <div className="wp-manager-open-badge">
-                  <Briefcase size={11} strokeWidth={2.5} />
-                  <span>Open to work</span>
-                </div>
-              )}
             </div>
           </div>
           <button type="button" className="w-icon-btn" onClick={onClose} aria-label="Close">

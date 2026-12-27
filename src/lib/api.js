@@ -209,4 +209,55 @@ export const getSignedPhotoUrl = async (path) => {
   return { url: data?.signedUrl, error };
 };
 
+export const generateTempPassword = (length = 8) => {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  let out = '';
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    const arr = new Uint32Array(length);
+    crypto.getRandomValues(arr);
+    for (let i = 0; i < length; i += 1) out += chars[arr[i] % chars.length];
+    return out;
+  }
+  for (let i = 0; i < length; i += 1) {
+    out += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return out;
+};
+
+export const resetWorkerPassword = async ({ workerId, newPassword }) => {
+  const cleanPass = String(newPassword || '');
+  if (!workerId) return { error: new Error('Missing staff member ID.') };
+  if (cleanPass.length < 6) {
+    return { error: new Error('Temporary password must be at least 6 characters.') };
+  }
+  const { data: sessionData } = await supabase.auth.getSession();
+  if (!sessionData?.session?.access_token) {
+    return { error: new Error('Not signed in.') };
+  }
+  try {
+    const { data, error } = await supabase.functions.invoke('reset-worker-password', {
+      body: { workerId, newPassword: cleanPass },
+    });
+    if (!error) return { error: null, data };
+    let detail = error.message || 'Could not reset password.';
+    try {
+      const ctx = await error.context?.json();
+      if (ctx?.error) detail = ctx.error;
+    } catch { /* ignore */ }
+    if (
+      error.name === 'FunctionsFetchError' ||
+      /Failed to send a request to the Edge Function|not found|404/i.test(detail)
+    ) {
+      return {
+        error: new Error(
+          'Deploy the reset-worker-password Edge Function to enable password resets on live Supabase.'
+        ),
+      };
+    }
+    return { error: new Error(detail) };
+  } catch (err) {
+    return { error: new Error(err?.message || 'Could not reset password.') };
+  }
+};
+
 export const uid = () => Math.random().toString(36).slice(2, 11);

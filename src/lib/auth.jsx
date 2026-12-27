@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { supabase, phoneToEmail } from './supabase';
+import { isWorkerArchived } from './workerArchive.js';
 
 const AuthContext = createContext(null);
 
@@ -72,6 +73,10 @@ export function AuthProvider({ children }) {
           console.error('Profile fetch failed:', error);
           setProfileError(error);
           setProfile(null);
+        } else if (data && isWorkerArchived(data)) {
+          await supabase.auth.signOut();
+          setProfile(null);
+          setProfileError(new Error('This account has been archived. Ask your manager to restore access.'));
         } else {
           setProfile(data || null);
           setProfileError(null);

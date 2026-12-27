@@ -1,4 +1,4 @@
-# SOP-Fast
+# Churmuri Task
 
 > **Standard operating procedures for restaurants that actually run.**
 > Replace the dog-eared clipboard above the prep station with something workers actually use.

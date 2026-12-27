@@ -15,7 +15,7 @@ export const isMockSupabase = !url || !anonKey;
 
 if (isMockSupabase) {
   console.warn(
-    '[SOP-Fast] Supabase env vars not configured — running with local in-memory mock data. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to connect to Supabase.'
+    '[Churmuri Task] Supabase env vars not configured — running with local in-memory mock data. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to connect to Supabase.'
   );
 }
 

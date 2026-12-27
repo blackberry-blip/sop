@@ -231,6 +231,11 @@ export function buildWorkPassportSnapshot({
 
   const positionLabel = resolveStaffPosition(profile, deptFallback);
   const deptLabel = clampText(profile?.department || deptFallback || '', 40);
+  const qualityPct = clampPct(ratingTrend30d?.qualityAvg);
+  const qualityStars =
+    qualityPct !== null
+      ? clampStar((qualityPct / 100) * 5)
+      : 5.0;
 
   return {
     v: 2,
@@ -242,12 +247,12 @@ export function buildWorkPassportSnapshot({
     joined: toMonthKey(profile?.created_at),
     openToWork: Boolean(openToWork),
     score: clampPct(ratingTrend30d?.avgScore),
-    stars: clampStar(ratingTrend30d?.starRating),
+    stars: qualityStars,
     ratedDays: Math.max(0, Math.min(365, Math.round(Number(ratingTrend30d?.ratedDaysCount || 0)))),
     attendancePct,
     tasksPct: clampPct(ratingTrend30d?.tasksAvg),
     punctualityPct: clampPct(ratingTrend30d?.punctualityAvg),
-    qualityPct: clampPct(ratingTrend30d?.qualityAvg),
+    qualityPct,
     presentDays: Math.max(0, Math.round(Number(presentSet.size || metrics?.presentDays || 0))),
     issued: issuedDate,
   };
@@ -384,23 +389,32 @@ export function getWorkPassportUrl(snapshot) {
 }
 
 export function formatPassportShareText(snapshot, url) {
+  const qualityStars =
+    snapshot.qualityPct !== null && snapshot.qualityPct !== undefined
+      ? Math.max(1, Math.min(5, (snapshot.qualityPct / 100) * 5))
+      : 5.0;
   const lines = [
     `${snapshot.name} — Verified Work Passport (Churmuri Task)`,
     snapshot.role + (snapshot.dept && snapshot.dept !== snapshot.role ? ` · ${snapshot.dept}` : ''),
+    `Rating: ★ ${qualityStars.toFixed(1)} / 5`,
   ];
-  if (snapshot.score !== null) {
-    lines.push(
-      `Score: ${snapshot.score}/100${snapshot.stars ? ` (★ ${snapshot.stars.toFixed(1)})` : ''} · ${
-        snapshot.ratedDays
-      } days rated`
-    );
-  }
   const stats = [];
   if (snapshot.attendancePct !== null) stats.push(`Attendance ${snapshot.attendancePct}%`);
-  if (snapshot.tasksPct !== null) stats.push(`Tasks ${snapshot.tasksPct}%`);
-  if (snapshot.punctualityPct !== null) stats.push(`On time ${snapshot.punctualityPct}%`);
+  if (snapshot.qualityPct !== null) stats.push(`First-try ${snapshot.qualityPct}%`);
+  if (snapshot.punctualityPct !== null) {
+    const rel =
+      snapshot.punctualityPct >= 92
+        ? 'Rock solid'
+        : snapshot.punctualityPct >= 82
+        ? 'Dependable'
+        : snapshot.punctualityPct >= 68
+        ? 'Steady'
+        : snapshot.punctualityPct >= 50
+        ? 'Mixed'
+        : 'Needs focus';
+    stats.push(`Reliability: ${rel}`);
+  }
   if (stats.length) lines.push(stats.join(' · '));
-  if (snapshot.openToWork) lines.push('Status: Open to work');
   if (url) lines.push('', url);
   return lines.join('\n');
 }
