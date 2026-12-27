@@ -1,13 +1,17 @@
 import { useEffect, useState } from 'react';
 import {
+  ArrowLeft,
   BarChart3,
+  BookOpen,
+  CalendarCheck2,
   Camera,
   Check,
-  ChevronLeft,
+  ChefHat,
+  ClipboardCheck,
   ClipboardList,
   Clock,
-  Inbox,
-  LayoutDashboard,
+  Layers,
+  LayoutGrid,
   LogOut,
   MessageSquare,
   Pause,
@@ -17,6 +21,7 @@ import {
   Thermometer,
   User,
   Users,
+  X,
   XCircle,
 } from 'lucide-react';
 
@@ -32,27 +37,31 @@ const STEPS_META = [
 
 const INITIAL_CHECKS = { gas: false, temp: false, photo: false };
 
+const KITCHEN_COLOR = '#f1522a';
+const SERVICE_COLOR = '#4a66d6';
+const CLEANING_COLOR = '#0d9488';
+
 export default function LiveDemoPhones({ brandName = 'Churmuri Task' }) {
   const [mobileFocus, setMobileFocus] = useState('worker'); // worker | manager
   const [isPlaying, setIsPlaying] = useState(true);
   const [scene, setScene] = useState(0);
 
   // Worker real-app state
-  const [workerTab, setWorkerTab] = useState('tasks');
-  const [workerFilter, setWorkerFilter] = useState('active');
+  const [workerTab, setWorkerTab] = useState('tasks'); // tasks | query | attendance | profile
+  const [workerFilter, setWorkerFilter] = useState('active'); // active | completed | guides
   const [runnerOpen, setRunnerOpen] = useState(false);
   const [checks, setChecks] = useState(INITIAL_CHECKS);
   const [workerPush, setWorkerPush] = useState(null);
 
   // Manager real-app state
-  const [managerTab, setManagerTab] = useState('today');
-  const [managerFilter, setManagerFilter] = useState('pending');
+  const [managerTab, setManagerTab] = useState('today'); // today | tasks | team | sops
+  const [managerFilter, setManagerFilter] = useState('pending'); // pending | completed | approved
   const [reviewOpen, setReviewOpen] = useState(false);
   const [managerPush, setManagerPush] = useState(null);
 
   // Shared workflow status
   const [taskStatus, setTaskStatus] = useState('active'); // active | submitted | approved | redo
-  const [tapTarget, setTapTarget] = useState(null); // string key for animated ripple cursor
+  const [tapTarget, setTapTarget] = useState(null);
 
   const doneCount = (checks.gas ? 1 : 0) + (checks.temp ? 1 : 0) + (checks.photo ? 1 : 0);
   const pct = Math.round((doneCount / 3) * 100);
@@ -156,6 +165,7 @@ export default function LiveDemoPhones({ brandName = 'Churmuri Task' }) {
           title: 'Task completed',
           body: 'Raju finished Opening Kitchen (3/3)',
         });
+        setManagerTab('today');
         setManagerFilter('completed');
         setMobileFocus('manager');
       }, 1150);
@@ -209,7 +219,6 @@ export default function LiveDemoPhones({ brandName = 'Churmuri Task' }) {
     return undefined;
   }, [isPlaying, scene]);
 
-  // Manual interactions pause autoplay so users can explore freely
   const pauseAuto = () => {
     setIsPlaying(false);
     setTapTarget(null);
@@ -233,6 +242,7 @@ export default function LiveDemoPhones({ brandName = 'Churmuri Task' }) {
     setRunnerOpen(false);
     setWorkerFilter('completed');
     setWorkerPush(null);
+    setManagerTab('today');
     setManagerFilter('completed');
     setManagerPush({
       id: Date.now(),
@@ -310,7 +320,7 @@ export default function LiveDemoPhones({ brandName = 'Churmuri Task' }) {
 
       {/* Dual Real-UI Phones */}
       <div className="ld-stage">
-        {/* ================= WORKER PHONE (EXACT .w-app UI) ================= */}
+        {/* ================= WORKER PHONE (MATCHES ACTUAL WorkerView) ================= */}
         <div className={`ld-col ${mobileFocus === 'manager' ? 'is-mobile-hidden' : ''}`}>
           <div className="ld-caption">Worker app · Raju</div>
           <div className="ld-phone">
@@ -321,7 +331,7 @@ export default function LiveDemoPhones({ brandName = 'Churmuri Task' }) {
             </div>
 
             <div className={`ld-screen w-app w-theme-${workerTab}`}>
-              {/* Real push notification banner inside phone */}
+              {/* Push notification banner */}
               {workerPush && (
                 <div
                   key={workerPush.id}
@@ -338,281 +348,345 @@ export default function LiveDemoPhones({ brandName = 'Churmuri Task' }) {
                 </div>
               )}
 
-              {/* Main area */}
-              <div className="ld-main">
-                {runnerOpen ? (
-                  <div className="ld-runner">
+              {/* Full-screen Task Runner overlay (matches WorkerSopRunner) */}
+              {runnerOpen ? (
+                <div className="ld-runner-overlay">
+                  <div className="ld-runner-head">
+                    <div className="ld-runner-head-row">
+                      <button
+                        type="button"
+                        className="ld-runner-back"
+                        onClick={() => {
+                          pauseAuto();
+                          setRunnerOpen(false);
+                        }}
+                        aria-label="Back to tasks"
+                      >
+                        <ArrowLeft size={16} />
+                      </button>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div className="ld-runner-title">Opening Kitchen</div>
+                        <div className="ld-runner-meta w-num">{doneCount} / 3 done</div>
+                      </div>
+                    </div>
+                    <div className="w-progress" style={{ marginTop: 8 }}>
+                      <div className="w-progress-fill" style={{ width: `${pct}%` }} />
+                    </div>
+                  </div>
+
+                  <div className="ld-runner-body">
                     <button
                       type="button"
-                      className="ld-back-btn"
-                      onClick={() => {
-                        pauseAuto();
-                        setRunnerOpen(false);
-                      }}
+                      className={`ld-step-card ${checks.gas ? 'is-done' : ''} ${tapTarget === 'w-step-gas' ? 'is-tapping' : ''}`}
+                      onClick={() => handleToggleStep('gas')}
                     >
-                      <ChevronLeft size={16} />
-                      <span>Back to tasks</span>
+                      <span className="ld-check">{checks.gas && <Check size={12} strokeWidth={3} />}</span>
+                      <span className="ld-step-text">1. Check gas lines &amp; hood vents</span>
+                      {tapTarget === 'w-step-gas' && <span className="ld-tap-ring" aria-hidden="true" />}
                     </button>
 
-                    <div className="ld-runner-card w-card">
-                      <div className="ld-runner-title">Opening Kitchen</div>
-                      <div className="ld-runner-meta w-num">
-                        Daily · {doneCount}/3 steps · Due 11:00 AM
-                      </div>
-                      <div className="w-progress" style={{ marginTop: 8 }}>
-                        <div className="w-progress-fill" style={{ width: `${pct}%` }} />
-                      </div>
-                    </div>
-
-                    <div className="ld-step-list">
-                      <button
-                        type="button"
-                        className={`ld-step-card ${checks.gas ? 'is-done' : ''} ${tapTarget === 'w-step-gas' ? 'is-tapping' : ''}`}
-                        onClick={() => handleToggleStep('gas')}
-                      >
-                        <span className="ld-check">{checks.gas && <Check size={12} strokeWidth={3} />}</span>
-                        <span className="ld-step-text">Check gas lines &amp; hood vents</span>
-                        {tapTarget === 'w-step-gas' && <span className="ld-tap-ring" aria-hidden="true" />}
-                      </button>
-
-                      <button
-                        type="button"
-                        className={`ld-step-card ${checks.temp ? 'is-done' : ''} ${tapTarget === 'w-step-temp' ? 'is-tapping' : ''}`}
-                        onClick={() => handleToggleStep('temp')}
-                      >
-                        <span className="ld-check">{checks.temp && <Check size={12} strokeWidth={3} />}</span>
-                        <span className="ld-step-text">Walk-in chiller temp</span>
-                        <span className="ld-step-pill w-num">
-                          <Thermometer size={11} />
-                          <span>3.5°C</span>
-                        </span>
-                        {tapTarget === 'w-step-temp' && <span className="ld-tap-ring" aria-hidden="true" />}
-                      </button>
-
-                      <button
-                        type="button"
-                        className={`ld-step-card ${checks.photo ? 'is-done' : ''} ${tapTarget === 'w-step-photo' ? 'is-tapping' : ''}`}
-                        onClick={() => handleToggleStep('photo')}
-                      >
-                        <span className="ld-check">{checks.photo && <Check size={12} strokeWidth={3} />}</span>
-                        <span className="ld-step-text">Photo of clean grill</span>
-                        <span className={`ld-step-pill ${checks.photo ? 'is-green' : ''}`}>
-                          <Camera size={11} />
-                          <span>{checks.photo ? 'Saved' : 'Snap'}</span>
-                        </span>
-                        {tapTarget === 'w-step-photo' && <span className="ld-tap-ring" aria-hidden="true" />}
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      className={`ld-step-card ${checks.temp ? 'is-done' : ''} ${tapTarget === 'w-step-temp' ? 'is-tapping' : ''}`}
+                      onClick={() => handleToggleStep('temp')}
+                    >
+                      <span className="ld-check">{checks.temp && <Check size={12} strokeWidth={3} />}</span>
+                      <span className="ld-step-text">2. Walk-in chiller temp</span>
+                      <span className="ld-step-pill w-num">
+                        <Thermometer size={11} />
+                        <span>3.5°C</span>
+                      </span>
+                      {tapTarget === 'w-step-temp' && <span className="ld-tap-ring" aria-hidden="true" />}
+                    </button>
 
                     <button
                       type="button"
-                      className={`w-btn w-btn-full ld-submit-btn ${doneCount === 3 ? 'w-btn-green' : 'w-btn-primary'} ${tapTarget === 'w-submit' ? 'is-tapping' : ''}`}
+                      className={`ld-step-card ${checks.photo ? 'is-done' : ''} ${tapTarget === 'w-step-photo' ? 'is-tapping' : ''}`}
+                      onClick={() => handleToggleStep('photo')}
+                    >
+                      <span className="ld-check">{checks.photo && <Check size={12} strokeWidth={3} />}</span>
+                      <span className="ld-step-text">3. Photo of clean grill</span>
+                      <span className={`ld-step-pill ${checks.photo ? 'is-green' : ''}`}>
+                        <Camera size={11} />
+                        <span>{checks.photo ? 'Saved' : 'Snap'}</span>
+                      </span>
+                      {tapTarget === 'w-step-photo' && <span className="ld-tap-ring" aria-hidden="true" />}
+                    </button>
+                  </div>
+
+                  <div className="ld-runner-foot">
+                    <button
+                      type="button"
+                      className={`w-btn w-btn-full ld-submit-pill ${doneCount === 3 ? 'w-btn-green' : 'w-btn-primary'} ${tapTarget === 'w-submit' ? 'is-tapping' : ''}`}
                       onClick={handleManualSubmit}
                     >
                       <Check size={15} strokeWidth={3} />
-                      <span>Submit task</span>
+                      <span>{doneCount === 3 ? 'Mark complete' : 'Finish all steps first'}</span>
                       {tapTarget === 'w-submit' && <span className="ld-tap-ring" aria-hidden="true" />}
                     </button>
                   </div>
-                ) : workerTab === 'tasks' ? (
-                  <div className="ld-view-stack">
-                    {/* Exact real greeting box */}
-                    <section className="w-greeting-box ld-greeting">
-                      <h3 className="w-greeting-title ld-greeting-title">Good morning, Raju</h3>
-                      <p className="w-greeting-sub ld-greeting-sub">
-                        In since 09:04 am · {workerOpenCount > 0 ? '1 task ready' : 'All caught up!'}
-                      </p>
-                      <button
-                        type="button"
-                        className="w-greeting-checkin-btn is-checkout ld-checkout-btn"
-                        onClick={pauseAuto}
-                      >
-                        <LogOut size={12} />
-                        <span>Check out</span>
-                      </button>
-                    </section>
-
-                    {/* Exact real filter pills */}
-                    <div className="w-filter-bar ld-filter-bar">
-                      <div className="w-filter-row ld-filter-row">
-                        <button
-                          type="button"
-                          className={`w-filter-btn w-num ld-filter-btn ${workerFilter === 'active' ? 'active' : ''}`}
-                          onClick={() => {
-                            pauseAuto();
-                            setWorkerFilter('active');
-                          }}
-                        >
-                          Active ({workerOpenCount})
-                        </button>
-                        <button
-                          type="button"
-                          className={`w-filter-btn w-num ld-filter-btn ${workerFilter === 'completed' ? 'active' : ''}`}
-                          onClick={() => {
-                            pauseAuto();
-                            setWorkerFilter('completed');
-                          }}
-                        >
-                          Completed ({workerDoneCount})
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Exact real task cards */}
-                    {workerFilter === 'active' ? (
-                      workerOpenCount > 0 ? (
-                        <div className={`w-task-card ld-task-card ${taskStatus === 'redo' ? 'is-overdue' : ''}`}>
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <div className="ld-task-title">
-                              {taskStatus === 'redo' && <span className="w-redo-badge ld-redo-badge">Redo</span>}
-                              Opening Kitchen
-                            </div>
-                            <div className="ld-task-meta w-num">
-                              Daily · {doneCount}/3 steps · Photo
-                            </div>
-                            {taskStatus === 'redo' ? (
-                              <div className="w-redo-reason-box ld-reason">
-                                <span>Retake grill photo clearly.</span>
-                              </div>
-                            ) : (
-                              <div className="ld-due w-num">
-                                <Clock size={11} />
-                                <span>Due by 11:00 AM</span>
-                              </div>
-                            )}
-                            {doneCount > 0 && (
-                              <div className="w-progress" style={{ marginTop: 6 }}>
-                                <div className="w-progress-fill" style={{ width: `${pct}%` }} />
-                              </div>
-                            )}
-                          </div>
+                </div>
+              ) : (
+                <>
+                  {/* Main Scroll Area */}
+                  <div className="ld-main">
+                    {workerTab === 'tasks' ? (
+                      <div className="ld-view-stack">
+                        {/* Exact Greeting Box */}
+                        <section className="w-greeting-box ld-greeting">
+                          <h3 className="w-greeting-title ld-greeting-title">Good morning, Raju</h3>
+                          <p className="w-greeting-sub ld-greeting-sub">
+                            In since 09:04 am · {workerOpenCount > 0 ? '1 task ready' : 'All caught up!'}
+                          </p>
                           <button
                             type="button"
-                            className={`w-btn w-btn-sm ld-action-btn ${taskStatus === 'redo' ? 'w-btn-danger' : doneCount > 0 ? 'w-btn-green' : 'w-btn-primary'} ${tapTarget === 'w-start' ? 'is-tapping' : ''}`}
-                            onClick={() => {
-                              pauseAuto();
-                              setRunnerOpen(true);
-                            }}
+                            className="w-greeting-checkin-btn is-checkout ld-checkout-btn"
+                            onClick={pauseAuto}
                           >
-                            {taskStatus === 'redo' ? 'Redo' : doneCount > 0 ? 'Continue' : 'Start'}
-                            {tapTarget === 'w-start' && <span className="ld-tap-ring" aria-hidden="true" />}
+                            <LogOut size={12} />
+                            <span>Check out</span>
                           </button>
-                        </div>
-                      ) : (
-                        <div className="w-card ld-empty-card">
-                          <div className="ld-empty-title">All caught up</div>
-                          <div className="ld-empty-sub">No pending tasks right now.</div>
-                        </div>
-                      )
-                    ) : workerDoneCount > 0 ? (
-                      <div className="w-task-card is-done ld-task-card">
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div className="ld-task-title" style={{ color: 'var(--w-muted)' }}>
-                            Opening Kitchen
+                        </section>
+
+                        {/* Actual 3-way filter bar: Active / Completed / Guides */}
+                        <div className="w-filter-bar ld-filter-bar">
+                          <div className="w-filter-row ld-filter-row">
+                            <button
+                              type="button"
+                              className={`w-filter-btn w-num ld-filter-btn-sm ${workerFilter === 'active' ? 'active' : ''}`}
+                              onClick={() => {
+                                pauseAuto();
+                                setWorkerFilter('active');
+                              }}
+                            >
+                              Active ({workerOpenCount})
+                            </button>
+                            <button
+                              type="button"
+                              className={`w-filter-btn w-num ld-filter-btn-sm ${workerFilter === 'completed' ? 'active' : ''}`}
+                              onClick={() => {
+                                pauseAuto();
+                                setWorkerFilter('completed');
+                              }}
+                            >
+                              Done ({workerDoneCount})
+                            </button>
+                            <button
+                              type="button"
+                              className={`w-filter-btn w-num ld-filter-btn-sm ${workerFilter === 'guides' ? 'active' : ''}`}
+                              onClick={() => {
+                                pauseAuto();
+                                setWorkerFilter('guides');
+                              }}
+                            >
+                              <BookOpen size={10} style={{ marginRight: 2 }} />
+                              Guides
+                            </button>
                           </div>
-                          <div
-                            className="ld-task-meta w-num"
-                            style={{
-                              color: taskStatus === 'approved' ? 'var(--w-green-ink)' : 'var(--w-tab-accent)',
-                            }}
-                          >
-                            {taskStatus === 'approved'
-                              ? 'Approved by manager'
-                              : '3/3 submitted · awaiting review'}
-                          </div>
                         </div>
-                        <span
-                          className="w-btn w-btn-sm w-btn-subtle ld-action-btn"
-                          style={taskStatus === 'approved' ? { color: 'var(--w-green-ink)' } : undefined}
-                        >
-                          {taskStatus === 'approved' ? (
-                            <ShieldCheck size={13} strokeWidth={2.5} />
+
+                        {/* Solid Department-Colored Task Cards (matches real WorkerView) */}
+                        {workerFilter === 'guides' ? (
+                          <div className="ld-view-stack" style={{ gap: 8 }}>
+                            <div className="ld-guide-card">
+                              <span className="ld-guide-icon">
+                                <ChefHat size={15} />
+                              </span>
+                              <div style={{ flex: 1, minWidth: 0 }}>
+                                <div className="ld-guide-title">Butter Chicken Masala</div>
+                                <div className="ld-guide-meta w-num">Curry · 8 items · 25 min</div>
+                              </div>
+                            </div>
+                            <div className="ld-guide-card">
+                              <span className="ld-guide-icon">
+                                <ChefHat size={15} />
+                              </span>
+                              <div style={{ flex: 1, minWidth: 0 }}>
+                                <div className="ld-guide-title">Classic Masala Chai</div>
+                                <div className="ld-guide-meta w-num">Tea Bar · 5 items · 8 min</div>
+                              </div>
+                            </div>
+                          </div>
+                        ) : workerFilter === 'active' ? (
+                          workerOpenCount > 0 ? (
+                            <div
+                              className={`w-task-card dept-solid-card ld-solid-card ${taskStatus === 'redo' ? 'is-overdue-ring' : ''}`}
+                              style={{ background: KITCHEN_COLOR }}
+                            >
+                              <div style={{ flex: 1, minWidth: 0 }}>
+                                <div className="ld-solid-title">
+                                  {taskStatus === 'redo' && (
+                                    <span className="w-redo-badge ld-redo-badge">Redo</span>
+                                  )}
+                                  Opening Kitchen
+                                </div>
+                                <div className="m-meta-line ld-solid-meta w-num">
+                                  Kitchen · {doneCount}/3 steps · Photo
+                                </div>
+                                {taskStatus === 'redo' ? (
+                                  <div className="w-redo-reason-box ld-solid-reason">
+                                    Retake grill photo clearly.
+                                  </div>
+                                ) : (
+                                  <div className="ld-solid-due w-num">
+                                    <Clock size={10} />
+                                    <span>Due 11:00 AM</span>
+                                  </div>
+                                )}
+                                {doneCount > 0 && (
+                                  <div className="w-progress" style={{ marginTop: 6 }}>
+                                    <div className="w-progress-fill" style={{ width: `${pct}%` }} />
+                                  </div>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                className={`w-btn w-btn-subtle w-btn-sm ld-action-btn ${tapTarget === 'w-start' ? 'is-tapping' : ''}`}
+                                onClick={() => {
+                                  pauseAuto();
+                                  setRunnerOpen(true);
+                                }}
+                              >
+                                {taskStatus === 'redo' ? 'Redo' : doneCount > 0 ? 'Continue' : 'Start'}
+                                {tapTarget === 'w-start' && <span className="ld-tap-ring" aria-hidden="true" />}
+                              </button>
+                            </div>
                           ) : (
-                            <Check size={13} strokeWidth={3} />
-                          )}
-                          <span>{taskStatus === 'approved' ? 'Approved' : 'Submitted'}</span>
-                        </span>
+                            <div className="w-card ld-empty-card">
+                              <div className="ld-empty-title">All caught up</div>
+                              <div className="ld-empty-sub">No pending tasks right now.</div>
+                            </div>
+                          )
+                        ) : workerDoneCount > 0 ? (
+                          <div
+                            className="w-task-card dept-solid-card ld-solid-card"
+                            style={{ background: taskStatus === 'approved' ? '#16a34a' : KITCHEN_COLOR }}
+                          >
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <div className="ld-solid-title">Opening Kitchen</div>
+                              <div className="m-meta-line ld-solid-meta w-num">
+                                {taskStatus === 'approved'
+                                  ? 'Approved by manager'
+                                  : '3/3 submitted · awaiting review'}
+                              </div>
+                            </div>
+                            <span className="w-btn w-btn-sm w-btn-subtle ld-action-btn">
+                              {taskStatus === 'approved' ? (
+                                <ShieldCheck size={12} strokeWidth={2.5} />
+                              ) : (
+                                <Check size={12} strokeWidth={3} />
+                              )}
+                              <span>{taskStatus === 'approved' ? 'Approved' : 'Sent'}</span>
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="w-card ld-empty-card">
+                            <div className="ld-empty-title">Nothing completed yet</div>
+                            <div className="ld-empty-sub">Finish a task to submit for review.</div>
+                          </div>
+                        )}
+                      </div>
+                    ) : workerTab === 'query' ? (
+                      <div className="ld-view-stack">
+                        <div className="w-greeting-box ld-greeting">
+                          <h3 className="w-greeting-title ld-greeting-title">Queries</h3>
+                          <p className="w-greeting-sub ld-greeting-sub">Flag issues directly to your manager</p>
+                        </div>
+                        <div className="w-card ld-empty-card">
+                          <div className="ld-empty-title">No open queries</div>
+                          <div className="ld-empty-sub">Report low stock or broken gear in one tap.</div>
+                        </div>
+                      </div>
+                    ) : workerTab === 'attendance' ? (
+                      <div className="ld-view-stack">
+                        <div className="w-greeting-box ld-greeting">
+                          <h3 className="w-greeting-title ld-greeting-title">Attendance</h3>
+                          <p className="w-greeting-sub ld-greeting-sub">Checked in at 09:04 AM</p>
+                        </div>
+                        <div className="ld-two-stats">
+                          <div className="w-card ld-stat-box">
+                            <span>Present</span>
+                            <strong className="w-num" style={{ color: '#065f46' }}>22 days</strong>
+                          </div>
+                          <div className="w-card ld-stat-box">
+                            <span>Leaves</span>
+                            <strong className="w-num">1 day</strong>
+                          </div>
+                        </div>
                       </div>
                     ) : (
-                      <div className="w-card ld-empty-card">
-                        <div className="ld-empty-title">Nothing completed yet</div>
-                        <div className="ld-empty-sub">Finish a task to submit for review.</div>
+                      <div className="ld-view-stack">
+                        <div className="w-greeting-box ld-greeting">
+                          <h3 className="w-greeting-title ld-greeting-title">Raju Nair</h3>
+                          <p className="w-greeting-sub ld-greeting-sub">Line cook · Kitchen</p>
+                        </div>
+                        <div className="ld-two-stats">
+                          <div className="w-card ld-stat-box">
+                            <span>Work rating</span>
+                            <strong style={{ color: 'var(--w-green-ink)' }}>Excellent</strong>
+                          </div>
+                          <div className="w-card ld-stat-box">
+                            <span>Tasks done</span>
+                            <strong className="w-num">148</strong>
+                          </div>
+                        </div>
                       </div>
                     )}
                   </div>
-                ) : workerTab === 'query' ? (
-                  <div className="ld-view-stack">
-                    <div className="w-greeting-box ld-greeting">
-                      <h3 className="w-greeting-title ld-greeting-title">Updates &amp; Query</h3>
-                      <p className="w-greeting-sub ld-greeting-sub">Flag issues directly to your manager</p>
-                    </div>
-                    <div className="w-card ld-empty-card">
-                      <div className="ld-empty-title">No open queries</div>
-                      <div className="ld-empty-sub">Report low stock or broken gear in one tap.</div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="ld-view-stack">
-                    <div className="w-greeting-box ld-greeting">
-                      <h3 className="w-greeting-title ld-greeting-title">Raju Nair</h3>
-                      <p className="w-greeting-sub ld-greeting-sub">Line cook · Main Branch</p>
-                    </div>
-                    <div className="ld-two-stats">
-                      <div className="w-card ld-stat-box">
-                        <span>Work rating</span>
-                        <strong style={{ color: 'var(--w-green-ink)' }}>Excellent</strong>
-                      </div>
-                      <div className="w-card ld-stat-box">
-                        <span>Attendance</span>
-                        <strong className="w-num">22 days</strong>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
 
-              {/* Exact real Floating Frosted Bottom Nav */}
-              <nav className="w-bottom-nav ld-bottom-nav" aria-label="Worker app tabs">
-                <button
-                  type="button"
-                  className={`w-nav-item ld-nav-item ${workerTab === 'tasks' ? 'active' : ''}`}
-                  onClick={() => {
-                    pauseAuto();
-                    setRunnerOpen(false);
-                    setWorkerTab('tasks');
-                  }}
-                >
-                  <ClipboardList size={17} />
-                  <span>Tasks</span>
-                  <span className="w-nav-indicator" aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  className={`w-nav-item ld-nav-item ${workerTab === 'query' ? 'active' : ''}`}
-                  onClick={() => {
-                    pauseAuto();
-                    setRunnerOpen(false);
-                    setWorkerTab('query');
-                  }}
-                >
-                  <MessageSquare size={17} />
-                  <span>Query</span>
-                  <span className="w-nav-indicator" aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  className={`w-nav-item ld-nav-item ${workerTab === 'profile' ? 'active' : ''}`}
-                  onClick={() => {
-                    pauseAuto();
-                    setRunnerOpen(false);
-                    setWorkerTab('profile');
-                  }}
-                >
-                  <User size={17} />
-                  <span>Profile</span>
-                  <span className="w-nav-indicator" aria-hidden="true" />
-                </button>
-              </nav>
+                  {/* Exact 4-tab Floating Frosted Bottom Nav */}
+                  <nav className="w-bottom-nav ld-bottom-nav" aria-label="Worker app tabs">
+                    <button
+                      type="button"
+                      className={`w-nav-item ld-nav-item ${workerTab === 'tasks' ? 'active' : ''}`}
+                      onClick={() => {
+                        pauseAuto();
+                        setWorkerTab('tasks');
+                      }}
+                    >
+                      <ClipboardList size={16} />
+                      <span>Tasks</span>
+                      <span className="w-nav-indicator" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      className={`w-nav-item ld-nav-item ${workerTab === 'query' ? 'active' : ''}`}
+                      onClick={() => {
+                        pauseAuto();
+                        setWorkerTab('query');
+                      }}
+                    >
+                      <MessageSquare size={16} />
+                      <span>Query</span>
+                      <span className="w-nav-indicator" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      className={`w-nav-item ld-nav-item ${workerTab === 'attendance' ? 'active' : ''}`}
+                      onClick={() => {
+                        pauseAuto();
+                        setWorkerTab('attendance');
+                      }}
+                    >
+                      <CalendarCheck2 size={16} />
+                      <span>Log</span>
+                      <span className="w-nav-indicator" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      className={`w-nav-item ld-nav-item ${workerTab === 'profile' ? 'active' : ''}`}
+                      onClick={() => {
+                        pauseAuto();
+                        setWorkerTab('profile');
+                      }}
+                    >
+                      <User size={16} />
+                      <span>Profile</span>
+                      <span className="w-nav-indicator" aria-hidden="true" />
+                    </button>
+                  </nav>
+                </>
+              )}
             </div>
             <div className="ld-home-bar" aria-hidden="true" />
           </div>
@@ -625,7 +699,7 @@ export default function LiveDemoPhones({ brandName = 'Churmuri Task' }) {
           <div className={`ld-sync-dot ${scene === 4 || scene === 6 ? 'is-pulse' : ''}`} />
         </div>
 
-        {/* ================= MANAGER PHONE (EXACT .w-app + .m-topbar UI) ================= */}
+        {/* ================= MANAGER PHONE (MATCHES ACTUAL ManagerView) ================= */}
         <div className={`ld-col ${mobileFocus === 'worker' ? 'is-mobile-hidden' : ''}`}>
           <div className="ld-caption">Manager app · Priya</div>
           <div className="ld-phone">
@@ -636,13 +710,14 @@ export default function LiveDemoPhones({ brandName = 'Churmuri Task' }) {
             </div>
 
             <div className="ld-screen w-app w-theme-tasks">
-              {/* Real push notification banner inside Manager phone */}
+              {/* Push notification banner */}
               {managerPush && (
                 <div
                   key={managerPush.id}
                   className={`sop-push-banner ld-push ${managerPush.variant}`}
                   onClick={() => {
                     setManagerPush(null);
+                    setManagerTab('today');
                     setManagerFilter('completed');
                     setReviewOpen(true);
                   }}
@@ -657,76 +732,111 @@ export default function LiveDemoPhones({ brandName = 'Churmuri Task' }) {
                 </div>
               )}
 
-              {/* Main Area */}
-              <div className="ld-main">
-                {reviewOpen ? (
-                  <div className="ld-runner">
-                    <button
-                      type="button"
-                      className="ld-back-btn"
-                      onClick={() => {
-                        pauseAuto();
-                        setReviewOpen(false);
+              {/* Exact solid-hero Review Modal Sheet (matches CompletionViewer in TodayProgress.jsx) */}
+              {reviewOpen && (
+                <div className="ld-review-overlay" onClick={() => { pauseAuto(); setReviewOpen(false); }}>
+                  <div className="ld-review-sheet" onClick={(e) => e.stopPropagation()}>
+                    <div
+                      className="ld-review-hero"
+                      style={{
+                        background:
+                          taskStatus === 'approved'
+                            ? '#16a34a'
+                            : taskStatus === 'redo'
+                            ? '#dc2626'
+                            : KITCHEN_COLOR,
                       }}
                     >
-                      <ChevronLeft size={16} />
-                      <span>Back to review</span>
-                    </button>
-
-                    <div className="ld-runner-card w-card">
-                      <div className="ld-runner-title">Opening Kitchen</div>
-                      <div className="ld-runner-meta w-num">Raju Nair · 3/3 steps · 9:05 AM</div>
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div className="ld-review-kicker">
+                          {taskStatus === 'approved'
+                            ? 'Approved'
+                            : taskStatus === 'redo'
+                            ? 'Redo requested'
+                            : 'Awaiting review · 9:05 AM'}
+                        </div>
+                        <div className="ld-review-title">Opening Kitchen</div>
+                        <div className="ld-review-sub">Kitchen · Raju Nair</div>
+                      </div>
+                      <button
+                        type="button"
+                        className="ld-review-close"
+                        onClick={() => {
+                          pauseAuto();
+                          setReviewOpen(false);
+                        }}
+                        aria-label="Close review"
+                      >
+                        <X size={15} />
+                      </button>
                     </div>
 
-                    <div className="ld-proof-list">
+                    <div className="ld-review-body">
                       <div className="ld-proof-row">
-                        <Check size={13} color="#16a34a" strokeWidth={3} />
+                        <span className="ld-proof-ok"><Check size={11} strokeWidth={3} /></span>
                         <span>Gas &amp; hood vents checked</span>
                       </div>
                       <div className="ld-proof-row">
-                        <Check size={13} color="#16a34a" strokeWidth={3} />
+                        <span className="ld-proof-ok"><Check size={11} strokeWidth={3} /></span>
                         <span>Walk-in chiller temp</span>
                         <strong className="w-num">3.5°C</strong>
                       </div>
                       <div className="ld-proof-row">
-                        <Check size={13} color="#16a34a" strokeWidth={3} />
+                        <span className="ld-proof-ok"><Check size={11} strokeWidth={3} /></span>
                         <span>Grill photo proof</span>
                         <span className="ld-step-pill is-green">
-                          <Camera size={11} />
+                          <Camera size={10} />
                           <span>Verified</span>
                         </span>
                       </div>
-                    </div>
 
-                    <div className="ld-review-actions">
-                      <button
-                        type="button"
-                        className="w-btn w-btn-danger ld-half-btn"
-                        onClick={handleManualRedo}
-                      >
-                        <XCircle size={14} />
-                        <span>Redo</span>
-                      </button>
-                      <button
-                        type="button"
-                        className={`w-btn w-btn-green ld-half-btn ${tapTarget === 'm-approve' ? 'is-tapping' : ''}`}
-                        onClick={handleManualApprove}
-                      >
-                        <ShieldCheck size={14} />
-                        <span>Approve</span>
-                        {tapTarget === 'm-approve' && <span className="ld-tap-ring" aria-hidden="true" />}
-                      </button>
+                      <div className="ld-review-actions">
+                        <button
+                          type="button"
+                          className="review-pill-btn is-reject ld-pill-btn"
+                          onClick={handleManualRedo}
+                        >
+                          <XCircle size={13} />
+                          <span>Redo</span>
+                        </button>
+                        <button
+                          type="button"
+                          className={`review-pill-btn is-approve ld-pill-btn ${tapTarget === 'm-approve' ? 'is-tapping' : ''}`}
+                          onClick={handleManualApprove}
+                        >
+                          <ShieldCheck size={13} />
+                          <span>Approve</span>
+                          {tapTarget === 'm-approve' && <span className="ld-tap-ring" aria-hidden="true" />}
+                        </button>
+                      </div>
                     </div>
                   </div>
-                ) : managerTab === 'today' ? (
+                </div>
+              )}
+
+              {/* Main Area */}
+              <div className="ld-main">
+                {managerTab === 'today' ? (
                   <div className="ld-view-stack">
-                    {/* Exact real Greeting Box */}
+                    {/* Greeting */}
                     <section className="w-greeting-box ld-greeting">
                       <h3 className="w-greeting-title ld-greeting-title">Good morning, Priya</h3>
-                      <p className="w-greeting-sub ld-greeting-sub">Today · Main Branch</p>
+                      <p className="w-greeting-sub ld-greeting-sub">Today&apos;s shift overview</p>
                     </section>
 
-                    {/* Exact real Pending / Review / Approved filter bar */}
+                    {/* Bold Solid Summary Tiles (matches real app Home metric cards) */}
+                    <div className="ld-solid-stats-row">
+                      <div className="ld-solid-stat" style={{ background: KITCHEN_COLOR }}>
+                        <span>Review</span>
+                        <strong className="w-num">{mgrReviewCount}</strong>
+                      </div>
+                      <div className="ld-solid-stat" style={{ background: '#111317' }}>
+                        <span>Approved</span>
+                        <strong className="w-num">{mgrApprovedCount}</strong>
+                      </div>
+                    </div>
+
+                    {/* Filter bar */}
                     <div className="w-filter-bar ld-filter-bar">
                       <div className="w-filter-row ld-filter-row">
                         <button
@@ -761,20 +871,25 @@ export default function LiveDemoPhones({ brandName = 'Churmuri Task' }) {
                         </button>
                       </div>
                       <span className="w-checkin-icon-btn w-report-icon-btn ld-report-btn" aria-hidden="true">
-                        <BarChart3 size={14} />
+                        <BarChart3 size={13} />
                       </span>
                     </div>
 
-                    {/* Active list row */}
+                    {/* Solid Department-Colored Task Card */}
                     {managerFilter === 'pending' ? (
                       mgrPendingCount > 0 ? (
-                        <div className={`w-task-card ld-task-card ${taskStatus === 'redo' ? 'is-overdue' : ''}`}>
+                        <div
+                          className={`w-task-card dept-solid-card ld-solid-card ${taskStatus === 'redo' ? 'is-overdue-ring' : ''}`}
+                          style={{ background: KITCHEN_COLOR }}
+                        >
                           <div style={{ flex: 1, minWidth: 0 }}>
-                            <div className="ld-task-title">
-                              {taskStatus === 'redo' && <span className="w-redo-badge ld-redo-badge">Redo</span>}
+                            <div className="ld-solid-title">
+                              {taskStatus === 'redo' && (
+                                <span className="w-redo-badge ld-redo-badge">Redo</span>
+                              )}
                               Opening Kitchen
                             </div>
-                            <div className="m-meta-line ld-task-meta w-num">
+                            <div className="m-meta-line ld-solid-meta w-num">
                               Kitchen · Raju Nair · {doneCount}/3 steps
                             </div>
                             <div className="w-progress" style={{ marginTop: 6 }}>
@@ -791,21 +906,22 @@ export default function LiveDemoPhones({ brandName = 'Churmuri Task' }) {
                     ) : managerFilter === 'completed' ? (
                       mgrReviewCount > 0 ? (
                         <div
-                          className={`w-task-card is-done ld-task-card is-clickable ${tapTarget === 'm-open-review' ? 'is-tapping' : ''}`}
+                          className={`w-task-card dept-solid-card ld-solid-card is-clickable ${tapTarget === 'm-open-review' ? 'is-tapping' : ''}`}
+                          style={{ background: KITCHEN_COLOR }}
                           onClick={() => {
                             pauseAuto();
                             setReviewOpen(true);
                           }}
                         >
                           <div style={{ flex: 1, minWidth: 0 }}>
-                            <div className="ld-task-title">Opening Kitchen</div>
-                            <div className="m-meta-line ld-task-meta w-num" style={{ color: 'var(--w-tab-accent)' }}>
+                            <div className="ld-solid-title">Opening Kitchen</div>
+                            <div className="m-meta-line ld-solid-meta w-num">
                               Kitchen · Raju · Ready to review
                             </div>
                           </div>
                           <button
                             type="button"
-                            className="w-btn w-btn-blue w-btn-sm ld-action-btn"
+                            className="w-btn w-btn-subtle w-btn-sm ld-action-btn"
                             onClick={(e) => {
                               e.stopPropagation();
                               pauseAuto();
@@ -823,21 +939,19 @@ export default function LiveDemoPhones({ brandName = 'Churmuri Task' }) {
                         </div>
                       )
                     ) : mgrApprovedCount > 0 ? (
-                      <div className="w-task-card is-done ld-task-card">
+                      <div
+                        className="w-task-card dept-solid-card ld-solid-card"
+                        style={{ background: '#16a34a' }}
+                      >
                         <div style={{ flex: 1, minWidth: 0 }}>
-                          <div className="ld-task-title" style={{ color: 'var(--w-muted)' }}>
-                            Opening Kitchen
-                          </div>
-                          <div className="m-meta-line ld-task-meta w-num" style={{ color: 'var(--w-green-ink)' }}>
+                          <div className="ld-solid-title">Opening Kitchen</div>
+                          <div className="m-meta-line ld-solid-meta w-num">
                             Kitchen · Raju Nair · Approved
                           </div>
                         </div>
-                        <span
-                          className="w-btn w-btn-sm w-btn-subtle ld-action-btn"
-                          style={{ color: '#ffffff', background: '#16a34a', borderColor: '#16a34a' }}
-                        >
-                          <ShieldCheck size={13} strokeWidth={2.6} />
-                          <span>Approved</span>
+                        <span className="w-btn w-btn-sm w-btn-subtle ld-action-btn">
+                          <ShieldCheck size={12} strokeWidth={2.6} />
+                          <span>Done</span>
                         </span>
                       </div>
                     ) : (
@@ -847,23 +961,74 @@ export default function LiveDemoPhones({ brandName = 'Churmuri Task' }) {
                       </div>
                     )}
                   </div>
+                ) : managerTab === 'sops' ? (
+                  <div className="ld-view-stack">
+                    <div className="ld-mini-toolbar">
+                      <strong>SOPs</strong>
+                      <div className="ld-mini-pills">
+                        <span className="ld-mini-chip"><BookOpen size={10} /> Guides</span>
+                        <span className="ld-mini-chip"><Layers size={10} /> Templates</span>
+                      </div>
+                    </div>
+                    <div className="w-task-card dept-solid-card ld-solid-card" style={{ background: KITCHEN_COLOR }}>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div className="ld-solid-title">Opening Kitchen</div>
+                        <div className="m-meta-line ld-solid-meta w-num">Daily · 3 steps · Photo</div>
+                      </div>
+                    </div>
+                    <div className="w-task-card dept-solid-card ld-solid-card" style={{ background: SERVICE_COLOR }}>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div className="ld-solid-title">Cash Float Count</div>
+                        <div className="m-meta-line ld-solid-meta w-num">Daily · 4 steps · Cash</div>
+                      </div>
+                    </div>
+                    <div className="w-task-card dept-solid-card ld-solid-card" style={{ background: CLEANING_COLOR }}>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div className="ld-solid-title">FSSAI Hygiene Check</div>
+                        <div className="m-meta-line ld-solid-meta w-num">Daily · 4 steps · Photo</div>
+                      </div>
+                    </div>
+                  </div>
+                ) : managerTab === 'tasks' ? (
+                  <div className="ld-view-stack">
+                    <div className="w-greeting-box ld-greeting">
+                      <h3 className="w-greeting-title ld-greeting-title">Tasks</h3>
+                      <p className="w-greeting-sub ld-greeting-sub">Monitor every shift across branches</p>
+                    </div>
+                    <div className="w-task-card dept-solid-card ld-solid-card" style={{ background: SERVICE_COLOR }}>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div className="ld-solid-title">Opening Cash Count</div>
+                        <div className="m-meta-line ld-solid-meta w-num">Service · Ananya · 4/4 done</div>
+                      </div>
+                    </div>
+                    <div className="w-task-card dept-solid-card ld-solid-card" style={{ background: CLEANING_COLOR }}>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div className="ld-solid-title">Restroom Sanitization</div>
+                        <div className="m-meta-line ld-solid-meta w-num">Cleaning · Every 2h</div>
+                      </div>
+                    </div>
+                  </div>
                 ) : (
                   <div className="ld-view-stack">
                     <div className="w-greeting-box ld-greeting">
-                      <h3 className="w-greeting-title ld-greeting-title">
-                        {managerTab === 'sops' ? 'SOP Templates' : managerTab === 'inbox' ? 'Updates' : 'Team'}
-                      </h3>
-                      <p className="w-greeting-sub ld-greeting-sub">Live synced with every outlet</p>
+                      <h3 className="w-greeting-title ld-greeting-title">Team</h3>
+                      <p className="w-greeting-sub ld-greeting-sub">5 staff checked in</p>
                     </div>
-                    <div className="w-card ld-empty-card">
-                      <div className="ld-empty-title">Main Branch</div>
-                      <div className="ld-empty-sub">Switch back to Today to review live tasks.</div>
+                    <div className="ld-two-stats">
+                      <div className="w-card ld-stat-box">
+                        <span>On duty</span>
+                        <strong className="w-num" style={{ color: '#065f46' }}>5</strong>
+                      </div>
+                      <div className="w-card ld-stat-box">
+                        <span>On lunch</span>
+                        <strong className="w-num">1</strong>
+                      </div>
                     </div>
                   </div>
                 )}
               </div>
 
-              {/* Exact real Manager Bottom Nav */}
+              {/* Exact 4-tab Manager Bottom Nav (Home / Tasks / Team / SOPs) */}
               <nav className="w-bottom-nav is-manager ld-bottom-nav" aria-label="Manager app tabs">
                 <button
                   type="button"
@@ -874,35 +1039,22 @@ export default function LiveDemoPhones({ brandName = 'Churmuri Task' }) {
                     setManagerTab('today');
                   }}
                 >
-                  <LayoutDashboard size={16} />
-                  <span>Today</span>
+                  <LayoutGrid size={16} />
+                  <span>Home</span>
                   {mgrReviewCount > 0 && <span className="m-nav-badge w-num ld-badge">{mgrReviewCount}</span>}
                   <span className="w-nav-indicator" aria-hidden="true" />
                 </button>
                 <button
                   type="button"
-                  className={`w-nav-item ld-nav-item ${managerTab === 'sops' ? 'active' : ''}`}
+                  className={`w-nav-item ld-nav-item ${managerTab === 'tasks' ? 'active' : ''}`}
                   onClick={() => {
                     pauseAuto();
                     setReviewOpen(false);
-                    setManagerTab('sops');
+                    setManagerTab('tasks');
                   }}
                 >
-                  <ClipboardList size={16} />
-                  <span>SOPs</span>
-                  <span className="w-nav-indicator" aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  className={`w-nav-item ld-nav-item ${managerTab === 'inbox' ? 'active' : ''}`}
-                  onClick={() => {
-                    pauseAuto();
-                    setReviewOpen(false);
-                    setManagerTab('inbox');
-                  }}
-                >
-                  <Inbox size={16} />
-                  <span>Updates</span>
+                  <ClipboardCheck size={16} />
+                  <span>Tasks</span>
                   <span className="w-nav-indicator" aria-hidden="true" />
                 </button>
                 <button
@@ -916,6 +1068,19 @@ export default function LiveDemoPhones({ brandName = 'Churmuri Task' }) {
                 >
                   <Users size={16} />
                   <span>Team</span>
+                  <span className="w-nav-indicator" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className={`w-nav-item ld-nav-item ${managerTab === 'sops' ? 'active' : ''}`}
+                  onClick={() => {
+                    pauseAuto();
+                    setReviewOpen(false);
+                    setManagerTab('sops');
+                  }}
+                >
+                  <ClipboardList size={16} />
+                  <span>SOPs</span>
                   <span className="w-nav-indicator" aria-hidden="true" />
                 </button>
               </nav>
