@@ -54,6 +54,7 @@ import StaffLogsPage from '../components/StaffLogsPage.jsx';
 import { isWorkerArchived, WORKER_ARCHIVE_EVENT } from '../lib/workerArchive.js';
 import { isSopScheduledForDate } from '../lib/sopEngine.js';
 import { isRecipeSop } from '../lib/recipes.js';
+import PwaInstallBanner from '../components/PwaInstallBanner.jsx';
 
 const TAB_ORDER = ['today', 'tasks', 'team', 'sops'];
 
@@ -1261,6 +1262,8 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
                       <span>Reports</span>
                     </button>
                   </section>
+
+                  <PwaInstallBanner compact />
 
                   {/* Split Hero Card: % Checked in + % Tasks done */}
                   <section className="own-split-hero">

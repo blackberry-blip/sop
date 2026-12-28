@@ -17037,3 +17037,333 @@ select.obm-input {
     padding: 32px 24px 22px;
   }
 }
+
+/* ================================================================
+   SOP Report Stacked Breakdown Bars & Needs Attention Panel
+   ================================================================ */
+.rpt-sop-overall-bar {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rpt-stack-bar {
+  width: 100%;
+  display: flex;
+  border-radius: 999px;
+  overflow: hidden;
+  background: #e5e7eb;
+  gap: 1.5px;
+}
+
+.rpt-stack-seg {
+  height: 100%;
+  min-width: 3px;
+  transition: width 0.25s ease;
+}
+
+.rpt-stack-seg.is-ontime {
+  background: #16a34a;
+}
+
+.rpt-stack-seg.is-late {
+  background: #d97706;
+}
+
+.rpt-stack-seg.is-flex {
+  background: #64748b;
+}
+
+.rpt-stack-seg.is-pending {
+  background: #e2e8f0;
+}
+
+.rpt-stack-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--w-muted);
+}
+
+.rpt-stack-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.rpt-leg-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  display: inline-block;
+}
+
+.rpt-leg-dot.is-ontime {
+  background: #16a34a;
+}
+
+.rpt-leg-dot.is-late {
+  background: #d97706;
+}
+
+.rpt-leg-dot.is-flex {
+  background: #64748b;
+}
+
+.rpt-leg-dot.is-pending {
+  background: #cbd5e1;
+}
+
+.rpt-attention-panel {
+  border-color: #fde68a;
+  background: #fffdf5;
+}
+
+.rpt-sop-bar-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.rpt-sop-bar-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 13px 0;
+  border-top: 1px solid rgba(20, 20, 20, 0.07);
+}
+
+.rpt-sop-bar-item:first-child {
+  border-top: none;
+  padding-top: 2px;
+}
+
+.rpt-sop-bar-item:last-child {
+  padding-bottom: 2px;
+}
+
+.rpt-sop-bar-item.is-compact {
+  padding: 10px 0;
+  gap: 6px;
+}
+
+.rpt-sop-bar-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.rpt-sop-bar-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.rpt-sop-bar-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: #141414;
+  line-height: 1.3;
+  display: block;
+}
+
+.rpt-sop-bar-sub {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--w-muted);
+  margin-top: 2px;
+  display: block;
+}
+
+.rpt-sop-bar-counts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.rpt-sop-bar-total {
+  margin-left: auto;
+  color: #52524e;
+  font-weight: 800;
+}
+
+/* ================================================================
+   PWA / iPhone Install Banner & Visual 3-Step Guide
+   ================================================================ */
+.pwa-install-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 12px;
+  margin-bottom: 12px;
+  border-radius: 16px;
+  background: #141414;
+  color: #ffffff;
+}
+
+.pwa-install-banner.is-compact {
+  padding: 10px 11px;
+  border-radius: 15px;
+}
+
+.pwa-install-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.pwa-install-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.pwa-install-title {
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.pwa-install-sub {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.78);
+  line-height: 1.3;
+  margin-top: 1px;
+}
+
+.pwa-install-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 11px;
+  border-radius: 10px;
+  border: none;
+  background: #f1522a;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.pwa-install-close {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.65);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.pwa-ios-sheet {
+  max-width: 400px;
+}
+
+.pwa-ios-warn {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  margin-bottom: 12px;
+}
+
+.pwa-ios-modal-card {
+  background: rgba(20, 20, 20, 0.045);
+  border: 1px solid rgba(20, 20, 20, 0.12);
+  border-radius: 14px;
+  padding: 12px 13px;
+}
+
+.pwa-ios-modal-title {
+  font-size: 13px;
+  font-weight: 900;
+  color: #141414;
+  margin-bottom: 9px;
+}
+
+.pwa-ios-steps {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pwa-ios-steps.is-tight {
+  margin-bottom: 0;
+  gap: 8px;
+}
+
+.pwa-ios-steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.pwa-ios-step-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid rgba(20, 20, 20, 0.12);
+  color: #141414;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.pwa-ios-steps.is-tight .pwa-ios-step-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+}
+
+.pwa-ios-steps li strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 800;
+  color: #141414;
+  line-height: 1.25;
+}
+
+.pwa-ios-steps li span {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  color: #52524e;
+  line-height: 1.35;
+  margin-top: 1px;
+}
+
+.pwa-ios-note {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #6b7280;
+  text-align: center;
+  margin-bottom: 12px;
+}
+

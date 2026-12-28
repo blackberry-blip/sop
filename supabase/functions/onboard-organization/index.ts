@@ -63,6 +63,20 @@ Deno.serve(async (req) => {
   });
 
   try {
+    // Rate limit: 5 signups per IP and 50 in total per hour. Fails closed.
+    const ip = (req.headers.get("x-forwarded-for") || "unknown").split(",")[0].trim();
+    const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    const count = () => adminClient.from("signup_attempts")
+      .select("id", { count: "exact", head: true }).gte("created_at", since);
+    const [mine, all] = await Promise.all([count().eq("ip", ip), count()]);
+    const { error: logErr } = await adminClient.from("signup_attempts").insert({ ip });
+    if (mine.error || all.error || logErr) {
+      return json({ error: "Signup is temporarily unavailable." }, 503);
+    }
+    if ((mine.count ?? 0) >= 5 || (all.count ?? 0) >= 50) {
+      return json({ error: "Too many signup attempts. Try again in an hour." }, 429);
+    }
+
     const body = await req.json();
 
     const orgName = cleanText(body?.orgName, 120);

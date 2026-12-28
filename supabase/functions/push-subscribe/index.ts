@@ -84,6 +84,17 @@ Deno.serve(async (req) => {
     const action = String(body?.action || "status");
     const vapid = getVapidConfig();
 
+    // Staff can trigger at most 10 notifications a minute. Fails closed.
+    if (caller.role === "worker" && action.startsWith("notify_")) {
+      const since = new Date(Date.now() - 60_000).toISOString();
+      const { count, error: countErr } = await adminClient.from("push_attempts")
+        .select("user_id", { count: "exact", head: true }).eq("user_id", caller.id).gte("at", since);
+      const { error: logErr } = await adminClient.from("push_attempts").insert({ user_id: caller.id });
+      if (countErr || logErr || (count ?? 0) >= 10) {
+        return json({ error: "Too many notifications. Try again shortly." }, 429);
+      }
+    }
+
     if (action === "status") {
       const { count } = await adminClient
         .from("push_subscriptions")
@@ -698,8 +709,18 @@ Deno.serve(async (req) => {
       }
 
       const eventType = body?.eventType === "checkout" ? "checkout" : "checkin";
-      const eventIso = typeof body?.eventTime === "string" && body.eventTime ? body.eventTime : new Date().toISOString();
-      const eventDate = Number.isNaN(Date.parse(eventIso)) ? new Date() : new Date(eventIso);
+      // Only announce an attendance event that really happened in the last 5 minutes
+      const timeColumn = eventType === "checkout" ? "checked_out_at" : "checked_in_at";
+      const { data: log } = await adminClient.from("attendance_logs")
+        .select("checked_in_at, checked_out_at").eq("worker_id", caller.id)
+        .gte(timeColumn, new Date(Date.now() - 5 * 60_000).toISOString())
+        .limit(1).maybeSingle();
+      // a repeat check-in keeps the first check-in time, so accept a recently reopened shift
+      const reopened = !log && eventType === "checkin" && (await adminClient.from("attendance_logs")
+        .select("id").eq("worker_id", caller.id).is("checked_out_at", null)
+        .gte("checked_in_at", new Date(Date.now() - 24 * 3600_000).toISOString()).limit(1)).data?.length;
+      if (!log && !reopened) return json({ error: "No matching attendance record" }, 404);
+      const eventDate = log ? new Date((log as Record<string, string>)[timeColumn]) : new Date();
       const fallbackTz = isValidTimezone(body?.timezone) ? body.timezone : "UTC";
       const outletId = typeof body?.outletId === "string" ? body.outletId.trim() : "";
 

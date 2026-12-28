@@ -75,7 +75,7 @@ export default function WorkerCheckInModal({
       setErrorMsg('');
 
       const dayKey = todayKey();
-      const check = verifyDailyQrInput(rawValue, outlets, dayKey);
+      const check = await verifyDailyQrInput(rawValue, outlets);
       if (!check.ok) {
         verifyingRef.current = false;
         setBusy(false);
@@ -195,6 +195,7 @@ export default function WorkerCheckInModal({
         lng,
         distanceMeters,
         method: check.method,
+        code: rawValue,
       });
 
       if (error) {

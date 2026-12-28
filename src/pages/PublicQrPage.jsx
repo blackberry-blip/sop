@@ -1,3 +1,4 @@
+import { useOutletQr } from '../lib/useOutletQr.js';
 import { useEffect, useMemo, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import QRCode from 'qrcode';
@@ -8,8 +9,6 @@ import {
   QR_ROTATION_SECONDS,
   getRotationSlot,
   getSecondsUntilNextRotation,
-  getDailyCode6,
-  getDailyQrPayload,
 } from '../lib/attendance.js';
 import { applyThemeColor, TAB_THEME_COLORS } from '../lib/themeColor.js';
 
@@ -84,8 +83,7 @@ export default function PublicQrPage({ routeOutletId = '' }) {
   const today = useMemo(() => todayKey(), [tick]);
   const slot = getRotationSlot(tick);
   const secondsLeft = getSecondsUntilNextRotation(tick);
-  const code6 = useMemo(() => getDailyCode6(outletId, today, slot), [outletId, today, slot]);
-  const qrPayload = useMemo(() => getDailyQrPayload(outletId, today, slot), [outletId, today, slot]);
+  const { code6, qrPayload, displayKey } = useOutletQr(outletId, new URLSearchParams(window.location.search).get('key'));
 
   useEffect(() => {
     QRCode.toDataURL(qrPayload, {

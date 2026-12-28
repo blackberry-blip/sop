@@ -113,6 +113,7 @@ import WorkerQueryTab from '../components/WorkerQueryTab.jsx';
 import WorkerAttendanceTab from '../components/WorkerAttendanceTab.jsx';
 import WorkerCheckInModal from '../components/WorkerCheckInModal.jsx';
 import PushNotificationsModal from '../components/PushNotificationsModal.jsx';
+import PwaInstallBanner from '../components/PwaInstallBanner.jsx';
 import LunchCountdownCard from '../components/LunchCountdownCard.jsx';
 import WorkPassportCard from '../components/WorkPassportCard.jsx';
 import VerifiedBadge from '../components/VerifiedBadge.jsx';
@@ -1704,6 +1705,7 @@ export default function WorkerView() {
             <div key={tab} className={`w-tab-panel ${slideDir}`}>
               {tab === 'tasks' && (
                 <div>
+                  <PwaInstallBanner compact />
                   {/* Big Rounded Lunch Break Countdown Clock */}
                   <LunchCountdownCard
                     status={lunchStatus}

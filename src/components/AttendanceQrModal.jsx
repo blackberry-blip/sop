@@ -1,3 +1,4 @@
+import { useOutletQr } from '../lib/useOutletQr.js';
 import { useEffect, useState, useMemo } from 'react';
 import QRCode from 'qrcode';
 import { X, MapPin, Check, RefreshCw, Crosshair, Copy, ExternalLink, Link2 } from 'lucide-react';
@@ -6,8 +7,6 @@ import {
   QR_ROTATION_SECONDS,
   getRotationSlot,
   getSecondsUntilNextRotation,
-  getDailyCode6,
-  getDailyQrPayload,
   getCurrentPositionPromise,
   listAttendanceLogs,
   ATTENDANCE_CHANGED_EVENT,
@@ -42,17 +41,17 @@ export default function AttendanceQrModal({
   const slot = getRotationSlot(tick);
   const secondsLeft = getSecondsUntilNextRotation(tick);
   const outletId = outlet?.id || 'main';
-  const code6 = useMemo(() => getDailyCode6(outletId, today, slot), [outletId, today, slot]);
-  const qrPayload = useMemo(() => getDailyQrPayload(outletId, today, slot), [outletId, today, slot]);
+  const { code6, qrPayload, displayKey } = useOutletQr(outletId);
 
   const publicQrUrl = useMemo(() => {
     if (typeof window === 'undefined') return '';
     const params = new URLSearchParams();
     if (outlet?.name) params.set('name', outlet.name);
     if (restaurantName) params.set('org', restaurantName);
+    if (displayKey) params.set('key', displayKey);
     const qs = params.toString();
     return `${window.location.origin}/qr/${encodeURIComponent(outletId)}${qs ? `?${qs}` : ''}`;
-  }, [outletId, outlet?.name, restaurantName]);
+  }, [outletId, outlet?.name, restaurantName, displayKey]);
 
   const copyPublicLink = async () => {
     if (!publicQrUrl) return;

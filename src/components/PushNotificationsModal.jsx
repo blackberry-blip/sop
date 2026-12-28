@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { X, Bell, BellOff, Check, Smartphone } from 'lucide-react';
+import { X, Bell, BellOff, Check, Share, PlusSquare } from 'lucide-react';
 import {
   DEFAULT_NOTIFICATION_PREFS,
   detectDeviceTimezone,
@@ -139,25 +139,39 @@ export default function PushNotificationsModal({ open, onClose, userId, restaura
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             {iosNeedsInstall && (
-              <div
-                style={{
-                  background: 'rgba(20, 20, 20, 0.06)',
-                  border: '1px solid rgba(20, 20, 20, 0.14)',
-                  color: '#141414',
-                  borderRadius: 12,
-                  padding: '10px 12px',
-                  fontSize: 13,
-                  fontWeight: 700,
-                  display: 'flex',
-                  gap: 9,
-                  alignItems: 'flex-start',
-                }}
-              >
-                <Smartphone size={16} style={{ flexShrink: 0, marginTop: 2 }} />
-                <span>
-                  On iPhone/iPad, tap <strong>Share &rarr; Add to Home Screen</strong> first, then
-                  open Churmuri Task from your Home Screen to turn on push alerts.
-                </span>
+              <div className="pwa-ios-modal-card">
+                <div className="pwa-ios-modal-title">
+                  Turn on alerts on iPhone / iPad
+                </div>
+                <ol className="pwa-ios-steps is-tight">
+                  <li>
+                    <span className="pwa-ios-step-icon" aria-hidden="true">
+                      <Share size={15} />
+                    </span>
+                    <div>
+                      <strong>1. Tap Share</strong>
+                      <span>In Safari&apos;s bottom bar (iOS 16.4+ required).</span>
+                    </div>
+                  </li>
+                  <li>
+                    <span className="pwa-ios-step-icon" aria-hidden="true">
+                      <PlusSquare size={15} />
+                    </span>
+                    <div>
+                      <strong>2. Add to Home Screen</strong>
+                      <span>Scroll down and tap <strong>Add</strong>.</span>
+                    </div>
+                  </li>
+                  <li>
+                    <span className="pwa-ios-step-icon" aria-hidden="true">
+                      <Bell size={15} />
+                    </span>
+                    <div>
+                      <strong>3. Open from Home Screen</strong>
+                      <span>Come back here to enable push reminders.</span>
+                    </div>
+                  </li>
+                </ol>
               </div>
             )}
 

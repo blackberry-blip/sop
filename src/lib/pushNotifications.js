@@ -32,7 +32,9 @@ export function isPushSupported() {
 export function isIosBrowserTab() {
   if (typeof window === 'undefined') return false;
   const ua = String(navigator.userAgent || '').toLowerCase();
-  const isIos = /iphone|ipad|ipod/.test(ua);
+  const isIos =
+    /iphone|ipad|ipod/.test(ua) ||
+    (/macintosh/.test(ua) && Number(navigator.maxTouchPoints || 0) > 1);
   const isStandalone =
     window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
   return isIos && !isStandalone;

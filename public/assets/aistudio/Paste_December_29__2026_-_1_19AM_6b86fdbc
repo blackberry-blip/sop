@@ -1,0 +1,847 @@
+# Task: apply security fixes to the SOP-Fast codebase (Vite + React + Supabase)
+
+## Rules
+1. Apply EVERY item below. Copy SQL and code exactly; do not rewrite, "improve" or shorten it.
+2. Create new files with the full content given. For existing files apply the unified diffs (`-` remove, `+` add).
+3. If a diff does not match because my code has changed, keep the same behaviour, and tell me which hunk you adapted. If unsure, stop and ask.
+4. Do not edit old migrations. Do not change anything not listed here.
+5. Never put the service role key in frontend code.
+
+## What this fixes
+- Staff could set their own task review status; evidence changed after approval now resets it
+- Cross-business access on task_responses and task_instances
+- Attendance history editable; QR code forgeable (now generated and checked on the server)
+- Owners could change their own plan; staff could approve their own leave
+- Unlimited signups; browser-side account creation fallback
+- Staff could read others' leave reasons (also copied into handovers)
+- Unthrottled / fake attendance notifications
+- Task and attendance dates trusted the phone
+- Handover updates too open; reference file uploads blocked by storage rules
+- react-router-dom vulnerability
+
+## Order
+A) new files  B) edits  C) `npm install react-router-dom@^7` (and `bun install` if Bun is used)  D) `npm run build`  E) deploy to STAGING  F) tests
+
+## A) New files
+
+### `supabase/migrations/20261229000000_security_fixes.sql`
+```sql
+-- Security fixes. Triggers skip trusted server calls (service role / SQL editor: auth.uid() is null).
+begin;
+
+-- 1. Completions: only a reviewer can set review fields
+create or replace function public.guard_completion() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare me profiles; w profiles; is_auto boolean; reviewer boolean;
+begin
+  if auth.uid() is null then return new; end if;
+  if tg_op = 'UPDATE' then
+    new.sop_id := old.sop_id; new.worker_id := old.worker_id; new.day_key := old.day_key;
+  end if;
+  select * into me from profiles where id = auth.uid();
+  select * into w from profiles where id = new.worker_id;
+  if not exists (select 1 from sops s where s.id = new.sop_id and s.restaurant_id = w.restaurant_id) then
+    raise exception 'Task does not belong to this business';
+  end if;
+  reviewer := coalesce(me.role in ('owner','manager') and me.restaurant_id = w.restaurant_id
+              and (me.id <> new.worker_id or me.role = 'owner'), false);
+  select coalesce(s.verification_mode = 'auto', false) into is_auto from sops s where s.id = new.sop_id;
+
+  if reviewer and tg_op = 'UPDATE' then
+    if new.review_status is distinct from old.review_status then
+      new.reviewed_by := me.id; new.reviewed_at := now();
+    end if;
+  else
+    if new.completed_at is not null and (tg_op = 'INSERT' or old.completed_at is null) then
+      new.completed_at := now();
+      new.review_status := case when is_auto then 'approved' end;
+      new.review_reason := case when is_auto then 'Auto-verified on submission' end;
+      new.reviewed_by := null;
+      new.reviewed_at := case when is_auto then now() end;
+    elsif tg_op = 'INSERT' then
+      new.review_status := null; new.review_reason := null; new.reviewed_by := null; new.reviewed_at := null;
+    else
+      new.review_status := old.review_status; new.review_reason := old.review_reason;
+      new.reviewed_by := old.reviewed_by; new.reviewed_at := old.reviewed_at;
+      if new.completed_at is not null then new.completed_at := old.completed_at; end if;
+      -- evidence changed after approval, or task reopened: approval no longer counts
+      if (old.completed_at is not null and new.completed_at is null)
+         or (old.review_status = 'approved' and not is_auto
+             and (new.step_completions - '_review') is distinct from (old.step_completions - '_review')) then
+        new.review_status := null; new.review_reason := null; new.reviewed_by := null; new.reviewed_at := null;
+      end if;
+    end if;
+  end if;
+
+  -- the app also reads _review from JSON, so rebuild it from the trusted columns
+  new.step_completions := coalesce(new.step_completions, '{}'::jsonb) - '_review';
+  if new.review_status is not null then
+    new.step_completions := new.step_completions || jsonb_build_object('_review', jsonb_build_object(
+      'review_status', new.review_status, 'review_reason', new.review_reason,
+      'reviewed_by', new.reviewed_by, 'reviewed_at', new.reviewed_at));
+  end if;
+  return new;
+end $$;
+drop trigger if exists guard_completion on public.completions;
+create trigger guard_completion before insert or update on public.completions
+  for each row execute function public.guard_completion();
+
+-- 2. Cross-business leaks
+drop policy if exists "task_responses_rw" on public.task_responses;
+create policy "task_responses_rw" on public.task_responses for all using (
+  (responded_by = auth.uid() or public.is_manager_or_owner()) and (
+    exists (select 1 from public.completions c join public.profiles p on p.id = c.worker_id
+            where c.id = completion_id and p.restaurant_id = public.current_restaurant_id())
+    or exists (select 1 from public.task_instances t
+            where t.id = task_instance_id and t.restaurant_id = public.current_restaurant_id())));
+
+drop policy if exists "task_instances_write_self_or_mgr" on public.task_instances;
+create policy "task_instances_write_self_or_mgr" on public.task_instances for all
+  using (restaurant_id = public.current_restaurant_id() and (assignee_id = auth.uid()
+         or (public.is_manager_or_owner() and public.can_manage_outlet(outlet_id))))
+  with check (restaurant_id = public.current_restaurant_id() and (assignee_id = auth.uid()
+         or (public.is_manager_or_owner() and public.can_manage_outlet(outlet_id))));
+
+-- 3. Attendance: server time, no rewriting history
+create or replace function public.guard_attendance() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare out_at timestamptz;
+begin
+  if auth.uid() is null then return new; end if;
+  if tg_op = 'INSERT' then
+    new.restaurant_id := public.current_restaurant_id();
+    new.checked_in_at := now(); new.checked_out_at := null;
+    return new;
+  end if;
+  out_at := coalesce(old.checked_out_at, case when new.checked_out_at is not null then now() end);
+  new := old; new.checked_out_at := out_at;
+  return new;
+end $$;
+drop trigger if exists guard_attendance on public.attendance_logs;
+create trigger guard_attendance before insert or update on public.attendance_logs
+  for each row execute function public.guard_attendance();
+
+-- 4. Owners may edit only name, city and logo of their business (no self-upgrades)
+create or replace function public.guard_business() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null or public.is_platform_admin() then return new; end if;
+  if (to_jsonb(new) - array['name','city','logo_url','updated_at']) is distinct from (to_jsonb(old) - array['name','city','logo_url','updated_at']) then
+    raise exception 'Plan and account fields can only be changed by the platform';
+  end if;
+  return new;
+end $$;
+drop trigger if exists guard_business on public.restaurants;
+create trigger guard_business before update on public.restaurants
+  for each row execute function public.guard_business();
+
+-- Leave: nobody files a pre-approved request or approves their own (owner excepted)
+create or replace function public.guard_leave() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null or public.current_user_role() = 'owner' then return new; end if;
+  if tg_op = 'INSERT' then
+    new.status := 'pending'; new.reviewed_by := null; new.reviewed_at := null; new.manager_reason := null;
+  elsif old.worker_id = auth.uid() then
+    raise exception 'You cannot review your own leave request';
+  else
+    new.worker_id := old.worker_id; new.restaurant_id := old.restaurant_id;
+  end if;
+  return new;
+end $$;
+drop trigger if exists guard_leave on public.leave_requests;
+create trigger guard_leave before insert or update on public.leave_requests
+  for each row execute function public.guard_leave();
+
+-- 5. Signup rate limit storage (no policies: server only)
+create table if not exists public.signup_attempts (
+  id bigint generated always as identity primary key,
+  ip text not null, created_at timestamptz not null default now());
+alter table public.signup_attempts enable row level security;
+commit;
+```
+
+### `supabase/migrations/20261229010000_qr_and_access.sql`
+```sql
+begin;
+create extension if not exists pgcrypto with schema extensions;
+create table if not exists public.outlet_qr_keys (
+  outlet_id uuid primary key references public.outlets(id) on delete cascade,
+  secret text not null default gen_random_uuid()::text,
+  display_key text not null default replace(gen_random_uuid()::text,'-',''));
+create table if not exists public.qr_attempts (user_id uuid not null, at timestamptz not null default now());
+alter table public.outlet_qr_keys enable row level security;
+alter table public.qr_attempts enable row level security;
+
+create or replace function public.qr_code(p_secret text, p_slot bigint) returns text
+language sql immutable set search_path = public, extensions as $$
+  select lpad(((('x'||substr(encode(hmac(p_slot::text, p_secret, 'sha256'),'hex'),1,8))::bit(32)::bigint) % 1000000)::text, 6, '0') $$;
+
+-- For the display screen: a manager/owner of the outlet, or anyone holding the display key
+create or replace function public.get_outlet_qr(p_outlet text, p_key text default null) returns jsonb
+language plpgsql security definer set search_path = public, extensions as $$
+declare o outlets; k outlet_qr_keys; boss boolean;
+begin
+  select * into o from outlets where id::text = p_outlet;
+  if o.id is null then return null; end if;
+  insert into outlet_qr_keys(outlet_id) values (o.id) on conflict do nothing;
+  select * into k from outlet_qr_keys where outlet_id = o.id;
+  boss := coalesce(public.is_manager_or_owner() and o.restaurant_id = public.current_restaurant_id(), false);
+  if not boss and p_key is distinct from k.display_key then return null; end if;
+  return jsonb_build_object('code', qr_code(k.secret, floor(extract(epoch from now())/10)::bigint),
+    'display_key', case when boss then k.display_key end);
+end $$;
+
+-- Returns the caller's outlet that currently shows this code; 10 tries per minute
+create or replace function public.qr_outlet(p_code text) returns uuid
+language plpgsql security definer set search_path = public, extensions as $$
+declare digits text := right(regexp_replace(p_code, '\D', '', 'g'), 6);
+        slot bigint := floor(extract(epoch from now())/10); found uuid;
+begin
+  if auth.uid() is null then return null; end if;
+  delete from qr_attempts where at < now() - interval '1 minute';
+  if (select count(*) from qr_attempts where user_id = auth.uid()) >= 10 then return null; end if;
+  insert into qr_attempts(user_id) values (auth.uid());
+  select o.id into found from outlets o join outlet_qr_keys k on k.outlet_id = o.id
+   where o.restaurant_id = public.current_restaurant_id()
+     and digits in (qr_code(k.secret, slot), qr_code(k.secret, slot-1), qr_code(k.secret, slot-2))
+   limit 1;
+  return found;
+end $$;
+
+create or replace function public.check_in(p_code text, p_day text, p_lat float8 default null, p_lng float8 default null)
+returns jsonb language plpgsql security definer set search_path = public, extensions as $$
+declare o outlets; dist int; row attendance_logs;
+begin
+  select * into o from outlets where id = public.qr_outlet(p_code);
+  if o.id is null then return jsonb_build_object('error','Code expired or incorrect. Scan the live code.'); end if;
+  if abs(p_day::date - current_date) > 1 then return jsonb_build_object('error','Check your phone date.'); end if;
+  if o.lat is not null and o.lng is not null then
+    if p_lat is null or p_lng is null then return jsonb_build_object('error','Turn on location to check in.'); end if;
+    dist := round(6371000 * 2 * asin(sqrt(power(sin(radians(p_lat-o.lat)/2),2)
+            + cos(radians(o.lat))*cos(radians(p_lat))*power(sin(radians(p_lng-o.lng)/2),2))));
+    if dist > o.radius_meters then return jsonb_build_object('error','You are too far from the outlet.'); end if;
+  end if;
+  perform set_config('app.trusted', '1', true);
+  insert into attendance_logs(restaurant_id, outlet_id, worker_id, day_key, checked_in_at, lat, lng, distance_meters, method)
+  values (o.restaurant_id, o.id, auth.uid(), p_day, now(), p_lat, p_lng, dist, 'qr')
+  on conflict (worker_id, day_key) do update set checked_out_at = null, outlet_id = excluded.outlet_id
+  returning * into row;
+  perform set_config('app.trusted', '', true);
+  return jsonb_build_object('data', to_jsonb(row));
+end $$;
+revoke execute on function public.qr_code(text,bigint), public.qr_outlet(text), public.check_in(text,text,float8,float8) from public, anon;
+grant execute on function public.qr_outlet(text), public.check_in(text,text,float8,float8) to authenticated;
+grant execute on function public.get_outlet_qr(text,text) to anon, authenticated;
+
+-- Check-in only through check_in(); direct updates can only set check-out
+drop policy if exists "attendance_insert_self" on public.attendance_logs;
+create or replace function public.guard_attendance() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare out_at timestamptz;
+begin
+  if auth.uid() is null or current_setting('app.trusted', true) = '1' or tg_op = 'INSERT' then return new; end if;
+  out_at := coalesce(old.checked_out_at, case when new.checked_out_at is not null then now() end);
+  new := old; new.checked_out_at := out_at;
+  return new;
+end $$;
+
+drop policy if exists "task_handovers_update_same_restaurant" on public.task_handovers;
+create policy "task_handovers_update_same_restaurant" on public.task_handovers for update
+  using (restaurant_id = public.current_restaurant_id()
+         and (public.is_manager_or_owner() or auth.uid() in (from_worker_id, created_by)))
+  with check (restaurant_id = public.current_restaurant_id());
+
+-- Reference files live under {business_id}/refs/...
+drop policy if exists "refs_read" on storage.objects;
+create policy "refs_read" on storage.objects for select using (bucket_id = 'sop-evidence'
+  and (storage.foldername(name))[1] = public.current_restaurant_id()::text and (storage.foldername(name))[2] = 'refs');
+drop policy if exists "refs_write" on storage.objects;
+create policy "refs_write" on storage.objects for insert with check (bucket_id = 'sop-evidence' and public.is_manager_or_owner()
+  and (storage.foldername(name))[1] = public.current_restaurant_id()::text and (storage.foldername(name))[2] = 'refs');
+commit;
+```
+
+### `supabase/migrations/20261229020000_leave_dates_throttle.sql`
+```sql
+begin;
+-- 1. Leave: only the requester, managers and owners
+drop policy if exists "leave_requests_select_same_restaurant" on public.leave_requests;
+create policy "leave_requests_select_same_restaurant" on public.leave_requests for select
+  using (restaurant_id = public.current_restaurant_id()
+         and (worker_id = auth.uid() or public.is_manager_or_owner()));
+-- leave reasons had been copied into handovers, which all staff can read
+update public.task_handovers set reason = 'Leave cover' where reason like 'Leave cover:%';
+
+-- 2. Throttle storage for staff-triggered notifications (server only)
+create table if not exists public.push_attempts (user_id uuid not null, at timestamptz not null default now());
+alter table public.push_attempts enable row level security;
+
+-- 3. Dates come from the server, in the business's timezone
+alter table public.restaurants alter column timezone set default 'Asia/Kolkata';
+update public.restaurants set timezone = 'Asia/Kolkata'
+  where timezone is null or timezone = 'UTC' or timezone not in (select name from pg_timezone_names);
+
+create or replace function public.guard_day_key() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare tz text; local_now timestamp;
+begin
+  if auth.uid() is null then return new; end if;
+  select r.timezone into tz from restaurants r where r.id = public.current_restaurant_id();
+  local_now := now() at time zone coalesce(tz, 'Asia/Kolkata');
+  if tg_table_name = 'attendance_logs' then
+    new.day_key := to_char(local_now, 'YYYY-MM-DD');
+  elsif new.day_key ~ '^\d{4}-\d{2}-\d{2}$'
+    and new.day_key not in (to_char(local_now - interval '10 minutes', 'YYYY-MM-DD'),
+                            to_char(local_now + interval '10 minutes', 'YYYY-MM-DD'))
+    -- allow upserts that only touch an existing row
+    and not exists (select 1 from completions c where c.sop_id = new.sop_id
+                    and c.worker_id = new.worker_id and c.day_key = new.day_key) then
+    raise exception 'Your phone date is wrong. Set date and time to automatic.';
+  end if;
+  return new;
+end $$;
+drop trigger if exists guard_day_key on public.completions;
+create trigger guard_day_key before insert on public.completions
+  for each row execute function public.guard_day_key();
+drop trigger if exists guard_day_key on public.attendance_logs;
+create trigger guard_day_key before insert on public.attendance_logs
+  for each row execute function public.guard_day_key();
+commit;
+```
+
+### `src/lib/useOutletQr.js`
+```js
+import { useEffect, useState } from 'react';
+import { supabase } from './supabase.js';
+
+// The code is generated on the server; this only displays it.
+export function useOutletQr(outletId, displayKey = null) {
+  const [qr, setQr] = useState({ code6: '', qrPayload: '', displayKey: '' });
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      const { data } = await supabase.rpc('get_outlet_qr', { p_outlet: String(outletId), p_key: displayKey });
+      if (!active) return;
+      setQr(data
+        ? { code6: data.code, qrPayload: `SOPQR|${outletId}|${data.code}`, displayKey: data.display_key || '' }
+        : { code6: '', qrPayload: '', displayKey: '' });
+    };
+    load();
+    const id = window.setInterval(load, 3000);
+    return () => { active = false; window.clearInterval(id); };
+  }, [outletId, displayKey]);
+  return qr;
+}
+```
+
+## B) Edits to existing files
+
+### `src/lib/api.js`
+```diff
+--- a/src/lib/api.js
++++ b/src/lib/api.js
+@@ -45,79 +45,6 @@
+ // Used if the create-worker Edge Function is not deployed or unreachable.
+ // Uses an isolated Supabase client without session persistence so the
+ // manager's active auth session is preserved.
+-const createWorkerClientSide = async ({ name, phone, password, workerRole }) => {
+-  const url =
+-    import.meta.env.VITE_SUPABASE_URL ||
+-    import.meta.env.NEXT_PUBLIC_SUPABASE_URL ||
+-    import.meta.env.SUPABASE_URL;
+-
+-  const anonKey =
+-    import.meta.env.VITE_SUPABASE_ANON_KEY ||
+-    import.meta.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+-    import.meta.env.SUPABASE_ANON_KEY;
+-
+-  if (!url || !anonKey) {
+-    return { error: new Error('Missing Supabase environment variables') };
+-  }
+-
+-  // Get current user's profile to retrieve restaurant_id and verify manager role
+-  const { data: { user }, error: userErr } = await supabase.auth.getUser();
+-  if (userErr || !user) {
+-    return { error: new Error('Not signed in') };
+-  }
+-
+-  const { data: profile, error: profileErr } = await supabase
+-    .from('profiles')
+-    .select('restaurant_id, role')
+-    .eq('id', user.id)
+-    .single();
+-
+-  if (profileErr || !profile) {
+-    return { error: new Error('Caller profile not found') };
+-  }
+-  if (profile.role !== 'manager' && profile.role !== 'owner') {
+-    return { error: new Error('Only managers or owners can create workers') };
+-  }
+-
+-  const cleanPhone = String(phone).replace(/\D/g, '');
+-  const email = phoneToEmail(cleanPhone);
+-
+-  // Standalone Supabase client with persistSession: false
+-  // so creating the auth account does NOT sign out the manager
+-  const tempClient = createClient(url, anonKey, {
+-    auth: { persistSession: false }
+-  });
+-
+-  const { data: authData, error: signUpErr } = await tempClient.auth.signUp({
+-    email,
+-    password,
+-  });
+-
+-  if (signUpErr) {
+-    return { error: new Error(signUpErr.message) };
+-  }
+-  if (!authData?.user) {
+-    return { error: new Error('Failed to create auth user') };
+-  }
+-
+-  const newUserId = authData.user.id;
+-
+-  // Insert profile row using the manager's authenticated supabase client
+-  const { error: insertErr } = await supabase.from('profiles').insert({
+-    id: newUserId,
+-    restaurant_id: profile.restaurant_id,
+-    role: 'worker',
+-    full_name: name,
+-    phone: cleanPhone,
+-    worker_role: workerRole || null,
+-  });
+-
+-  if (insertErr) {
+-    return { error: new Error(`Failed to create worker profile: ${insertErr.message}`) };
+-  }
+-
+-  return { error: null, workerId: newUserId };
+-};
+ 
+ // ============================================================================
+ // Worker creation
+@@ -149,7 +76,7 @@
+ 
+     if (isFetchError) {
+       console.warn('Edge Function create-worker unreachable, falling back to client-side worker creation');
+-      return await createWorkerClientSide({ name, phone, password, workerRole });
++      return { error: new Error('Account service is unavailable. Please try again.') };
+     }
+ 
+     // Surface specific error returned by the Edge Function
+@@ -161,7 +88,7 @@
+     return { error: new Error(detail) };
+   } catch (err) {
+     console.warn('Edge Function invoke error, falling back to client-side worker creation:', err);
+-    return await createWorkerClientSide({ name, phone, password, workerRole });
++    return { error: new Error('Account service is unavailable. Please try again.') };
+   }
+ };
+```
+
+### `src/lib/attendance.js`
+```diff
+--- a/src/lib/attendance.js
++++ b/src/lib/attendance.js
+@@ -138,67 +138,12 @@
+   return Math.max(1, Math.min(QR_ROTATION_SECONDS, Math.ceil(remainingMs / 1000)));
+ }
+ 
+-/** Deterministic 6-digit code rotating every 10 seconds per outlet + day */
+-export function getDailyCode6(outletId = 'main', dayKey = todayKey(), slot = getRotationSlot()) {
+-  const seed = `${outletId}|${dayKey}|${slot}|SOP_FAST_ATT_V2`;
+-  let hash = 2166136261;
+-  for (let i = 0; i < seed.length; i += 1) {
+-    hash ^= seed.charCodeAt(i);
+-    hash = Math.imul(hash, 16777619);
+-  }
+-  const num = (Math.abs(hash) % 900000) + 100000;
+-  return String(num);
+-}
+-
+-export function getDailyQrPayload(outletId, dayKey = todayKey(), slot = getRotationSlot()) {
+-  const code = getDailyCode6(outletId, dayKey, slot);
+-  return `SOPQR|${outletId}|${dayKey}|${slot}|${code}`;
+-}
+-
+-export function verifyDailyQrInput(
+-  rawInput,
+-  validOutlets = [],
+-  dayKey = todayKey(),
+-  nowMs = Date.now()
+-) {
+-  const input = String(rawInput || '').trim();
+-  if (!input) return { ok: false, error: 'Scan the live QR code or enter the 6-digit backup code.' };
+-
+-  const currentSlot = getRotationSlot(nowMs);
+-  const acceptedSlots = [currentSlot, currentSlot - 1, currentSlot + 1];
+-
+-  if (input.startsWith('SOPQR|')) {
+-    const parts = input.split('|');
+-    if (parts.length !== 5) {
+-      return { ok: false, error: 'QR code expired. Please scan the latest QR code on screen.' };
+-    }
+-    const [, qrOutletId, qrDay, qrSlotRaw, qrCode] = parts;
+-    const qrSlot = Number(qrSlotRaw);
+-    if (qrDay !== dayKey || !Number.isFinite(qrSlot) || !acceptedSlots.includes(qrSlot)) {
+-      return { ok: false, error: 'This QR code expired. Scan the new code showing on screen.' };
+-    }
+-    const expected = getDailyCode6(qrOutletId, dayKey, qrSlot);
+-    if (qrCode !== expected) {
+-      return { ok: false, error: 'QR code does not match the current rotation.' };
+-    }
+-    const outlet = validOutlets.find((o) => o.id === qrOutletId) || validOutlets[0] || { id: qrOutletId };
+-    return { ok: true, outlet, method: 'qr' };
+-  }
+-
+-  // Fallback: 6-digit manual rotating backup code (accept current + adjacent slot for boundary safety)
+-  const digits = input.replace(/\D/g, '');
+-  if (digits.length === 6) {
+-    for (const o of validOutlets) {
+-      for (const slot of acceptedSlots) {
+-        if (getDailyCode6(o.id, dayKey, slot) === digits) {
+-          return { ok: true, outlet: o, method: 'code' };
+-        }
+-      }
+-    }
+-    return { ok: false, error: 'Code expired or incorrect. Enter the live 6-digit backup code from screen.' };
+-  }
+-
+-  return { ok: false, error: 'Invalid QR code or 6-digit backup code.' };
++/** Ask the server which of this business's outlets is showing the code. */
++export async function verifyDailyQrInput(rawInput, validOutlets = []) {
++  const { data: id, error } = await supabase.rpc('qr_outlet', { p_code: String(rawInput || '') });
++  if (error || !id) return { ok: false, error: 'Code expired or incorrect. Scan the live code.' };
++  const outlet = validOutlets.find((o) => o.id === id) || { id };
++  return { ok: true, outlet, method: 'qr' };
+ }
+ 
+ /** Haversine distance in meters between two GPS coordinates */
+@@ -261,112 +206,14 @@
+   return { data: merged, error: null };
+ }
+ 
+-export async function recordAttendanceCheckIn({
+-  restaurantId,
+-  outletId,
+-  workerId,
+-  dayKey = todayKey(),
+-  lat = null,
+-  lng = null,
+-  distanceMeters = null,
+-  method = 'qr',
+-}) {
+-  const payload = {
+-    restaurant_id: restaurantId,
+-    outlet_id: outletId || null,
+-    worker_id: workerId,
+-    day_key: dayKey,
+-    checked_in_at: new Date().toISOString(),
+-    lat,
+-    lng,
+-    distance_meters: distanceMeters,
+-    method,
+-  };
+-
+-  const { data, error } = await supabase.from('attendance_logs').insert(payload).select().single();
+-  if (!error) {
+-    clearCheckOutFallback(workerId, dayKey, data?.id);
+-    if (typeof window !== 'undefined') window.dispatchEvent(new Event(ATTENDANCE_CHANGED_EVENT));
+-    notifyAttendancePush({
+-      eventType: 'checkin',
+-      eventTime: data?.checked_in_at || payload.checked_in_at,
+-      outletId: data?.outlet_id || outletId || null,
+-    });
+-    return { data, error: null };
+-  }
+-  if (!isMissingAttendanceTableError(error)) {
+-    // Legacy UNIQUE(worker_id, day_key) constraint: reopen shift for today by updating the existing row
+-    if (/duplicate|unique/i.test(String(error.message || ''))) {
+-      const updatePayload = {
+-        outlet_id: payload.outlet_id,
+-        checked_in_at: payload.checked_in_at,
+-        checked_out_at: null,
+-        lat: payload.lat,
+-        lng: payload.lng,
+-        distance_meters: payload.distance_meters,
+-        method: payload.method,
+-      };
+-      let { data: updated, error: updateErr } = await supabase
+-        .from('attendance_logs')
+-        .update(updatePayload)
+-        .eq('worker_id', workerId)
+-        .eq('day_key', dayKey)
+-        .select()
+-        .single();
+-
+-      if (updateErr && isMissingCheckOutColumnError(updateErr)) {
+-        const { checked_out_at: _omit, ...withoutCheckout } = updatePayload;
+-        const retry = await supabase
+-          .from('attendance_logs')
+-          .update(withoutCheckout)
+-          .eq('worker_id', workerId)
+-          .eq('day_key', dayKey)
+-          .select()
+-          .single();
+-        updated = retry.data;
+-        updateErr = retry.error;
+-      }
+-
+-      if (!updateErr && updated) {
+-        clearCheckOutFallback(workerId, dayKey, updated.id);
+-        if (typeof window !== 'undefined') window.dispatchEvent(new Event(ATTENDANCE_CHANGED_EVENT));
+-        notifyAttendancePush({
+-          eventType: 'checkin',
+-          eventTime: updated.checked_in_at || payload.checked_in_at,
+-          outletId: updated.outlet_id || outletId || null,
+-        });
+-        return { data: { ...updated, checked_out_at: null }, error: null };
+-      }
+-
+-      // Soft fallback if RLS prevents updating the existing unique row
+-      clearCheckOutFallback(workerId, dayKey, updated?.id);
+-      if (typeof window !== 'undefined') window.dispatchEvent(new Event(ATTENDANCE_CHANGED_EVENT));
+-      notifyAttendancePush({
+-        eventType: 'checkin',
+-        eventTime: payload.checked_in_at,
+-        outletId: outletId || null,
+-      });
+-      return { data: { ...payload, checked_out_at: null }, error: null };
+-    }
+-    return { data: null, error };
+-  }
+-
+-  const rows = readLocal();
+-  const merged = mergeCheckOuts(rows);
+-  const active = merged.find(
+-    (r) => r.worker_id === workerId && r.day_key === dayKey && !r.checked_out_at
+-  );
+-  if (active) return { data: active, error: null };
+-
+-  clearCheckOutFallback(workerId, dayKey, null);
+-  const newRow = { id: makeId(), ...payload, checked_out_at: null };
+-  writeLocal([newRow, ...rows]);
+-  notifyAttendancePush({
+-    eventType: 'checkin',
+-    eventTime: newRow.checked_in_at,
+-    outletId: newRow.outlet_id || outletId || null,
+-  });
+-  return { data: newRow, error: null };
++export async function recordAttendanceCheckIn({ workerId, dayKey = todayKey(), code, lat = null, lng = null }) {
++  const { data: res, error } = await supabase.rpc('check_in', { p_code: code, p_day: dayKey, p_lat: lat, p_lng: lng });
++  if (error || res?.error) return { data: null, error: error || new Error(res.error) };
++  const data = res.data;
++  clearCheckOutFallback(workerId, dayKey, data.id);
++  if (typeof window !== 'undefined') window.dispatchEvent(new Event(ATTENDANCE_CHANGED_EVENT));
++  notifyAttendancePush({ eventType: 'checkin', eventTime: data.checked_in_at, outletId: data.outlet_id });
++  return { data, error: null };
+ }
+ 
+ export async function recordAttendanceCheckOut({ log, workerId, dayKey = todayKey() }) {
+```
+
+### `src/lib/leaves.js`
+```diff
+--- a/src/lib/leaves.js
++++ b/src/lib/leaves.js
+@@ -195,7 +195,7 @@
+         toWorkerId: targetWorkerId,
+         startDate: leave.start_date,
+         endDate: leave.end_date,
+-        reason: `Leave cover: ${leave.reason || 'Approved leave'}`,
++        reason: 'Leave cover',
+         source: 'leave',
+         leaveRequestId: leave.id,
+         createdBy: managerId || null,
+```
+
+### `src/components/WorkerCheckInModal.jsx`
+```diff
+--- a/src/components/WorkerCheckInModal.jsx
++++ b/src/components/WorkerCheckInModal.jsx
+@@ -75,7 +75,7 @@
+       setErrorMsg('');
+ 
+       const dayKey = todayKey();
+-      const check = verifyDailyQrInput(rawValue, outlets, dayKey);
++      const check = await verifyDailyQrInput(rawValue, outlets);
+       if (!check.ok) {
+         verifyingRef.current = false;
+         setBusy(false);
+@@ -195,6 +195,7 @@
+         lng,
+         distanceMeters,
+         method: check.method,
++        code: rawValue,
+       });
+ 
+       if (error) {
+```
+
+### `src/components/AttendanceQrModal.jsx`
+```diff
+--- a/src/components/AttendanceQrModal.jsx
++++ b/src/components/AttendanceQrModal.jsx
+@@ -1,3 +1,4 @@
++import { useOutletQr } from '../lib/useOutletQr.js';
+ import { useEffect, useState, useMemo } from 'react';
+ import QRCode from 'qrcode';
+ import { X, MapPin, Check, RefreshCw, Crosshair, Copy, ExternalLink, Link2 } from 'lucide-react';
+@@ -6,8 +7,6 @@
+   QR_ROTATION_SECONDS,
+   getRotationSlot,
+   getSecondsUntilNextRotation,
+-  getDailyCode6,
+-  getDailyQrPayload,
+   getCurrentPositionPromise,
+   listAttendanceLogs,
+   ATTENDANCE_CHANGED_EVENT,
+@@ -42,17 +41,17 @@
+   const slot = getRotationSlot(tick);
+   const secondsLeft = getSecondsUntilNextRotation(tick);
+   const outletId = outlet?.id || 'main';
+-  const code6 = useMemo(() => getDailyCode6(outletId, today, slot), [outletId, today, slot]);
+-  const qrPayload = useMemo(() => getDailyQrPayload(outletId, today, slot), [outletId, today, slot]);
++  const { code6, qrPayload, displayKey } = useOutletQr(outletId);
+ 
+   const publicQrUrl = useMemo(() => {
+     if (typeof window === 'undefined') return '';
+     const params = new URLSearchParams();
+     if (outlet?.name) params.set('name', outlet.name);
+     if (restaurantName) params.set('org', restaurantName);
++    if (displayKey) params.set('key', displayKey);
+     const qs = params.toString();
+     return `${window.location.origin}/qr/${encodeURIComponent(outletId)}${qs ? `?${qs}` : ''}`;
+-  }, [outletId, outlet?.name, restaurantName]);
++  }, [outletId, outlet?.name, restaurantName, displayKey]);
+ 
+   const copyPublicLink = async () => {
+     if (!publicQrUrl) return;
+```
+
+### `src/pages/PublicQrPage.jsx`
+```diff
+--- a/src/pages/PublicQrPage.jsx
++++ b/src/pages/PublicQrPage.jsx
+@@ -1,3 +1,4 @@
++import { useOutletQr } from '../lib/useOutletQr.js';
+ import { useEffect, useMemo, useState } from 'react';
+ import { useParams, useSearchParams } from 'react-router-dom';
+ import QRCode from 'qrcode';
+@@ -8,8 +9,6 @@
+   QR_ROTATION_SECONDS,
+   getRotationSlot,
+   getSecondsUntilNextRotation,
+-  getDailyCode6,
+-  getDailyQrPayload,
+ } from '../lib/attendance.js';
+ import { applyThemeColor, TAB_THEME_COLORS } from '../lib/themeColor.js';
+ 
+@@ -84,8 +83,7 @@
+   const today = useMemo(() => todayKey(), [tick]);
+   const slot = getRotationSlot(tick);
+   const secondsLeft = getSecondsUntilNextRotation(tick);
+-  const code6 = useMemo(() => getDailyCode6(outletId, today, slot), [outletId, today, slot]);
+-  const qrPayload = useMemo(() => getDailyQrPayload(outletId, today, slot), [outletId, today, slot]);
++  const { code6, qrPayload, displayKey } = useOutletQr(outletId, new URLSearchParams(window.location.search).get('key'));
+ 
+   useEffect(() => {
+     QRCode.toDataURL(qrPayload, {
+```
+
+### `supabase/functions/onboard-organization/index.ts`
+```diff
+--- a/supabase/functions/onboard-organization/index.ts
++++ b/supabase/functions/onboard-organization/index.ts
+@@ -63,6 +63,20 @@
+   });
+ 
+   try {
++    // Rate limit: 5 signups per IP and 50 in total per hour. Fails closed.
++    const ip = (req.headers.get("x-forwarded-for") || "unknown").split(",")[0].trim();
++    const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
++    const count = () => adminClient.from("signup_attempts")
++      .select("id", { count: "exact", head: true }).gte("created_at", since);
++    const [mine, all] = await Promise.all([count().eq("ip", ip), count()]);
++    const { error: logErr } = await adminClient.from("signup_attempts").insert({ ip });
++    if (mine.error || all.error || logErr) {
++      return json({ error: "Signup is temporarily unavailable." }, 503);
++    }
++    if ((mine.count ?? 0) >= 5 || (all.count ?? 0) >= 50) {
++      return json({ error: "Too many signup attempts. Try again in an hour." }, 429);
++    }
++
+     const body = await req.json();
+ 
+     const orgName = cleanText(body?.orgName, 120);
+```
+
+### `supabase/functions/push-subscribe/index.ts`
+```diff
+--- a/supabase/functions/push-subscribe/index.ts
++++ b/supabase/functions/push-subscribe/index.ts
+@@ -84,6 +84,17 @@
+     const action = String(body?.action || "status");
+     const vapid = getVapidConfig();
+ 
++    // Staff can trigger at most 10 notifications a minute. Fails closed.
++    if (caller.role === "worker" && action.startsWith("notify_")) {
++      const since = new Date(Date.now() - 60_000).toISOString();
++      const { count, error: countErr } = await adminClient.from("push_attempts")
++        .select("user_id", { count: "exact", head: true }).eq("user_id", caller.id).gte("at", since);
++      const { error: logErr } = await adminClient.from("push_attempts").insert({ user_id: caller.id });
++      if (countErr || logErr || (count ?? 0) >= 10) {
++        return json({ error: "Too many notifications. Try again shortly." }, 429);
++      }
++    }
++
+     if (action === "status") {
+       const { count } = await adminClient
+         .from("push_subscriptions")
+@@ -698,8 +709,18 @@
+       }
+ 
+       const eventType = body?.eventType === "checkout" ? "checkout" : "checkin";
+-      const eventIso = typeof body?.eventTime === "string" && body.eventTime ? body.eventTime : new Date().toISOString();
+-      const eventDate = Number.isNaN(Date.parse(eventIso)) ? new Date() : new Date(eventIso);
++      // Only announce an attendance event that really happened in the last 5 minutes
++      const timeColumn = eventType === "checkout" ? "checked_out_at" : "checked_in_at";
++      const { data: log } = await adminClient.from("attendance_logs")
++        .select("checked_in_at, checked_out_at").eq("worker_id", caller.id)
++        .gte(timeColumn, new Date(Date.now() - 5 * 60_000).toISOString())
++        .limit(1).maybeSingle();
++      // a repeat check-in keeps the first check-in time, so accept a recently reopened shift
++      const reopened = !log && eventType === "checkin" && (await adminClient.from("attendance_logs")
++        .select("id").eq("worker_id", caller.id).is("checked_out_at", null)
++        .gte("checked_in_at", new Date(Date.now() - 24 * 3600_000).toISOString()).limit(1)).data?.length;
++      if (!log && !reopened) return json({ error: "No matching attendance record" }, 404);
++      const eventDate = log ? new Date((log as Record<string, string>)[timeColumn]) : new Date();
+       const fallbackTz = isValidTimezone(body?.timezone) ? body.timezone : "UTC";
+       const outletId = typeof body?.outletId === "string" ? body.outletId.trim() : "";
+```
+
+## E) Deploy (staging first, back up the database)
+1. `supabase db push` (the three migrations must run in filename order)
+2. `supabase functions deploy onboard-organization` and `supabase functions deploy push-subscribe`; confirm `create-worker` is deployed
+3. Redeploy the frontend
+4. Supabase Auth settings: turn OFF public user signups
+5. Migration 3 sets blank, invalid or UTC business timezones to Asia/Kolkata; correct any business outside India
+6. Outlets must exist in the `outlets` table (browser-only `outlet-primary-...` IDs will show no QR). Copy the new public QR link to each display screen; old links stop working.
+
+## F) Tests (report pass/fail for each)
+- Creating a business and a worker still works
+- Worker cannot set `review_status` to approved through the API
+- Submit, reject, resubmit, approve a task
+- Business A cannot read business B data
+- Check in, check out, check in again; manager gets both alerts
+- Old QR code (after a minute), outside radius, and QR link without `key` are all refused
+- Staff cannot read a coworker's leave request
+- Owner cannot change plan_tier; owner can still change the logo
+- Wrong phone date is rejected for a new task
+- Public pages and their links work after the router upgrade
+
+## Report back
+List every file changed, any adapted hunk, build output and test results. Do not claim a test passed unless you ran it.
+
+Known and NOT fixed (leave as is): GPS spoofing, sharing a live QR code, auto-verify tasks approving on submit, `xlsx` audit warning (write-only use here), per-step redo.

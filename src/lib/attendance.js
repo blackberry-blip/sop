@@ -138,67 +138,12 @@ export function getSecondsUntilNextRotation(nowMs = Date.now()) {
   return Math.max(1, Math.min(QR_ROTATION_SECONDS, Math.ceil(remainingMs / 1000)));
 }
 
-/** Deterministic 6-digit code rotating every 10 seconds per outlet + day */
-export function getDailyCode6(outletId = 'main', dayKey = todayKey(), slot = getRotationSlot()) {
-  const seed = `${outletId}|${dayKey}|${slot}|SOP_FAST_ATT_V2`;
-  let hash = 2166136261;
-  for (let i = 0; i < seed.length; i += 1) {
-    hash ^= seed.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  const num = (Math.abs(hash) % 900000) + 100000;
-  return String(num);
-}
-
-export function getDailyQrPayload(outletId, dayKey = todayKey(), slot = getRotationSlot()) {
-  const code = getDailyCode6(outletId, dayKey, slot);
-  return `SOPQR|${outletId}|${dayKey}|${slot}|${code}`;
-}
-
-export function verifyDailyQrInput(
-  rawInput,
-  validOutlets = [],
-  dayKey = todayKey(),
-  nowMs = Date.now()
-) {
-  const input = String(rawInput || '').trim();
-  if (!input) return { ok: false, error: 'Scan the live QR code or enter the 6-digit backup code.' };
-
-  const currentSlot = getRotationSlot(nowMs);
-  const acceptedSlots = [currentSlot, currentSlot - 1, currentSlot + 1];
-
-  if (input.startsWith('SOPQR|')) {
-    const parts = input.split('|');
-    if (parts.length !== 5) {
-      return { ok: false, error: 'QR code expired. Please scan the latest QR code on screen.' };
-    }
-    const [, qrOutletId, qrDay, qrSlotRaw, qrCode] = parts;
-    const qrSlot = Number(qrSlotRaw);
-    if (qrDay !== dayKey || !Number.isFinite(qrSlot) || !acceptedSlots.includes(qrSlot)) {
-      return { ok: false, error: 'This QR code expired. Scan the new code showing on screen.' };
-    }
-    const expected = getDailyCode6(qrOutletId, dayKey, qrSlot);
-    if (qrCode !== expected) {
-      return { ok: false, error: 'QR code does not match the current rotation.' };
-    }
-    const outlet = validOutlets.find((o) => o.id === qrOutletId) || validOutlets[0] || { id: qrOutletId };
-    return { ok: true, outlet, method: 'qr' };
-  }
-
-  // Fallback: 6-digit manual rotating backup code (accept current + adjacent slot for boundary safety)
-  const digits = input.replace(/\D/g, '');
-  if (digits.length === 6) {
-    for (const o of validOutlets) {
-      for (const slot of acceptedSlots) {
-        if (getDailyCode6(o.id, dayKey, slot) === digits) {
-          return { ok: true, outlet: o, method: 'code' };
-        }
-      }
-    }
-    return { ok: false, error: 'Code expired or incorrect. Enter the live 6-digit backup code from screen.' };
-  }
-
-  return { ok: false, error: 'Invalid QR code or 6-digit backup code.' };
+/** Ask the server which of this business's outlets is showing the code. */
+export async function verifyDailyQrInput(rawInput, validOutlets = []) {
+  const { data: id, error } = await supabase.rpc('qr_outlet', { p_code: String(rawInput || '') });
+  if (error || !id) return { ok: false, error: 'Code expired or incorrect. Scan the live code.' };
+  const outlet = validOutlets.find((o) => o.id === id) || { id };
+  return { ok: true, outlet, method: 'qr' };
 }
 
 /** Haversine distance in meters between two GPS coordinates */
@@ -261,112 +206,14 @@ export async function listAttendanceLogs({ restaurantId, workerId, dayKey } = {}
   return { data: merged, error: null };
 }
 
-export async function recordAttendanceCheckIn({
-  restaurantId,
-  outletId,
-  workerId,
-  dayKey = todayKey(),
-  lat = null,
-  lng = null,
-  distanceMeters = null,
-  method = 'qr',
-}) {
-  const payload = {
-    restaurant_id: restaurantId,
-    outlet_id: outletId || null,
-    worker_id: workerId,
-    day_key: dayKey,
-    checked_in_at: new Date().toISOString(),
-    lat,
-    lng,
-    distance_meters: distanceMeters,
-    method,
-  };
-
-  const { data, error } = await supabase.from('attendance_logs').insert(payload).select().single();
-  if (!error) {
-    clearCheckOutFallback(workerId, dayKey, data?.id);
-    if (typeof window !== 'undefined') window.dispatchEvent(new Event(ATTENDANCE_CHANGED_EVENT));
-    notifyAttendancePush({
-      eventType: 'checkin',
-      eventTime: data?.checked_in_at || payload.checked_in_at,
-      outletId: data?.outlet_id || outletId || null,
-    });
-    return { data, error: null };
-  }
-  if (!isMissingAttendanceTableError(error)) {
-    // Legacy UNIQUE(worker_id, day_key) constraint: reopen shift for today by updating the existing row
-    if (/duplicate|unique/i.test(String(error.message || ''))) {
-      const updatePayload = {
-        outlet_id: payload.outlet_id,
-        checked_in_at: payload.checked_in_at,
-        checked_out_at: null,
-        lat: payload.lat,
-        lng: payload.lng,
-        distance_meters: payload.distance_meters,
-        method: payload.method,
-      };
-      let { data: updated, error: updateErr } = await supabase
-        .from('attendance_logs')
-        .update(updatePayload)
-        .eq('worker_id', workerId)
-        .eq('day_key', dayKey)
-        .select()
-        .single();
-
-      if (updateErr && isMissingCheckOutColumnError(updateErr)) {
-        const { checked_out_at: _omit, ...withoutCheckout } = updatePayload;
-        const retry = await supabase
-          .from('attendance_logs')
-          .update(withoutCheckout)
-          .eq('worker_id', workerId)
-          .eq('day_key', dayKey)
-          .select()
-          .single();
-        updated = retry.data;
-        updateErr = retry.error;
-      }
-
-      if (!updateErr && updated) {
-        clearCheckOutFallback(workerId, dayKey, updated.id);
-        if (typeof window !== 'undefined') window.dispatchEvent(new Event(ATTENDANCE_CHANGED_EVENT));
-        notifyAttendancePush({
-          eventType: 'checkin',
-          eventTime: updated.checked_in_at || payload.checked_in_at,
-          outletId: updated.outlet_id || outletId || null,
-        });
-        return { data: { ...updated, checked_out_at: null }, error: null };
-      }
-
-      // Soft fallback if RLS prevents updating the existing unique row
-      clearCheckOutFallback(workerId, dayKey, updated?.id);
-      if (typeof window !== 'undefined') window.dispatchEvent(new Event(ATTENDANCE_CHANGED_EVENT));
-      notifyAttendancePush({
-        eventType: 'checkin',
-        eventTime: payload.checked_in_at,
-        outletId: outletId || null,
-      });
-      return { data: { ...payload, checked_out_at: null }, error: null };
-    }
-    return { data: null, error };
-  }
-
-  const rows = readLocal();
-  const merged = mergeCheckOuts(rows);
-  const active = merged.find(
-    (r) => r.worker_id === workerId && r.day_key === dayKey && !r.checked_out_at
-  );
-  if (active) return { data: active, error: null };
-
-  clearCheckOutFallback(workerId, dayKey, null);
-  const newRow = { id: makeId(), ...payload, checked_out_at: null };
-  writeLocal([newRow, ...rows]);
-  notifyAttendancePush({
-    eventType: 'checkin',
-    eventTime: newRow.checked_in_at,
-    outletId: newRow.outlet_id || outletId || null,
-  });
-  return { data: newRow, error: null };
+export async function recordAttendanceCheckIn({ workerId, dayKey = todayKey(), code, lat = null, lng = null }) {
+  const { data: res, error } = await supabase.rpc('check_in', { p_code: code, p_day: dayKey, p_lat: lat, p_lng: lng });
+  if (error || res?.error) return { data: null, error: error || new Error(res.error) };
+  const data = res.data;
+  clearCheckOutFallback(workerId, dayKey, data.id);
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(ATTENDANCE_CHANGED_EVENT));
+  notifyAttendancePush({ eventType: 'checkin', eventTime: data.checked_in_at, outletId: data.outlet_id });
+  return { data, error: null };
 }
 
 export async function recordAttendanceCheckOut({ log, workerId, dayKey = todayKey() }) {

@@ -45,79 +45,6 @@ export const isFullyComplete = (sop, completion) => {
 // Used if the create-worker Edge Function is not deployed or unreachable.
 // Uses an isolated Supabase client without session persistence so the
 // manager's active auth session is preserved.
-const createWorkerClientSide = async ({ name, phone, password, workerRole }) => {
-  const url =
-    import.meta.env.VITE_SUPABASE_URL ||
-    import.meta.env.NEXT_PUBLIC_SUPABASE_URL ||
-    import.meta.env.SUPABASE_URL;
-
-  const anonKey =
-    import.meta.env.VITE_SUPABASE_ANON_KEY ||
-    import.meta.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-    import.meta.env.SUPABASE_ANON_KEY;
-
-  if (!url || !anonKey) {
-    return { error: new Error('Missing Supabase environment variables') };
-  }
-
-  // Get current user's profile to retrieve restaurant_id and verify manager role
-  const { data: { user }, error: userErr } = await supabase.auth.getUser();
-  if (userErr || !user) {
-    return { error: new Error('Not signed in') };
-  }
-
-  const { data: profile, error: profileErr } = await supabase
-    .from('profiles')
-    .select('restaurant_id, role')
-    .eq('id', user.id)
-    .single();
-
-  if (profileErr || !profile) {
-    return { error: new Error('Caller profile not found') };
-  }
-  if (profile.role !== 'manager' && profile.role !== 'owner') {
-    return { error: new Error('Only managers or owners can create workers') };
-  }
-
-  const cleanPhone = String(phone).replace(/\D/g, '');
-  const email = phoneToEmail(cleanPhone);
-
-  // Standalone Supabase client with persistSession: false
-  // so creating the auth account does NOT sign out the manager
-  const tempClient = createClient(url, anonKey, {
-    auth: { persistSession: false }
-  });
-
-  const { data: authData, error: signUpErr } = await tempClient.auth.signUp({
-    email,
-    password,
-  });
-
-  if (signUpErr) {
-    return { error: new Error(signUpErr.message) };
-  }
-  if (!authData?.user) {
-    return { error: new Error('Failed to create auth user') };
-  }
-
-  const newUserId = authData.user.id;
-
-  // Insert profile row using the manager's authenticated supabase client
-  const { error: insertErr } = await supabase.from('profiles').insert({
-    id: newUserId,
-    restaurant_id: profile.restaurant_id,
-    role: 'worker',
-    full_name: name,
-    phone: cleanPhone,
-    worker_role: workerRole || null,
-  });
-
-  if (insertErr) {
-    return { error: new Error(`Failed to create worker profile: ${insertErr.message}`) };
-  }
-
-  return { error: null, workerId: newUserId };
-};
 
 // ============================================================================
 // Worker creation
@@ -149,7 +76,7 @@ export const createWorker = async ({ name, phone, password, workerRole }) => {
 
     if (isFetchError) {
       console.warn('Edge Function create-worker unreachable, falling back to client-side worker creation');
-      return await createWorkerClientSide({ name, phone, password, workerRole });
+      return { error: new Error('Account service is unavailable. Please try again.') };
     }
 
     // Surface specific error returned by the Edge Function
@@ -161,7 +88,7 @@ export const createWorker = async ({ name, phone, password, workerRole }) => {
     return { error: new Error(detail) };
   } catch (err) {
     console.warn('Edge Function invoke error, falling back to client-side worker creation:', err);
-    return await createWorkerClientSide({ name, phone, password, workerRole });
+    return { error: new Error('Account service is unavailable. Please try again.') };
   }
 };
 

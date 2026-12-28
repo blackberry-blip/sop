@@ -147,21 +147,28 @@ function MiniPieChart({ segments = [], size = 64, strokeWidth = 10, centerText =
 }
 
 function FourMonthBarChart({ series, activeLabel, unitLabel = '', valueFormatter, barTone = 'ink', height = 104 }) {
-  const maxVal = Math.max(1, ...series.map((s) => s.value));
+  const numericVals = series.map((s) => (s.value === null || s.value === undefined ? 0 : s.value));
+  const maxVal = Math.max(1, ...numericVals);
   return (
     <div className="rpt-chart" aria-label={`4-month ${unitLabel} comparison`}>
       <div className="rpt-chart-bars" style={{ height }}>
         {series.map((item) => {
-          const pct = item.value > 0 ? Math.max(12, Math.round((item.value / maxVal) * 100)) : 4;
+          const isMissing = item.value === null || item.value === undefined;
+          const numeric = isMissing ? 0 : item.value;
+          const pct = !isMissing && numeric > 0 ? Math.max(12, Math.round((numeric / maxVal) * 100)) : 4;
           const isCurrent = item.isCurrent;
-          const display = valueFormatter ? valueFormatter(item.value) : String(item.value);
+          const display = isMissing
+            ? '—'
+            : valueFormatter
+            ? valueFormatter(numeric)
+            : String(numeric);
           return (
             <div key={item.key} className={`rpt-chart-col ${isCurrent ? 'is-current' : ''}`}>
               <div className="rpt-chart-val w-num">{display}</div>
               <div className="rpt-chart-track">
                 <div
                   className={`rpt-chart-bar is-${barTone} ${isCurrent ? 'is-current' : ''} ${
-                    item.value === 0 ? 'is-empty' : ''
+                    isMissing || numeric === 0 ? 'is-empty' : ''
                   }`}
                   style={{ height: `${pct}%` }}
                   title={`${item.fullLabel}: ${display}`}
@@ -173,6 +180,37 @@ function FourMonthBarChart({ series, activeLabel, unitLabel = '', valueFormatter
         })}
       </div>
       {activeLabel && <div className="rpt-chart-caption">{activeLabel}</div>}
+    </div>
+  );
+}
+
+function SopStackedBar({ onTime = 0, late = 0, flexible = 0, pending = 0, rejected = 0, height = 10 }) {
+  const total = Math.max(0, onTime + late + flexible + pending);
+  if (total === 0) {
+    return (
+      <div className="rpt-stack-bar" style={{ height }} aria-label="No scheduled tasks">
+        <div className="rpt-stack-seg is-pending" style={{ width: '100%' }} />
+      </div>
+    );
+  }
+  const segments = [
+    { key: 'onTime', val: onTime, cls: 'is-ontime', label: `${onTime} on time` },
+    { key: 'late', val: late, cls: 'is-late', label: `${late} late` },
+    { key: 'flexible', val: flexible, cls: 'is-flex', label: `${flexible} flexible` },
+    { key: 'pending', val: pending, cls: 'is-pending', label: `${pending} missed/pending` },
+  ].filter((s) => s.val > 0);
+  const titleParts = segments.map((s) => s.label);
+  if (rejected > 0) titleParts.push(`${rejected} redo`);
+
+  return (
+    <div className="rpt-stack-bar" style={{ height }} title={titleParts.join(' · ')} role="img" aria-label={titleParts.join(', ')}>
+      {segments.map((s) => (
+        <div
+          key={s.key}
+          className={`rpt-stack-seg ${s.cls}`}
+          style={{ width: `${(s.val / total) * 100}%` }}
+        />
+      ))}
     </div>
   );
 }
@@ -419,11 +457,14 @@ export default function ReportsPage({
     prevKpis.totalOvertimeMinutes,
     prevKpis.totalOvertimeMinutes > 0
   );
-  const sopOnTimeDelta = getPctDelta(
-    kpis.sopOnTimePct,
-    prevKpis.sopOnTimePct,
-    prevKpis.totalSopCompleted > 0
-  );
+  const sopOnTimeDelta =
+    kpis.sopOnTimePct === null
+      ? { dir: 'flat', text: kpis.totalSopNoDueTime > 0 ? 'Only flexible tasks' : 'No due tasks completed' }
+      : getPctDelta(
+          kpis.sopOnTimePct,
+          prevKpis.sopOnTimePct ?? 0,
+          prevKpis.sopOnTimePct !== null && prevKpis.totalSopDueCompleted > 0
+        );
 
   // Pie chart segments
   const onTimeCount = Math.max(0, kpis.totalPresent - kpis.totalLateCheckIns);
@@ -809,10 +850,13 @@ export default function ReportsPage({
               <div className="rpt-metric-head">
                 <span className="rpt-metric-label">SOP on-time</span>
               </div>
-              <div className="rpt-metric-value w-num">{kpis.sopOnTimePct}%</div>
+              <div className="rpt-metric-value w-num">
+                {kpis.sopOnTimePct === null ? '—' : `${kpis.sopOnTimePct}%`}
+              </div>
               <DeltaLine dir={sopOnTimeDelta.dir} text={sopOnTimeDelta.text} tone="inverse" />
               <div className="rpt-metric-foot w-num">
-                {kpis.totalSopOnTime} on time · {kpis.totalSopLate} late · {kpis.totalSopRejected} redo
+                {kpis.totalSopOnTime} on time · {kpis.totalSopLate} late · {kpis.totalSopPending} pending
+                {kpis.totalSopNoDueTime > 0 ? ` · ${kpis.totalSopNoDueTime} flex` : ''}
               </div>
             </div>
             <div className="rpt-wide-right">
@@ -1264,16 +1308,44 @@ export default function ReportsPage({
       {/* ================================================================
           DETAIL: SOP ON-TIME REPORT
           ================================================================ */}
-      {detailView === 'sops' && (
+      {detailView === 'sops' && (() => {
+        const needsAttention = report.sopReportRows
+          .filter((s) => s.pending > 0 || s.late > 0 || s.rejected > 0)
+          .slice(0, 5);
+        return (
         <div className="rpt-detail-stack">
           <div className="rpt-detail-hero">
             <div className="rpt-detail-hero-main">
-              <div className="rpt-metric-value w-num">{kpis.sopOnTimePct}%</div>
+              <div className="rpt-metric-value w-num">
+                {kpis.sopOnTimePct === null ? '—' : `${kpis.sopOnTimePct}%`}
+              </div>
               <DeltaLine dir={sopOnTimeDelta.dir} text={sopOnTimeDelta.text} />
               <div className="rpt-detail-stats w-num">
                 <span><strong>{kpis.totalSopOnTime}</strong> on time</span>
                 <span><strong>{kpis.totalSopLate}</strong> late</span>
-                <span><strong>{kpis.sopCompletionPct}%</strong> completed</span>
+                <span><strong>{kpis.totalSopPending}</strong> pending</span>
+                <span><strong>{kpis.sopCompletionPct}%</strong> done ({kpis.totalSopCompleted}/{kpis.totalSopExpected})</span>
+                {kpis.totalSopNoDueTime > 0 && (
+                  <span><strong>{kpis.totalSopNoDueTime}</strong> flexible</span>
+                )}
+              </div>
+              <div className="rpt-sop-overall-bar">
+                <SopStackedBar
+                  onTime={kpis.totalSopOnTime}
+                  late={kpis.totalSopLate}
+                  flexible={kpis.totalSopNoDueTime}
+                  pending={kpis.totalSopPending}
+                  rejected={kpis.totalSopRejected}
+                  height={12}
+                />
+                <div className="rpt-stack-legend w-num">
+                  <span><i className="rpt-leg-dot is-ontime" />On time</span>
+                  <span><i className="rpt-leg-dot is-late" />Late (&gt;{kpis.sopGraceMinutes || 5}m)</span>
+                  {kpis.totalSopNoDueTime > 0 && (
+                    <span><i className="rpt-leg-dot is-flex" />Flexible</span>
+                  )}
+                  <span><i className="rpt-leg-dot is-pending" />Pending</span>
+                </div>
               </div>
             </div>
             <div className="rpt-detail-hero-chart">
@@ -1286,6 +1358,61 @@ export default function ReportsPage({
               />
             </div>
           </div>
+
+          {needsAttention.length > 0 && !showSubLog && (
+            <div className="rpt-clean-panel rpt-attention-panel">
+              <div className="rpt-panel-head">
+                <h2 className="rpt-panel-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <AlertTriangle size={15} color="#b45309" />
+                  <span>Needs attention</span>
+                </h2>
+                <span className="rpt-panel-meta w-num">Top {needsAttention.length}</span>
+              </div>
+              <div className="rpt-sop-bar-list">
+                {needsAttention.map((s) => (
+                  <div key={s.id} className="rpt-sop-bar-item is-compact">
+                    <div className="rpt-sop-bar-top">
+                      <div className="rpt-sop-bar-info">
+                        <span className="rpt-sop-bar-title">{s.title}</span>
+                        <span className="rpt-sop-bar-sub w-num">
+                          {s.department} · {s.typeLabel} · Due {s.dueLabel}
+                        </span>
+                      </div>
+                      <span
+                        className={`rpt-badge ${
+                          s.onTimePct === null
+                            ? s.pending > 0
+                              ? 'is-amber'
+                              : 'is-neutral'
+                            : s.onTimePct >= 85
+                            ? 'is-green'
+                            : s.onTimePct >= 65
+                            ? 'is-amber'
+                            : 'is-red'
+                        }`}
+                      >
+                        {s.onTimePct === null ? `${s.completionPct}% done` : `${s.onTimePct}% on time`}
+                      </span>
+                    </div>
+                    <SopStackedBar
+                      onTime={s.onTime}
+                      late={s.late}
+                      flexible={s.noDueTime}
+                      pending={s.pending}
+                      rejected={s.rejected}
+                      height={9}
+                    />
+                    <div className="rpt-sop-bar-counts w-num">
+                      {s.pending > 0 && <span className="rpt-text-red">{s.pending} pending</span>}
+                      {s.late > 0 && <span className="rpt-text-amber">{s.late} late</span>}
+                      {s.rejected > 0 && <span className="rpt-text-red">{s.rejected} redo</span>}
+                      <span className="rpt-td-muted">{s.completed}/{s.expected} done</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="rpt-clean-panel">
             <div className="rpt-panel-head">
@@ -1300,56 +1427,68 @@ export default function ReportsPage({
             </div>
 
             {!showSubLog ? (
-              <div className="rpt-table-wrap">
-                <table className="rpt-table rpt-table-minimal w-num">
-                  <thead>
-                    <tr>
-                      <th>SOP</th>
-                      <th>Dept</th>
-                      <th>Due</th>
-                      <th>On time</th>
-                      <th>Late</th>
-                      <th>Pending</th>
-                      <th>Redo</th>
-                      <th>On-time %</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {report.sopReportRows.length === 0 ? (
-                      <tr>
-                        <td colSpan={8} className="rpt-td-empty">
-                          No checklists found for {report.monthLabel}.
-                        </td>
-                      </tr>
-                    ) : (
-                      report.sopReportRows.map((s) => (
-                        <tr key={s.id}>
-                          <td className="rpt-td-strong">{s.title}</td>
-                          <td className="rpt-td-muted">{s.department}</td>
-                          <td className="rpt-td-muted">{s.dueLabel}</td>
-                          <td className={s.onTime > 0 ? 'rpt-text-green' : 'rpt-td-muted'}>{s.onTime}</td>
-                          <td className={s.late > 0 ? 'rpt-text-amber' : 'rpt-td-muted'}>{s.late}</td>
-                          <td className="rpt-td-muted">{s.pending}</td>
-                          <td className={s.rejected > 0 ? 'rpt-text-red' : 'rpt-td-muted'}>{s.rejected}</td>
-                          <td>
-                            <span
-                              className={`rpt-badge ${
-                                s.onTimePct >= 85
-                                  ? 'is-green'
-                                  : s.onTimePct >= 65
-                                  ? 'is-amber'
-                                  : 'is-red'
-                              }`}
-                            >
-                              {s.onTimePct}%
-                            </span>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
+              report.sopReportRows.length === 0 ? (
+                <div className="rpt-empty-clean">
+                  No checklists found for {report.monthLabel}.
+                </div>
+              ) : (
+                <div className="rpt-sop-bar-list">
+                  {report.sopReportRows.map((s) => (
+                    <div key={s.id} className="rpt-sop-bar-item">
+                      <div className="rpt-sop-bar-top">
+                        <div className="rpt-sop-bar-info">
+                          <div className="rpt-sop-bar-title">{s.title}</div>
+                          <div className="rpt-sop-bar-sub w-num">
+                            {s.department} · {s.typeLabel} · Due {s.dueLabel}
+                            {s.isAnyOne ? ' · Shared' : ''}
+                          </div>
+                        </div>
+                        <span
+                          className={`rpt-badge ${
+                            s.onTimePct === null
+                              ? 'is-neutral'
+                              : s.onTimePct >= 85
+                              ? 'is-green'
+                              : s.onTimePct >= 65
+                              ? 'is-amber'
+                              : 'is-red'
+                          }`}
+                        >
+                          {s.onTimePct === null ? 'Flex' : `${s.onTimePct}%`}
+                        </span>
+                      </div>
+                      <SopStackedBar
+                        onTime={s.onTime}
+                        late={s.late}
+                        flexible={s.noDueTime}
+                        pending={s.pending}
+                        rejected={s.rejected}
+                        height={10}
+                      />
+                      <div className="rpt-sop-bar-counts w-num">
+                        <span className={s.onTime > 0 ? 'rpt-text-green' : 'rpt-td-muted'}>
+                          {s.onTime} on time
+                        </span>
+                        <span className={s.late > 0 ? 'rpt-text-amber' : 'rpt-td-muted'}>
+                          {s.late} late
+                        </span>
+                        {s.noDueTime > 0 && (
+                          <span className="rpt-td-muted">{s.noDueTime} flex</span>
+                        )}
+                        <span className={s.pending > 0 ? 'rpt-td-strong' : 'rpt-td-muted'}>
+                          {s.pending} pending
+                        </span>
+                        {s.rejected > 0 && (
+                          <span className="rpt-text-red">{s.rejected} redo</span>
+                        )}
+                        <span className="rpt-sop-bar-total">
+                          {s.completed}/{s.expected} ({s.completionPct}%)
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )
             ) : (
               <div className="rpt-table-wrap">
                 <table className="rpt-table rpt-table-minimal w-num">
@@ -1396,7 +1535,8 @@ export default function ReportsPage({
             )}
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* ================================================================
           DETAIL: STAFF RATINGS (for Manager / Owner inside Reports)

@@ -9,6 +9,10 @@ import { getSopDueTime, formatDueTime } from './dueTime.js';
 import { getCompletionReview } from './reviews.js';
 import { isWorkerOnApprovedLeave } from './leaves.js';
 import { formatDateRangeShort } from './handovers.js';
+import { isRecipeSop } from './recipes.js';
+import { getSopMeta, isSopScheduledForDate, formatScheduleSummary } from './sopEngine.js';
+
+const ON_TIME_GRACE_MINUTES = 5;
 
 const toDayKey = (y, m, d) =>
   `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
@@ -42,6 +46,13 @@ function getDueMsForDay(dayKey, dueTime) {
   return new Date(y, m - 1, d, hh, mm, 0, 0).getTime();
 }
 
+function getDateKeyFromIso(iso) {
+  if (!iso) return null;
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return null;
+  return toDayKey(dt.getFullYear(), dt.getMonth(), dt.getDate());
+}
+
 export function buildMonthlyReportData({
   year,
   month, // 0-indexed
@@ -53,6 +64,7 @@ export function buildMonthlyReportData({
   leaves = [],
   departmentFilter = 'All',
   nowMs = Date.now(),
+  graceMinutes = ON_TIME_GRACE_MINUTES,
 }) {
   const now = new Date(nowMs);
   const todayStr = toDayKey(now.getFullYear(), now.getMonth(), now.getDate());
@@ -73,10 +85,14 @@ export function buildMonthlyReportData({
       : workers.filter((w) => getWorkerDepartment(w) === departmentFilter);
   const scopedWorkerIds = new Set(scopedWorkers.map((w) => w.id));
 
-  const scopedSops =
-    departmentFilter === 'All'
-      ? sops
-      : sops.filter((s) => getSopDepartment(s) === departmentFilter);
+  const scopedSops = sops.filter(
+    (s) =>
+      !isRecipeSop(s) &&
+      (departmentFilter === 'All' || getSopDepartment(s) === departmentFilter)
+  );
+  const scopedSopIds = new Set(scopedSops.map((s) => s.id));
+  const monthStartKey = `${monthPrefix}01`;
+  const monthEndKey = `${monthPrefix}${String(daysInMonth).padStart(2, '0')}`;
 
   const monthLogs = attendanceLogs.filter(
     (l) =>
@@ -91,9 +107,10 @@ export function buildMonthlyReportData({
     if (!logMap.has(k)) logMap.set(k, l);
   });
 
-  // Build lookup of completions inside this month (or one-time completions updated/completed in this month)
+  // Build lookup of completions inside this month (excluding recipes / out-of-scope SOPs)
   const monthCompletions = completions.filter((c) => {
     if (!c?.worker_id || !scopedWorkerIds.has(c.worker_id)) return false;
+    if (c.sop_id && !scopedSopIds.has(c.sop_id)) return false;
     if (c.day_key?.startsWith(monthPrefix)) return true;
     if (c.day_key === 'once') {
       const refIso = c.completed_at || c.updated_at || c.created_at;
@@ -137,12 +154,19 @@ export function buildMonthlyReportData({
       lunchLateDays: 0,
       tasksAssigned: 0,
       tasksCompleted: 0,
+      tasksDueCompleted: 0,
+      tasksNoDueTime: 0,
       tasksOnTime: 0,
       tasksLate: 0,
       tasksRejected: 0,
       tasksApproved: 0,
       lunch,
     });
+  });
+
+  const workerJoinKeyMap = new Map();
+  scopedWorkers.forEach((w) => {
+    workerJoinKeyMap.set(w.id, getDateKeyFromIso(w.created_at));
   });
 
   // Walk each elapsed day in the month per staff member
@@ -256,16 +280,71 @@ export function buildMonthlyReportData({
   const sopActivityRows = [];
 
   scopedSops.forEach((sop) => {
+    const meta = getSopMeta(sop);
+    const trigger = meta.schedule_trigger || (sop.type === 'onetime' ? 'once' : 'daily');
+    const isOneTime = sop.type === 'onetime' || trigger === 'once' || trigger === 'manual';
+    const isAnyOne = meta.completion_mode === 'any_one';
+    const sopCreatedKey = getDateKeyFromIso(sop.created_at);
     const dept = getSopDepartment(sop);
     const dueTime = getSopDueTime(sop);
+    const hasDueTime = Boolean(dueTime);
     const assignedWorkerIds = (sop.assigned_to || []).filter((id) => scopedWorkerIds.has(id));
     const relatedCompletions = monthCompletions.filter((c) => c.sop_id === sop.id);
-    const expectedCount =
-      sop.type === 'recurring'
-        ? assignedWorkerIds.length * elapsedDaysCount
-        : assignedWorkerIds.length;
+    const scheduleLabel = isOneTime
+      ? 'One-time'
+      : formatScheduleSummary(meta) || 'Daily';
+
+    // Count expected occurrences accurately using SOP schedule, creation date, worker join date, and approved leaves.
+    let expectedCount = 0;
+    if (elapsedDaysCount > 0 && assignedWorkerIds.length > 0) {
+      if (isOneTime) {
+        const existedInMonth = !sopCreatedKey || sopCreatedKey <= monthEndKey;
+        const completedWorkerIds = new Set(
+          relatedCompletions.filter((c) => c.completed_at).map((c) => c.worker_id)
+        );
+        const activeAssignees = assignedWorkerIds.filter((wid) => {
+          const joinKey = workerJoinKeyMap.get(wid);
+          return (!joinKey || joinKey <= monthEndKey) || completedWorkerIds.has(wid);
+        });
+        if (existedInMonth && activeAssignees.length > 0) {
+          if (isAnyOne) {
+            expectedCount = 1;
+          } else {
+            expectedCount = activeAssignees.length;
+            activeAssignees.forEach((wid) => {
+              const worker = staffMap.get(wid);
+              if (worker) worker.tasksAssigned += 1;
+            });
+          }
+        }
+      } else {
+        for (let d = 1; d <= elapsedDaysCount; d += 1) {
+          const dayKey = toDayKey(year, month, d);
+          if (sopCreatedKey && dayKey < sopCreatedKey) continue;
+          if (!isSopScheduledForDate(sop, dayKey)) continue;
+          const activeOnDay = assignedWorkerIds.filter((wid) => {
+            const joinKey = workerJoinKeyMap.get(wid);
+            if (joinKey && dayKey < joinKey) return false;
+            if (isWorkerOnApprovedLeave(leaves, wid, dayKey)) return false;
+            return true;
+          });
+          if (activeOnDay.length === 0) continue;
+          if (isAnyOne) {
+            expectedCount += 1;
+          } else {
+            expectedCount += activeOnDay.length;
+            activeOnDay.forEach((wid) => {
+              const worker = staffMap.get(wid);
+              if (worker) worker.tasksAssigned += 1;
+            });
+          }
+        }
+      }
+    }
 
     let completedCount = 0;
+    let dueCompletedCount = 0;
+    let noDueTimeCount = 0;
     let onTimeCount = 0;
     let lateCount = 0;
     let approvedCount = 0;
@@ -290,26 +369,28 @@ export function buildMonthlyReportData({
 
       const refDayKey =
         c.day_key === 'once' && c.completed_at
-          ? toDayKey(
-              new Date(c.completed_at).getFullYear(),
-              new Date(c.completed_at).getMonth(),
-              new Date(c.completed_at).getDate()
-            )
+          ? getDateKeyFromIso(c.completed_at) || monthStartKey
           : c.day_key;
 
       let timeliness = 'In progress';
       let isLate = false;
       let isOnTime = false;
+      let isFlexible = false;
       let lateMinutes = 0;
 
       if (isDone) {
         completedCount += 1;
         worker.tasksCompleted += 1;
+        if (isAnyOne) {
+          worker.tasksAssigned += 1;
+        }
         const dueMs = getDueMsForDay(refDayKey, dueTime);
         const doneMs = new Date(c.completed_at).getTime();
-        if (dueMs !== null && Number.isFinite(doneMs)) {
+        if (hasDueTime && dueMs !== null && Number.isFinite(doneMs)) {
+          dueCompletedCount += 1;
+          worker.tasksDueCompleted += 1;
           const diffMins = Math.floor((doneMs - dueMs) / 60000);
-          if (diffMins >= 1) {
+          if (diffMins > graceMinutes) {
             isLate = true;
             lateMinutes = diffMins;
             lateCount += 1;
@@ -322,10 +403,10 @@ export function buildMonthlyReportData({
             timeliness = 'On time';
           }
         } else {
-          isOnTime = true;
-          onTimeCount += 1;
-          worker.tasksOnTime += 1;
-          timeliness = dueTime ? 'On time' : 'No due time';
+          isFlexible = true;
+          noDueTimeCount += 1;
+          worker.tasksNoDueTime += 1;
+          timeliness = 'Flexible';
         }
       }
 
@@ -343,43 +424,55 @@ export function buildMonthlyReportData({
 
       sopActivityRows.push({
         id: c.id || `${sop.id}:${c.worker_id}:${c.day_key}`,
-        dayKey: refDayKey === 'once' ? monthPrefix + '01' : refDayKey,
+        dayKey: refDayKey === 'once' ? monthStartKey : refDayKey,
         dateLabel: c.day_key === 'once' ? formatDateShort(refDayKey) : formatDateShort(c.day_key),
         sopTitle: sop.title,
-        sopType: sop.type === 'onetime' ? 'One-time' : 'Daily',
+        sopType: scheduleLabel,
         department: dept,
         workerName: worker.name,
-        dueLabel: dueTime ? formatDueTime(dueTime) : '—',
+        dueLabel: dueTime ? formatDueTime(dueTime) : 'Flexible',
         submittedAt: isDone ? formatTime(c.completed_at) : '—',
         timeliness,
         isLate,
         isOnTime,
+        isFlexible,
         lateMinutes,
         reviewStatus: isApproved ? 'Approved' : isRejected ? 'Redo' : isDone ? 'Pending review' : 'In progress',
         stepsLabel: `${doneSteps}/${totalSteps}`,
       });
     });
 
-    assignedWorkerIds.forEach((wid) => {
-      const worker = staffMap.get(wid);
-      if (worker) {
-        worker.tasksAssigned += sop.type === 'recurring' ? elapsedDaysCount : 1;
-      }
-    });
+    // Ensure staff assigned never falls below completed for edge cases (e.g. completed before join/extra day)
+    if (!isAnyOne) {
+      assignedWorkerIds.forEach((wid) => {
+        const worker = staffMap.get(wid);
+        if (worker && worker.tasksCompleted > worker.tasksAssigned) {
+          worker.tasksAssigned = worker.tasksCompleted;
+        }
+      });
+    }
 
-    const completionPct = expectedCount > 0 ? Math.min(100, Math.round((completedCount / expectedCount) * 100)) : 0;
-    const onTimePct = completedCount > 0 ? Math.round((onTimeCount / completedCount) * 100) : 0;
+    const effectiveExpected = Math.max(expectedCount, completedCount);
     const pendingCount = Math.max(0, expectedCount - completedCount);
+    const completionPct = expectedCount > 0 ? Math.min(100, Math.round((completedCount / expectedCount) * 100)) : 0;
+    const onTimePct = dueCompletedCount > 0 ? Math.round((onTimeCount / dueCompletedCount) * 100) : null;
 
     sopReportRows.push({
       id: sop.id,
       title: sop.title,
       department: dept,
-      typeLabel: sop.type === 'onetime' ? 'One-time' : 'Daily',
+      typeLabel: scheduleLabel,
       dueLabel: dueTime ? formatDueTime(dueTime) : 'Flexible',
+      hasDueTime,
+      isAnyOne,
       expected: expectedCount,
+      effectiveExpected,
       completed: completedCount,
+      dueCompleted: dueCompletedCount,
+      noDueTime: noDueTimeCount,
+      dueExpected: hasDueTime ? expectedCount : 0,
       pending: pendingCount,
+      missed: pendingCount,
       onTime: onTimeCount,
       late: lateCount,
       approved: approvedCount,
@@ -391,7 +484,12 @@ export function buildMonthlyReportData({
   });
 
   sopActivityRows.sort((a, b) => b.dayKey.localeCompare(a.dayKey) || a.sopTitle.localeCompare(b.sopTitle));
-  sopReportRows.sort((a, b) => b.late - a.late || a.onTimePct - b.onTimePct || a.title.localeCompare(b.title));
+  sopReportRows.sort(
+    (a, b) =>
+      b.pending + b.late + b.rejected - (a.pending + a.late + a.rejected) ||
+      (a.onTimePct ?? 101) - (b.onTimePct ?? 101) ||
+      a.title.localeCompare(b.title)
+  );
 
   const staffRows = Array.from(staffMap.values())
     .map((s) => {
@@ -400,7 +498,7 @@ export function buildMonthlyReportData({
       const taskCompletionPct =
         s.tasksAssigned > 0 ? Math.min(100, Math.round((s.tasksCompleted / s.tasksAssigned) * 100)) : 0;
       const taskOnTimePct =
-        s.tasksCompleted > 0 ? Math.round((s.tasksOnTime / s.tasksCompleted) * 100) : 0;
+        s.tasksDueCompleted > 0 ? Math.round((s.tasksOnTime / s.tasksDueCompleted) * 100) : null;
       return {
         ...s,
         attendancePct,
@@ -442,8 +540,6 @@ export function buildMonthlyReportData({
 
   // Approved leave rows overlapping this month
   const allWorkerNameMap = new Map(workers.map((w) => [w.id, w.full_name || 'Staff']));
-  const monthStartKey = `${monthPrefix}01`;
-  const monthEndKey = `${monthPrefix}${String(daysInMonth).padStart(2, '0')}`;
   const leaveRows = (leaves || [])
     .filter((lv) => {
       if (!lv || lv.status !== 'approved') return false;
@@ -482,10 +578,16 @@ export function buildMonthlyReportData({
 
   const totalSopExpected = sopReportRows.reduce((acc, s) => acc + s.expected, 0);
   const totalSopCompleted = sopReportRows.reduce((acc, s) => acc + s.completed, 0);
+  const totalSopDueExpected = sopReportRows.reduce((acc, s) => acc + s.dueExpected, 0);
+  const totalSopDueCompleted = sopReportRows.reduce((acc, s) => acc + s.dueCompleted, 0);
+  const totalSopNoDueTime = sopReportRows.reduce((acc, s) => acc + s.noDueTime, 0);
+  const totalSopPending = sopReportRows.reduce((acc, s) => acc + s.pending, 0);
   const totalSopOnTime = sopReportRows.reduce((acc, s) => acc + s.onTime, 0);
   const totalSopLate = sopReportRows.reduce((acc, s) => acc + s.late, 0);
   const totalSopApproved = sopReportRows.reduce((acc, s) => acc + s.approved, 0);
   const totalSopRejected = sopReportRows.reduce((acc, s) => acc + s.rejected, 0);
+  const sopOnTimePct =
+    totalSopDueCompleted > 0 ? Math.round((totalSopOnTime / totalSopDueCompleted) * 100) : null;
 
   const kpis = {
     staffCount: staffRows.length,
@@ -506,10 +608,15 @@ export function buildMonthlyReportData({
     totalLunchLate,
     sopCompletionPct:
       totalSopExpected > 0 ? Math.min(100, Math.round((totalSopCompleted / totalSopExpected) * 100)) : 0,
-    sopOnTimePct:
-      totalSopCompleted > 0 ? Math.round((totalSopOnTime / totalSopCompleted) * 100) : 0,
+    sopOnTimePct,
+    sopHasDueTasks: totalSopDueCompleted > 0,
+    sopGraceMinutes: graceMinutes,
     totalSopExpected,
     totalSopCompleted,
+    totalSopDueExpected,
+    totalSopDueCompleted,
+    totalSopNoDueTime,
+    totalSopPending,
     totalSopOnTime,
     totalSopLate,
     totalSopApproved,
@@ -577,9 +684,11 @@ export function exportReportExcel(report, { orgName = 'Churmuri Task', outletNam
     { Metric: 'Total Overtime', Value: `${kpis.totalOvertimeLabel} (${kpis.totalOvertimeShifts} shifts)` },
     { Metric: '', Value: '' },
     { Metric: 'SOP Completion Rate', Value: `${kpis.sopCompletionPct}%` },
-    { Metric: 'SOP On-Time Rate', Value: `${kpis.sopOnTimePct}%` },
+    { Metric: 'SOP On-Time Rate (Due Tasks)', Value: kpis.sopOnTimePct === null ? '—' : `${kpis.sopOnTimePct}%` },
     { Metric: 'SOPs Completed (On Time)', Value: kpis.totalSopOnTime },
     { Metric: 'SOPs Completed (Late)', Value: kpis.totalSopLate },
+    { Metric: 'SOPs Completed (Flexible / No Due Time)', Value: kpis.totalSopNoDueTime },
+    { Metric: 'SOPs Pending / Missed', Value: kpis.totalSopPending },
     { Metric: 'SOPs Approved', Value: kpis.totalSopApproved },
     { Metric: 'SOPs Sent for Redo', Value: kpis.totalSopRejected },
     { Metric: 'Issues / Queries Raised', Value: kpis.totalIssues },
@@ -607,7 +716,7 @@ export function exportReportExcel(report, { orgName = 'Churmuri Task', outletNam
     'Overtime (Mins)': s.overtimeMinutes,
     'Lunch Late': s.lunchLateDays,
     'SOPs Done': `${s.tasksCompleted}/${s.tasksAssigned}`,
-    'SOP On-Time %': `${s.taskOnTimePct}%`,
+    'SOP On-Time %': s.taskOnTimePct === null ? 'Flexible' : `${s.taskOnTimePct}%`,
     'Redo Count': s.tasksRejected,
   }));
   if (staffSheetRows.length) {
@@ -645,9 +754,10 @@ export function exportReportExcel(report, { orgName = 'Churmuri Task', outletNam
     Pending: s.pending,
     'On Time': s.onTime,
     Late: s.late,
+    Flexible: s.noDueTime,
     Approved: s.approved,
     Redo: s.rejected,
-    'On-Time %': `${s.onTimePct}%`,
+    'On-Time %': s.onTimePct === null ? 'Flexible' : `${s.onTimePct}%`,
     'Completion %': `${s.completionPct}%`,
     'Photo Proofs': s.photoProofCount,
   }));
@@ -772,10 +882,27 @@ export function exportReportPdf(report, { orgName = 'Churmuri Task', outletName 
     },
     {
       label: 'SOP ON-TIME RATE',
-      value: `${kpis.sopOnTimePct}%`,
-      sub: `${kpis.totalSopOnTime} on time · ${kpis.totalSopLate} late`,
-      color: kpis.sopOnTimePct >= 85 ? COLORS.green : kpis.sopOnTimePct >= 65 ? COLORS.amber : COLORS.red,
-      bg: kpis.sopOnTimePct >= 85 ? COLORS.greenBg : kpis.sopOnTimePct >= 65 ? COLORS.amberBg : COLORS.redBg,
+      value: kpis.sopOnTimePct === null ? '—' : `${kpis.sopOnTimePct}%`,
+      sub:
+        kpis.totalSopDueCompleted > 0
+          ? `${kpis.totalSopOnTime} on time · ${kpis.totalSopLate} late`
+          : `${kpis.totalSopNoDueTime} flexible (no due time)`,
+      color:
+        kpis.sopOnTimePct === null
+          ? COLORS.ink
+          : kpis.sopOnTimePct >= 85
+          ? COLORS.green
+          : kpis.sopOnTimePct >= 65
+          ? COLORS.amber
+          : COLORS.red,
+      bg:
+        kpis.sopOnTimePct === null
+          ? COLORS.softBg
+          : kpis.sopOnTimePct >= 85
+          ? COLORS.greenBg
+          : kpis.sopOnTimePct >= 65
+          ? COLORS.amberBg
+          : COLORS.redBg,
     },
     {
       label: 'SOP COMPLETION',
@@ -874,7 +1001,7 @@ export function exportReportPdf(report, { orgName = 'Churmuri Task', outletName 
             s.totalWorkedLabel,
             s.overtimeMinutes > 0 ? `+${s.overtimeLabel} (${s.overtimeDays}d)` : '—',
             `${s.tasksCompleted}/${s.tasksAssigned}`,
-            `${s.taskOnTimePct}%`,
+            s.taskOnTimePct === null ? '—' : `${s.taskOnTimePct}%`,
           ]),
           [
             'TOTAL / AVG',
@@ -887,7 +1014,7 @@ export function exportReportPdf(report, { orgName = 'Churmuri Task', outletName 
             kpis.totalWorkedLabel,
             kpis.totalOvertimeMinutes > 0 ? `+${kpis.totalOvertimeLabel}` : '0m',
             `${kpis.totalSopCompleted}/${kpis.totalSopExpected}`,
-            `${kpis.sopOnTimePct}%`,
+            kpis.sopOnTimePct === null ? '—' : `${kpis.sopOnTimePct}%`,
           ],
         ]
       : [['No staff records found for this filter', '', '', '', '', '', '', '', '', '', '']],
@@ -932,8 +1059,12 @@ export function exportReportPdf(report, { orgName = 'Churmuri Task', outletName 
       }
       if (data.column.index === 10) {
         data.cell.styles.fontStyle = 'bold';
-        data.cell.styles.textColor =
-          row.taskOnTimePct >= 85 ? COLORS.green : row.taskOnTimePct >= 65 ? COLORS.amber : COLORS.red;
+        if (row.taskOnTimePct === null) {
+          data.cell.styles.textColor = COLORS.muted;
+        } else {
+          data.cell.styles.textColor =
+            row.taskOnTimePct >= 85 ? COLORS.green : row.taskOnTimePct >= 65 ? COLORS.amber : COLORS.red;
+        }
       }
     },
   });
@@ -946,7 +1077,7 @@ export function exportReportPdf(report, { orgName = 'Churmuri Task', outletName 
   }
   drawSectionHeading(
     '2. Monthly SOP Report (On-Time vs Late)',
-    `${kpis.totalSopOnTime} on time · ${kpis.totalSopLate} late · ${kpis.totalSopRejected} redo`,
+    `${kpis.totalSopOnTime} on time · ${kpis.totalSopLate} late · ${kpis.totalSopPending} pending${kpis.totalSopNoDueTime > 0 ? ` · ${kpis.totalSopNoDueTime} flexible` : ''}`,
     cursorY
   );
 
@@ -979,7 +1110,7 @@ export function exportReportPdf(report, { orgName = 'Churmuri Task', outletName 
           String(s.late),
           String(s.pending),
           String(s.rejected),
-          `${s.onTimePct}%`,
+          s.onTimePct === null ? 'Flex' : `${s.onTimePct}%`,
         ])
       : [['No SOP records found for this filter', '', '', '', '', '', '', '', '', '', '']],
     styles: {
@@ -1013,8 +1144,12 @@ export function exportReportPdf(report, { orgName = 'Churmuri Task', outletName 
       }
       if (data.column.index === 10) {
         data.cell.styles.fontStyle = 'bold';
-        data.cell.styles.textColor =
-          row.onTimePct >= 85 ? COLORS.green : row.onTimePct >= 65 ? COLORS.amber : COLORS.red;
+        if (row.onTimePct === null) {
+          data.cell.styles.textColor = COLORS.muted;
+        } else {
+          data.cell.styles.textColor =
+            row.onTimePct >= 85 ? COLORS.green : row.onTimePct >= 65 ? COLORS.amber : COLORS.red;
+        }
       }
     },
   });

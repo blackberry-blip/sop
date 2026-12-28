@@ -195,7 +195,7 @@ export async function approveLeaveRequest({
         toWorkerId: targetWorkerId,
         startDate: leave.start_date,
         endDate: leave.end_date,
-        reason: `Leave cover: ${leave.reason || 'Approved leave'}`,
+        reason: 'Leave cover',
         source: 'leave',
         leaveRequestId: leave.id,
         createdBy: managerId || null,
