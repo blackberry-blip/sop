@@ -230,23 +230,29 @@ export default function WorkersManager({
     const onHandover = () => setHandoverTick((t) => t + 1);
     const onOpenToWork = () => setNowTick(Date.now());
     const onArchive = () => setArchiveTick((t) => t + 1);
+    const onStorage = (e) => {
+      const k = e?.key;
+      if (k === 'sop_fast_staff_lunch_v1' || k === 'sop_fast_lunch_returns_v1') {
+        onLunch();
+      } else if (k === 'sop_fast_staff_shift_v1') {
+        onShift();
+      } else if (k === 'sop_fast_open_to_work_v1') {
+        onOpenToWork();
+      }
+    };
     window.addEventListener(LUNCH_CHANGED_EVENT, onLunch);
     window.addEventListener(SHIFT_CHANGED_EVENT, onShift);
     window.addEventListener(HANDOVERS_CHANGED_EVENT, onHandover);
     window.addEventListener(OPEN_TO_WORK_EVENT, onOpenToWork);
     window.addEventListener(WORKER_ARCHIVE_EVENT, onArchive);
-    window.addEventListener('storage', onLunch);
-    window.addEventListener('storage', onShift);
-    window.addEventListener('storage', onOpenToWork);
+    window.addEventListener('storage', onStorage);
     return () => {
       window.removeEventListener(LUNCH_CHANGED_EVENT, onLunch);
       window.removeEventListener(SHIFT_CHANGED_EVENT, onShift);
       window.removeEventListener(HANDOVERS_CHANGED_EVENT, onHandover);
       window.removeEventListener(OPEN_TO_WORK_EVENT, onOpenToWork);
       window.removeEventListener(WORKER_ARCHIVE_EVENT, onArchive);
-      window.removeEventListener('storage', onLunch);
-      window.removeEventListener('storage', onShift);
-      window.removeEventListener('storage', onOpenToWork);
+      window.removeEventListener('storage', onStorage);
     };
   }, []);
 

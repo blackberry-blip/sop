@@ -124,6 +124,7 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
   const sopsRef = useRef([]);
   const outletsRef = useRef([]);
   const touchStartRef = useRef(null);
+  const lastVisibleRefreshRef = useRef(0);
 
   const parseDeepLink = useCallback((rawUrl) => {
     try {
@@ -638,14 +639,45 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
       loadWorkers();
       loadAttendanceLogs();
     };
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') {
-        loadCompletions();
-        loadQueries();
-        loadAttendanceLogs();
-        loadHandovers();
-        loadLeaves();
+    const onStorage = (e) => {
+      const k = e?.key;
+      if (!k) return;
+      if (k === 'sop_fast_queries_local_v1' || k.startsWith('sop_fast_query_acks_v1:')) {
+        onLocalQueries();
+      } else if (k === 'sop_fast_notices_local_v1' || k === 'sop_fast_notice_acks_local_v1') {
+        onLocalNotices();
+      } else if (k === 'sop_fast_holidays_local_v1') {
+        onLocalHolidays();
+      } else if (k === 'sop_fast_task_handovers_v1' || k === 'sop_fast_can_handover_v1') {
+        onLocalHandovers();
+      } else if (k === 'sop_fast_leave_requests_v1') {
+        onLocalLeaves();
+      } else if (
+        k === 'sop_fast_outlets_local_v1' ||
+        k === 'sop_fast_active_outlet_v1' ||
+        k === 'sop_fast_entity_outlet_map_v1'
+      ) {
+        onLocalOutlets();
+      } else if (k === 'sop_fast_completion_reviews_v1') {
+        onLocalReviews();
+      } else if (
+        k === 'sop_fast_attendance_logs_v1' ||
+        k === 'sop_fast_attendance_checkouts_v1' ||
+        k === 'sop_fast_staff_work_hours_v1'
+      ) {
+        onLocalAttendance();
       }
+    };
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (now - lastVisibleRefreshRef.current < 5000) return;
+      lastVisibleRefreshRef.current = now;
+      loadCompletions();
+      loadQueries();
+      loadAttendanceLogs();
+      loadHandovers();
+      loadLeaves();
     };
     const pollTimer = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
@@ -664,13 +696,7 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
     window.addEventListener(OUTLETS_CHANGED_EVENT, onLocalOutlets);
     window.addEventListener(REVIEW_CHANGED_EVENT, onLocalReviews);
     window.addEventListener(ATTENDANCE_CHANGED_EVENT, onLocalAttendance);
-    window.addEventListener('storage', onLocalQueries);
-    window.addEventListener('storage', onLocalNotices);
-    window.addEventListener('storage', onLocalHolidays);
-    window.addEventListener('storage', onLocalHandovers);
-    window.addEventListener('storage', onLocalLeaves);
-    window.addEventListener('storage', onLocalReviews);
-    window.addEventListener('storage', onLocalAttendance);
+    window.addEventListener('storage', onStorage);
     window.addEventListener('focus', onVisible);
     document.addEventListener('visibilitychange', onVisible);
 
@@ -685,13 +711,7 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
       window.removeEventListener(OUTLETS_CHANGED_EVENT, onLocalOutlets);
       window.removeEventListener(REVIEW_CHANGED_EVENT, onLocalReviews);
       window.removeEventListener(ATTENDANCE_CHANGED_EVENT, onLocalAttendance);
-      window.removeEventListener('storage', onLocalQueries);
-      window.removeEventListener('storage', onLocalNotices);
-      window.removeEventListener('storage', onLocalHolidays);
-      window.removeEventListener('storage', onLocalHandovers);
-      window.removeEventListener('storage', onLocalLeaves);
-      window.removeEventListener('storage', onLocalReviews);
-      window.removeEventListener('storage', onLocalAttendance);
+      window.removeEventListener('storage', onStorage);
       window.removeEventListener('focus', onVisible);
       document.removeEventListener('visibilitychange', onVisible);
     };

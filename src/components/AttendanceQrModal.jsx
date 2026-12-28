@@ -129,11 +129,20 @@ export default function AttendanceQrModal({
       loadLogs();
       setTick(Date.now());
     };
+    const onStorage = (e) => {
+      if (
+        e?.key === 'sop_fast_attendance_logs_v1' ||
+        e?.key === 'sop_fast_attendance_checkouts_v1' ||
+        e?.key === 'sop_fast_staff_work_hours_v1'
+      ) {
+        onChanged();
+      }
+    };
     window.addEventListener(ATTENDANCE_CHANGED_EVENT, onChanged);
-    window.addEventListener('storage', onChanged);
+    window.addEventListener('storage', onStorage);
     return () => {
       window.removeEventListener(ATTENDANCE_CHANGED_EVENT, onChanged);
-      window.removeEventListener('storage', onChanged);
+      window.removeEventListener('storage', onStorage);
     };
   }, [open, restaurantId, today, outlet?.id]);
 

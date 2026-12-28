@@ -72,7 +72,9 @@ function writeLocalPrefs(userId, prefs) {
     const raw = localStorage.getItem(LOCAL_PREFS_KEY);
     const map = raw ? JSON.parse(raw) : {};
     map[userId] = prefs;
-    localStorage.setItem(LOCAL_PREFS_KEY, JSON.stringify(map));
+    const nextRaw = JSON.stringify(map);
+    if (nextRaw === raw) return;
+    localStorage.setItem(LOCAL_PREFS_KEY, nextRaw);
   } catch {
     // ignore storage quota errors
   }

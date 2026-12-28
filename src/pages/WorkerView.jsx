@@ -255,6 +255,8 @@ export default function WorkerView() {
   const holidaysSeededRef = useRef(false);
   const seenHolidayIdsRef = useRef(new Set());
   const sopsRef = useRef([]);
+  const notifPrefsCacheRef = useRef({ userId: null, ts: 0, prefs: null });
+  const lastVisibleRefreshRef = useRef(0);
 
   useEffect(() => {
     sopsRef.current = sops;
@@ -568,7 +570,7 @@ export default function WorkerView() {
 
   const loadTodayAttendance = useCallback(async () => {
     const today = todayKey();
-    const [{ data }, { data: allToday }] = await Promise.all([
+    const [mine, team] = await Promise.all([
       listAttendanceLogs({
         restaurantId: profile.restaurant_id,
         workerId: profile.id,
@@ -578,11 +580,16 @@ export default function WorkerView() {
         dayKey: today,
       }),
     ]);
-    const logs = data || [];
-    setAttendanceLogs(logs);
-    setRestaurantAttendanceToday(Array.isArray(allToday) ? allToday : []);
-    setTodayCheckIn(logs.find((l) => l.day_key === today) || null);
-    setAttendanceLoaded(true);
+    // A failed request must not wipe what is already on screen
+    if (!mine.error) {
+      const logs = mine.data || [];
+      setAttendanceLogs(logs);
+      setTodayCheckIn(logs.find((l) => l.day_key === today) || null);
+      setAttendanceLoaded(true);
+    }
+    if (!team.error) {
+      setRestaurantAttendanceToday(Array.isArray(team.data) ? team.data : []);
+    }
   }, [profile.restaurant_id, profile.id]);
 
   const loadLiveProfile = useCallback(async () => {
@@ -733,7 +740,13 @@ export default function WorkerView() {
     const REPEAT_KEY = 'sop_fast_delayed_repeat_ts_v1';
     const checkOverdue = async () => {
       let reportedAny = false;
-      const prefs = await loadNotificationPreferences(profile.id).catch(() => null);
+      const nowMs = Date.now();
+      const cached = notifPrefsCacheRef.current;
+      let prefs = cached.userId === profile.id ? cached.prefs : null;
+      if (cached.userId !== profile.id || nowMs - cached.ts > 5 * 60 * 1000) {
+        prefs = await loadNotificationPreferences(profile.id).catch(() => prefs);
+        notifPrefsCacheRef.current = { userId: profile.id, ts: nowMs, prefs };
+      }
       const repeatEnabled = prefs?.push_enabled !== false && prefs?.overdue_alerts !== false;
       const repeatMs = Math.max(10, Math.min(120, Number(prefs?.overdue_repeat_minutes) || 30)) * 60000;
       let lastAlertMap = {};
@@ -742,7 +755,6 @@ export default function WorkerView() {
       } catch {
         lastAlertMap = {};
       }
-      const nowMs = Date.now();
       let mapChanged = false;
 
       for (const sop of sops) {
@@ -848,21 +860,54 @@ export default function WorkerView() {
       loadLiveProfile();
       loadTodayAttendance();
     };
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') {
-        loadSops();
-        loadAllRestaurantSops();
-        loadCompletions();
-        loadSharedCompletions();
-        loadHandovers();
-        loadLeaves();
-        loadNotices();
-        loadQueries();
-        loadHolidays();
-        loadTodayAttendance();
-        loadLiveProfile();
-        setNowTick(Date.now());
+    const onStorage = (e) => {
+      const k = e?.key;
+      if (!k) return;
+      if (k === 'sop_fast_queries_local_v1' || k.startsWith('sop_fast_query_acks_v1:')) {
+        onLocalQueries();
+      } else if (k === 'sop_fast_notices_local_v1' || k === 'sop_fast_notice_acks_local_v1') {
+        onLocalNotices();
+      } else if (k === 'sop_fast_holidays_local_v1') {
+        onLocalHolidays();
+      } else if (k === 'sop_fast_task_handovers_v1' || k === 'sop_fast_can_handover_v1') {
+        onLocalHandovers();
+      } else if (k === 'sop_fast_leave_requests_v1') {
+        onLocalLeaves();
+      } else if (
+        k === 'sop_fast_outlets_local_v1' ||
+        k === 'sop_fast_active_outlet_v1' ||
+        k === 'sop_fast_entity_outlet_map_v1'
+      ) {
+        onLocalOutlets();
+      } else if (
+        k === 'sop_fast_attendance_logs_v1' ||
+        k === 'sop_fast_attendance_checkouts_v1' ||
+        k === 'sop_fast_staff_work_hours_v1'
+      ) {
+        onLocalAttendance();
+      } else if (k === 'sop_fast_completion_reviews_v1') {
+        onLocalReviews();
+      } else if (k === 'sop_fast_staff_lunch_v1' || k === 'sop_fast_lunch_returns_v1') {
+        onLocalLunch();
       }
+    };
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (now - lastVisibleRefreshRef.current < 5000) return;
+      lastVisibleRefreshRef.current = now;
+      loadSops();
+      loadAllRestaurantSops();
+      loadCompletions();
+      loadSharedCompletions();
+      loadHandovers();
+      loadLeaves();
+      loadNotices();
+      loadQueries();
+      loadHolidays();
+      loadTodayAttendance();
+      loadLiveProfile();
+      setNowTick(now);
     };
     const pollTimer = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
@@ -887,14 +932,7 @@ export default function WorkerView() {
     window.addEventListener(ATTENDANCE_CHANGED_EVENT, onLocalAttendance);
     window.addEventListener(REVIEW_CHANGED_EVENT, onLocalReviews);
     window.addEventListener(LUNCH_CHANGED_EVENT, onLocalLunch);
-    window.addEventListener('storage', onLocalQueries);
-    window.addEventListener('storage', onLocalNotices);
-    window.addEventListener('storage', onLocalHolidays);
-    window.addEventListener('storage', onLocalHandovers);
-    window.addEventListener('storage', onLocalLeaves);
-    window.addEventListener('storage', onLocalAttendance);
-    window.addEventListener('storage', onLocalReviews);
-    window.addEventListener('storage', onLocalLunch);
+    window.addEventListener('storage', onStorage);
     window.addEventListener('focus', onVisible);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
@@ -909,14 +947,7 @@ export default function WorkerView() {
       window.removeEventListener(ATTENDANCE_CHANGED_EVENT, onLocalAttendance);
       window.removeEventListener(REVIEW_CHANGED_EVENT, onLocalReviews);
       window.removeEventListener(LUNCH_CHANGED_EVENT, onLocalLunch);
-      window.removeEventListener('storage', onLocalQueries);
-      window.removeEventListener('storage', onLocalNotices);
-      window.removeEventListener('storage', onLocalHolidays);
-      window.removeEventListener('storage', onLocalHandovers);
-      window.removeEventListener('storage', onLocalLeaves);
-      window.removeEventListener('storage', onLocalAttendance);
-      window.removeEventListener('storage', onLocalReviews);
-      window.removeEventListener('storage', onLocalLunch);
+      window.removeEventListener('storage', onStorage);
       window.removeEventListener('focus', onVisible);
       document.removeEventListener('visibilitychange', onVisible);
     };
