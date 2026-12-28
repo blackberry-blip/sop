@@ -257,6 +257,9 @@ export default function WorkerView() {
   const sopsRef = useRef([]);
   const notifPrefsCacheRef = useRef({ userId: null, ts: 0, prefs: null });
   const lastVisibleRefreshRef = useRef(0);
+  const restaurantNameRef = useRef('Main Outlet');
+  const queriesLoadedRef = useRef(false);
+  const inFlightRef = useRef(new Set());
 
   useEffect(() => {
     sopsRef.current = sops;
@@ -348,19 +351,25 @@ export default function WorkerView() {
       .select('*')
       .eq('id', profile.restaurant_id)
       .single()
-      .then(({ data }) => setRestaurant(data));
+      .then(({ data }) => {
+        if (data?.name) restaurantNameRef.current = data.name;
+        setRestaurant(data);
+      });
   }, [profile.restaurant_id]);
 
   const loadSops = useCallback(async () => {
-    const { data, error } = await supabase
-      .from('sops')
-      .select('*, sop_assignments!inner(worker_id)')
-      .eq('restaurant_id', profile.restaurant_id)
-      .eq('archived', false)
-      .eq('sop_assignments.worker_id', profile.id);
-    if (error) return;
-    const list = data || [];
-    setSops(list);
+    if (inFlightRef.current.has('sops')) return;
+    inFlightRef.current.add('sops');
+    try {
+      const { data, error } = await supabase
+        .from('sops')
+        .select('*, sop_assignments!inner(worker_id)')
+        .eq('restaurant_id', profile.restaurant_id)
+        .eq('archived', false)
+        .eq('sop_assignments.worker_id', profile.id);
+      if (error) return;
+      const list = data || [];
+      setSops(list);
 
     if (!sopsSeededRef.current) {
       seenSopIdsRef.current = new Set(list.map((s) => s.id));
@@ -377,6 +386,9 @@ export default function WorkerView() {
           url: `/?tab=tasks&sop=${encodeURIComponent(added.id)}`,
         });
       }
+    }
+    } finally {
+      inFlightRef.current.delete('sops');
     }
   }, [profile.restaurant_id, profile.id]);
 
@@ -429,87 +441,102 @@ export default function WorkerView() {
   }, []);
 
   const loadCompletions = useCallback(async () => {
-    const { data, error } = await supabase
-      .from('completions')
-      .select('*')
-      .eq('worker_id', profile.id)
-      .order('updated_at', { ascending: false });
-    if (error) {
+    if (inFlightRef.current.has('completions')) return;
+    inFlightRef.current.add('completions');
+    try {
+      const cutoff = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      const { data, error } = await supabase
+        .from('completions')
+        .select('*')
+        .eq('worker_id', profile.id)
+        .gte('day_key', cutoff)
+        .order('updated_at', { ascending: false });
+      if (error) {
+        setLoadingData(false);
+        return;
+      }
+      const list = data || [];
+      setCompletions(list);
       setLoadingData(false);
-      return;
-    }
-    const list = data || [];
-    setCompletions(list);
-    setLoadingData(false);
 
-    if (!reviewsSeededRef.current) {
-      const initial = new Set();
-      list.forEach((c) => {
-        const rev = getCompletionReview(c);
-        if (rev?.status === 'approved' || rev?.status === 'rejected') {
-          initial.add(`${c.id}:${rev.status}:${rev.reviewed_at || rev.reason || ''}`);
-        }
-      });
-      seenReviewKeysRef.current = initial;
-      reviewsSeededRef.current = true;
-    } else {
-      for (const c of list) {
-        const rev = getCompletionReview(c);
-        if (rev?.status !== 'approved' && rev?.status !== 'rejected') continue;
-        const key = `${c.id}:${rev.status}:${rev.reviewed_at || rev.reason || ''}`;
-        if (!seenReviewKeysRef.current.has(key)) {
-          seenReviewKeysRef.current.add(key);
-          const sop = sopsRef.current.find((s) => s.id === c.sop_id);
-          const isReject = rev.status === 'rejected';
-          const kind = isReject ? 'task_rejected' : 'task_approved';
-          emitInAppAlert({
-            kind,
-            dedupeKey: `task-review-${kind}-${c.id}`,
-            title: isReject
-              ? `Redo requested: ${sop?.title || 'Task'}`
-              : `Approved: ${sop?.title || 'Task'}`,
-            body: isReject
-              ? rev.reason || 'Manager asked you to redo this task.'
-              : 'Great work! Your submission was approved.',
-            url: `/?tab=tasks&sop=${encodeURIComponent(c.sop_id)}`,
-          });
-          break;
+      if (!reviewsSeededRef.current) {
+        const initial = new Set();
+        list.forEach((c) => {
+          const rev = getCompletionReview(c);
+          if (rev?.status === 'approved' || rev?.status === 'rejected') {
+            initial.add(`${c.id}:${rev.status}:${rev.reviewed_at || rev.reason || ''}`);
+          }
+        });
+        seenReviewKeysRef.current = initial;
+        reviewsSeededRef.current = true;
+      } else {
+        for (const c of list) {
+          const rev = getCompletionReview(c);
+          if (rev?.status !== 'approved' && rev?.status !== 'rejected') continue;
+          const key = `${c.id}:${rev.status}:${rev.reviewed_at || rev.reason || ''}`;
+          if (!seenReviewKeysRef.current.has(key)) {
+            seenReviewKeysRef.current.add(key);
+            const sop = sopsRef.current.find((s) => s.id === c.sop_id);
+            const isReject = rev.status === 'rejected';
+            const kind = isReject ? 'task_rejected' : 'task_approved';
+            emitInAppAlert({
+              kind,
+              dedupeKey: `task-review-${kind}-${c.id}`,
+              title: isReject
+                ? `Redo requested: ${sop?.title || 'Task'}`
+                : `Approved: ${sop?.title || 'Task'}`,
+              body: isReject
+                ? rev.reason || 'Manager asked you to redo this task.'
+                : 'Great work! Your submission was approved.',
+              url: `/?tab=tasks&sop=${encodeURIComponent(c.sop_id)}`,
+            });
+            break;
+          }
         }
       }
+    } finally {
+      inFlightRef.current.delete('completions');
     }
   }, [profile.id]);
 
   const loadQueries = useCallback(async () => {
-    const { data, error } = await listWorkerQueries(profile.id);
-    if (error) return;
-    const list = data || [];
-    setQueries(list);
+    if (inFlightRef.current.has('queries')) return;
+    inFlightRef.current.add('queries');
+    try {
+      const { data, error } = await listWorkerQueries(profile.id);
+      if (error) return;
+      queriesLoadedRef.current = true;
+      const list = data || [];
+      setQueries(list);
 
-    if (!repliesSeededRef.current) {
-      const initial = new Set();
-      list.forEach((q) => {
-        if (q.status === 'replied' && q.manager_reply) {
-          initial.add(`${q.id}:${q.replied_at || q.manager_reply}`);
-        }
-      });
-      seenReplyKeysRef.current = initial;
-      repliesSeededRef.current = true;
-    } else {
-      for (const q of list) {
-        if (q.status !== 'replied' || !q.manager_reply) continue;
-        const key = `${q.id}:${q.replied_at || q.manager_reply}`;
-        if (!seenReplyKeysRef.current.has(key)) {
-          seenReplyKeysRef.current.add(key);
-          emitInAppAlert({
-            kind: 'query_replied',
-            dedupeKey: `query-reply-${q.id}`,
-            title: 'Reply to your query',
-            body: String(q.manager_reply).slice(0, 180),
-            url: '/?tab=query',
-          });
-          break;
+      if (!repliesSeededRef.current) {
+        const initial = new Set();
+        list.forEach((q) => {
+          if (q.status === 'replied' && q.manager_reply) {
+            initial.add(`${q.id}:${q.replied_at || q.manager_reply}`);
+          }
+        });
+        seenReplyKeysRef.current = initial;
+        repliesSeededRef.current = true;
+      } else {
+        for (const q of list) {
+          if (q.status !== 'replied' || !q.manager_reply) continue;
+          const key = `${q.id}:${q.replied_at || q.manager_reply}`;
+          if (!seenReplyKeysRef.current.has(key)) {
+            seenReplyKeysRef.current.add(key);
+            emitInAppAlert({
+              kind: 'query_replied',
+              dedupeKey: `query-reply-${q.id}`,
+              title: 'Reply to your query',
+              body: String(q.manager_reply).slice(0, 180),
+              url: '/?tab=query',
+            });
+            break;
+          }
         }
       }
+    } finally {
+      inFlightRef.current.delete('queries');
     }
   }, [profile.id]);
 
@@ -564,42 +591,60 @@ export default function WorkerView() {
   }, [profile.restaurant_id]);
 
   const loadOutlets = useCallback(async () => {
-    const { data } = await listOutlets(profile.restaurant_id, restaurant?.name || 'Main Outlet');
-    setOutlets(data || []);
-  }, [profile.restaurant_id, restaurant?.name]);
+    if (inFlightRef.current.has('outlets')) return;
+    inFlightRef.current.add('outlets');
+    try {
+      const { data } = await listOutlets(profile.restaurant_id, restaurantNameRef.current || 'Main Outlet');
+      setOutlets(data || []);
+    } finally {
+      inFlightRef.current.delete('outlets');
+    }
+  }, [profile.restaurant_id]);
 
   const loadTodayAttendance = useCallback(async () => {
-    const today = todayKey();
-    const [mine, team] = await Promise.all([
-      listAttendanceLogs({
-        restaurantId: profile.restaurant_id,
-        workerId: profile.id,
-      }),
-      listAttendanceLogs({
-        restaurantId: profile.restaurant_id,
-        dayKey: today,
-      }),
-    ]);
-    // A failed request must not wipe what is already on screen
-    if (!mine.error) {
-      const logs = mine.data || [];
-      setAttendanceLogs(logs);
-      setTodayCheckIn(logs.find((l) => l.day_key === today) || null);
-      setAttendanceLoaded(true);
-    }
-    if (!team.error) {
-      setRestaurantAttendanceToday(Array.isArray(team.data) ? team.data : []);
+    if (inFlightRef.current.has('attendance')) return;
+    inFlightRef.current.add('attendance');
+    try {
+      const today = todayKey();
+      const [mine, team] = await Promise.all([
+        listAttendanceLogs({
+          restaurantId: profile.restaurant_id,
+          workerId: profile.id,
+        }),
+        listAttendanceLogs({
+          restaurantId: profile.restaurant_id,
+          dayKey: today,
+        }),
+      ]);
+      // A failed request must not wipe what is already on screen
+      if (!mine.error) {
+        const logs = mine.data || [];
+        setAttendanceLogs(logs);
+        setTodayCheckIn(logs.find((l) => l.day_key === today) || null);
+        setAttendanceLoaded(true);
+      }
+      if (!team.error) {
+        setRestaurantAttendanceToday(Array.isArray(team.data) ? team.data : []);
+      }
+    } finally {
+      inFlightRef.current.delete('attendance');
     }
   }, [profile.restaurant_id, profile.id]);
 
   const loadLiveProfile = useCallback(async () => {
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', profile.id)
-      .maybeSingle();
-    if (!error && data) {
-      setLiveProfile(data);
+    if (inFlightRef.current.has('liveProfile')) return;
+    inFlightRef.current.add('liveProfile');
+    try {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', profile.id)
+        .maybeSingle();
+      if (!error && data) {
+        setLiveProfile(data);
+      }
+    } finally {
+      inFlightRef.current.delete('liveProfile');
     }
   }, [profile.id]);
 
@@ -608,20 +653,25 @@ export default function WorkerView() {
   }, [profile]);
 
   useEffect(() => {
+    // Load core task home data first so the screen settles fast
     loadSops();
-    loadAllRestaurantSops();
-    loadTeammates();
     loadCompletions();
-    loadSharedCompletions();
+    loadTodayAttendance();
+    loadNotices();
+    loadQueries();
     loadHandovers();
     loadLeaves();
-    loadQueries();
-    loadNotices();
-    loadHolidays();
-    loadOutlets();
-    loadTodayAttendance();
-    loadLiveProfile();
-  }, [loadSops, loadAllRestaurantSops, loadTeammates, loadCompletions, loadSharedCompletions, loadHandovers, loadLeaves, loadQueries, loadNotices, loadHolidays, loadOutlets, loadTodayAttendance, loadLiveProfile]);
+
+    // Slightly stagger secondary data so initial connection pool stays responsive
+    const t = window.setTimeout(() => {
+      loadSharedCompletions();
+      loadAllRestaurantSops();
+      loadTeammates();
+      loadHolidays();
+      loadOutlets();
+    }, 250);
+    return () => window.clearTimeout(t);
+  }, [loadSops, loadAllRestaurantSops, loadTeammates, loadCompletions, loadSharedCompletions, loadHandovers, loadLeaves, loadQueries, loadNotices, loadHolidays, loadOutlets, loadTodayAttendance]);
 
   const lunchSchedule = useMemo(
     () => getWorkerLunchSchedule(liveProfile),
@@ -736,7 +786,7 @@ export default function WorkerView() {
 
   // Automatic delayed-task check, manager inbox report, and repeating staff reminders at configured interval
   useEffect(() => {
-    if (!sops.length) return;
+    if (!sops.length || loadingData || !queriesLoadedRef.current) return;
     const REPEAT_KEY = 'sop_fast_delayed_repeat_ts_v1';
     const checkOverdue = async () => {
       let reportedAny = false;
@@ -802,40 +852,52 @@ export default function WorkerView() {
     checkOverdue();
     const timer = window.setInterval(checkOverdue, 30000);
     return () => window.clearInterval(timer);
-  }, [sops, completions, queries, profile.id, profile.restaurant_id, loadQueries]);
+  }, [sops, completions, queries, loadingData, profile.id, profile.restaurant_id, loadQueries]);
 
   // Realtime sync so manager replies and new notices appear automatically
   useEffect(() => {
+    const rtTimers = {};
+    const debounced = (key, fn, wait = 600) => {
+      if (rtTimers[key]) window.clearTimeout(rtTimers[key]);
+      rtTimers[key] = window.setTimeout(() => {
+        delete rtTimers[key];
+        fn();
+      }, wait);
+    };
     const channel = supabase
       .channel(`worker-queries-${profile.id}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'completions' }, () => {
-        loadCompletions();
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'completions', filter: `worker_id=eq.${profile.id}` }, () => {
+        debounced('completions', loadCompletions);
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'queries' }, () => {
-        loadQueries();
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'queries', filter: `worker_id=eq.${profile.id}` }, () => {
+        debounced('queries', loadQueries);
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'notices' }, () => {
-        loadNotices();
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'notices', filter: `restaurant_id=eq.${profile.restaurant_id}` }, () => {
+        debounced('notices', loadNotices);
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'notice_acknowledgements' }, () => {
-        loadNotices();
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'notice_acknowledgements', filter: `worker_id=eq.${profile.id}` }, () => {
+        debounced('notices', loadNotices);
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'holidays' }, () => {
-        loadHolidays();
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'holidays', filter: `restaurant_id=eq.${profile.restaurant_id}` }, () => {
+        debounced('holidays', loadHolidays);
       })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'profiles', filter: `id=eq.${profile.id}` }, () => {
-        loadLiveProfile();
+        debounced('liveProfile', loadLiveProfile);
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'leave_requests' }, () => {
-        loadLeaves();
-        loadHandovers();
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'leave_requests', filter: `restaurant_id=eq.${profile.restaurant_id}` }, () => {
+        debounced('leaves', () => {
+          loadLeaves();
+          loadHandovers();
+        });
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'task_handovers' }, () => {
-        loadHandovers();
-        loadAllRestaurantSops();
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'task_handovers', filter: `restaurant_id=eq.${profile.restaurant_id}` }, () => {
+        debounced('handovers', () => {
+          loadHandovers();
+          loadAllRestaurantSops();
+        });
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'attendance_logs' }, () => {
-        loadTodayAttendance();
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'attendance_logs', filter: `restaurant_id=eq.${profile.restaurant_id}` }, () => {
+        debounced('attendance', loadTodayAttendance);
       })
       .subscribe();
     const onLocalQueries = () => {
@@ -894,35 +956,25 @@ export default function WorkerView() {
     const onVisible = () => {
       if (document.visibilityState !== 'visible') return;
       const now = Date.now();
-      if (now - lastVisibleRefreshRef.current < 5000) return;
+      if (now - lastVisibleRefreshRef.current < 15000) return;
       lastVisibleRefreshRef.current = now;
       loadSops();
-      loadAllRestaurantSops();
       loadCompletions();
       loadSharedCompletions();
-      loadHandovers();
-      loadLeaves();
       loadNotices();
       loadQueries();
-      loadHolidays();
       loadTodayAttendance();
-      loadLiveProfile();
       setNowTick(now);
     };
     const pollTimer = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
-        loadSops();
-        loadAllRestaurantSops();
         loadCompletions();
         loadSharedCompletions();
-        loadHandovers();
-        loadLeaves();
-        loadNotices();
         loadQueries();
+        loadNotices();
         loadTodayAttendance();
-        loadLiveProfile();
       }
-    }, 20000);
+    }, 60000);
     window.addEventListener(QUERIES_CHANGED_EVENT, onLocalQueries);
     window.addEventListener(NOTICES_CHANGED_EVENT, onLocalNotices);
     window.addEventListener(HOLIDAYS_CHANGED_EVENT, onLocalHolidays);
@@ -936,6 +988,7 @@ export default function WorkerView() {
     window.addEventListener('focus', onVisible);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
+      Object.values(rtTimers).forEach((id) => window.clearTimeout(id));
       window.clearInterval(pollTimer);
       supabase.removeChannel(channel);
       window.removeEventListener(QUERIES_CHANGED_EVENT, onLocalQueries);
@@ -951,7 +1004,7 @@ export default function WorkerView() {
       window.removeEventListener('focus', onVisible);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [profile.id, loadSops, loadAllRestaurantSops, loadQueries, loadNotices, loadHolidays, loadHandovers, loadLeaves, loadSharedCompletions, loadOutlets, loadTodayAttendance, loadCompletions, loadLiveProfile]);
+  }, [profile.id, profile.restaurant_id, loadSops, loadAllRestaurantSops, loadQueries, loadNotices, loadHolidays, loadHandovers, loadLeaves, loadSharedCompletions, loadOutlets, loadTodayAttendance, loadCompletions, loadLiveProfile]);
 
   useEffect(() => {
     return () => {

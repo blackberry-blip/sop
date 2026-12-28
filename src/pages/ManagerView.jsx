@@ -125,6 +125,7 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
   const outletsRef = useRef([]);
   const touchStartRef = useRef(null);
   const lastVisibleRefreshRef = useRef(0);
+  const restaurantNameRef = useRef('Main Outlet');
 
   const parseDeepLink = useCallback((rawUrl) => {
     try {
@@ -465,11 +466,15 @@ export default function ManagerView({ ownerOutletOverride = null, onBackToOwner 
     }
   }, [profile.restaurant_id]);
 
+  useEffect(() => {
+    if (restaurant?.name) restaurantNameRef.current = restaurant.name;
+  }, [restaurant?.name]);
+
   // Load outlets
   const loadOutlets = useCallback(async () => {
-    const { data } = await listOutlets(profile.restaurant_id, restaurant?.name || 'Main Outlet');
+    const { data } = await listOutlets(profile.restaurant_id, restaurantNameRef.current || 'Main Outlet');
     setOutlets(data || []);
-  }, [profile.restaurant_id, restaurant?.name]);
+  }, [profile.restaurant_id]);
 
   // Load attendance logs (and ring/alert live on staff check-in & check-out)
   const loadAttendanceLogs = useCallback(async () => {

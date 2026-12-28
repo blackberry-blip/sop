@@ -1435,6 +1435,8 @@ export function translateDept(name, langId = 'en') {
 const TR_CACHE_KEY = 'sop_fast_tr_cache_v1';
 let memoryCache = null;
 const inFlightMap = new Map();
+const failedAtMap = new Map();
+const FAILED_RETRY_MS = 5 * 60 * 1000;
 
 function loadTrCache() {
   if (memoryCache) return memoryCache;
@@ -1487,6 +1489,11 @@ export async function translateDynamicText(text, langId = 'en') {
   const cache = loadTrCache();
   if (cache[cacheKey]) return cache[cacheKey];
 
+  const failedAt = failedAtMap.get(cacheKey);
+  if (failedAt && Date.now() - failedAt < FAILED_RETRY_MS) {
+    return clean;
+  }
+
   if (inFlightMap.has(cacheKey)) {
     return inFlightMap.get(cacheKey);
   }
@@ -1528,10 +1535,12 @@ export async function translateDynamicText(text, langId = 'en') {
 
     const finalVal = String(translated || '').trim();
     if (finalVal) {
+      failedAtMap.delete(cacheKey);
       cache[cacheKey] = finalVal;
       scheduleSaveTrCache();
       return finalVal;
     }
+    failedAtMap.set(cacheKey, Date.now());
     return clean;
   })();
 
@@ -1571,15 +1580,26 @@ export function useTextTranslator(texts = [], langId = 'en') {
   useEffect(() => {
     if (langId === 'en' || !uniqueKey) return undefined;
     const cache = loadTrCache();
+    const now = Date.now();
     const missing = uniqueKey
       .split('\u0001')
-      .filter((s) => s && !cache[`${langId}:${s}`]);
+      .filter((s) => {
+        if (!s || cache[`${langId}:${s}`]) return false;
+        const failedAt = failedAtMap.get(`${langId}:${s}`);
+        return !failedAt || now - failedAt >= FAILED_RETRY_MS;
+      })
+      .slice(0, 24);
     if (missing.length === 0) return undefined;
 
     let cancelled = false;
-    Promise.all(missing.slice(0, 40).map((s) => translateDynamicText(s, langId))).then(() => {
+    (async () => {
+      const BATCH_SIZE = 4;
+      for (let i = 0; i < missing.length; i += BATCH_SIZE) {
+        if (cancelled) return;
+        await Promise.all(missing.slice(i, i + BATCH_SIZE).map((s) => translateDynamicText(s, langId)));
+      }
       if (!cancelled) setTick((v) => v + 1);
-    });
+    })();
     return () => {
       cancelled = true;
     };

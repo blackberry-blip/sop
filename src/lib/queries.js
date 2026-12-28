@@ -26,7 +26,9 @@ export function formatQueryTimeLeft(query, now = Date.now()) {
   return `${Math.max(1, totalMins)}m left`;
 }
 
-async function pruneRemoteExpired(rows) {
+const attemptedDeleteIds = new Set();
+
+async function pruneRemoteExpired(rows, { allowDelete = false } = {}) {
   const now = Date.now();
   const active = [];
   const expiredIds = [];
@@ -34,11 +36,14 @@ async function pruneRemoteExpired(rows) {
     if (isQueryExpired(row, now)) expiredIds.push(row.id);
     else active.push(row);
   }
-  if (expiredIds.length > 0) {
-    // Delete expired rows in the background so the UI stays snappy
-    Promise.allSettled(
-      expiredIds.map((id) => supabase.from('queries').delete().eq('id', id))
-    ).catch(() => {});
+  if (allowDelete && expiredIds.length > 0) {
+    const toDelete = expiredIds.filter((id) => id && !attemptedDeleteIds.has(id));
+    if (toDelete.length > 0) {
+      toDelete.forEach((id) => attemptedDeleteIds.add(id));
+      Promise.allSettled(
+        toDelete.map((id) => supabase.from('queries').delete().eq('id', id))
+      ).catch(() => {});
+    }
   }
   return active;
 }
@@ -261,7 +266,7 @@ export async function listWorkerQueries(workerId) {
     .order('created_at', { ascending: false });
 
   if (!error) {
-    const active = await pruneRemoteExpired(data || []);
+    const active = await pruneRemoteExpired(data || [], { allowDelete: false });
     return { data: active, error: null, localFallback: false };
   }
   if (!isMissingQueriesTableError(error)) {
@@ -279,7 +284,7 @@ export async function listRestaurantQueries(restaurantId) {
     .order('created_at', { ascending: false });
 
   if (!error) {
-    const active = await pruneRemoteExpired(data || []);
+    const active = await pruneRemoteExpired(data || [], { allowDelete: true });
     return { data: active, error: null, localFallback: false };
   }
   if (!isMissingQueriesTableError(error)) {
