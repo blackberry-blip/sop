@@ -1,12 +1,18 @@
-const CACHE_NAME = 'churmuri-task-pwa-v9';
+const CACHE_NAME = 'churmuri-task-pwa-v10';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
   '/manifest.json',
+  '/qr-manifest.json',
   '/favicon.svg',
   '/app-icon-192.png',
   '/app-icon-512.png',
   '/apple-touch-icon.png',
+  '/qr-icon.svg',
+  '/qr-icon-192.png',
+  '/qr-icon-512.png',
+  '/qr-icon-maskable-512.png',
+  '/qr-apple-touch-icon.png',
   '/notification-icon.png',
   '/notification-badge.png'
 ];

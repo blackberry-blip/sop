@@ -10305,6 +10305,194 @@ select.obm-input {
   font-weight: 700;
   color: #52524e;
 }
+.pqr-brand-mark-qr {
+  background: #0f1c18;
+  color: #34d399;
+}
+.pqr-install-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1.5px solid #0f1c18;
+  background: #0f1c18;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.12s ease, opacity 0.15s ease;
+}
+.pqr-install-btn:active {
+  transform: scale(0.97);
+}
+.pqr-install-btn:hover {
+  opacity: 0.92;
+}
+.pqr-offline-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #fef3c7;
+  border: 1.5px solid #f59e0b;
+  color: #92400e;
+  font-size: 12px;
+  font-weight: 800;
+}
+.pqr-empty-card {
+  padding: 36px 26px;
+}
+.pqr-empty-icon {
+  width: 60px;
+  height: 60px;
+  margin: 0 auto 14px;
+  border-radius: 18px;
+  background: #0f1c18;
+  color: #34d399;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.pqr-fab-install {
+  display: none;
+}
+
+/* Installed PWA standalone mode: hide all extra chrome, show ONLY QR + 6-digit code */
+.pqr-shell.is-standalone {
+  padding: 20px;
+}
+.pqr-shell.is-standalone .pqr-chrome-only {
+  display: none !important;
+}
+.pqr-shell.is-standalone .pqr-backup {
+  margin-top: 22px;
+  padding-top: 0;
+  border-top: none;
+}
+.pqr-shell.is-standalone .pqr-card {
+  max-width: min(560px, 92vw);
+  padding: 28px;
+}
+.pqr-shell.is-standalone .pqr-qr-img,
+.pqr-shell.is-standalone .pqr-qr-loading {
+  width: min(380px, 76vw, 56vh);
+  height: min(380px, 76vw, 56vh);
+}
+.pqr-shell.is-standalone .pqr-backup-code {
+  margin-top: 0;
+  font-size: clamp(48px, 12vw, 76px);
+}
+
+/* PC / Wide-screen mode (>= 900px): big QR on left, huge 6-digit code on right, hide everything else */
+@media (min-width: 900px) {
+  .pqr-shell {
+    padding: 24px 32px;
+  }
+  .pqr-chrome-only {
+    display: none !important;
+  }
+  .pqr-split-card {
+    width: 100%;
+    max-width: 1320px;
+    padding: 40px 48px;
+    border-radius: 36px;
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+    align-items: center;
+    gap: clamp(32px, 5vw, 72px);
+    position: relative;
+  }
+  .pqr-offline-pill {
+    position: absolute;
+    top: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    margin-bottom: 0;
+    z-index: 2;
+  }
+  .pqr-qr-pane {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .pqr-qr-box {
+    padding: 20px;
+    border-radius: 28px;
+  }
+  .pqr-qr-img,
+  .pqr-qr-loading {
+    width: min(72vh, 44vw, 600px);
+    height: min(72vh, 44vw, 600px);
+  }
+  .pqr-info-pane {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+  }
+  .pqr-backup {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: none;
+  }
+  .pqr-backup-code {
+    margin-top: 0;
+    font-size: clamp(64px, 7.2vw, 128px);
+    letter-spacing: 0.14em;
+    line-height: 1;
+  }
+  .pqr-shell:not(.is-standalone) .pqr-fab-install {
+    position: fixed;
+    right: 20px;
+    bottom: 20px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 40px;
+    padding: 0 16px;
+    border-radius: 999px;
+    border: 1.5px solid #0f1c18;
+    background: #0f1c18;
+    color: #ffffff;
+    font-size: 13px;
+    font-weight: 800;
+    cursor: pointer;
+    box-shadow: 0 10px 24px rgba(15, 28, 24, 0.22);
+    z-index: 20;
+  }
+  .pqr-shell.is-standalone .pqr-card {
+    max-width: 1360px;
+    padding: 44px 56px;
+  }
+  .pqr-shell.is-standalone .pqr-qr-img,
+  .pqr-shell.is-standalone .pqr-qr-loading {
+    width: min(76vh, 46vw, 640px);
+    height: min(76vh, 46vw, 640px);
+  }
+  .pqr-shell.is-standalone .pqr-backup {
+    margin-top: 0;
+  }
+  .pqr-shell.is-standalone .pqr-backup-code {
+    font-size: clamp(72px, 8vw, 136px);
+  }
+}
+
+@media (max-width: 560px) {
+  .pqr-header {
+    flex-wrap: wrap;
+  }
+  .pqr-install-btn {
+    height: 34px;
+    padding: 0 11px;
+    font-size: 12px;
+  }
+}
 
 /* ============================================================================
    Minimalist Reports Page (Today -> Reports)

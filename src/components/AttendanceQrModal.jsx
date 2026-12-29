@@ -308,7 +308,8 @@ export default function AttendanceQrModal({
             <span>Public display link for shop devices</span>
           </div>
           <p className="m-qr-link-desc">
-            Open this link on any counter tablet, spare phone, or screen — no login required.
+            Open this link on any counter tablet or phone and tap <strong>Install QR App</strong> to
+            save it as a dedicated app that opens straight to this QR — no login required.
           </p>
           <div className="m-qr-link-row">
             <input

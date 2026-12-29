@@ -5,6 +5,10 @@ import { supabase } from './supabase.js';
 export function useOutletQr(outletId, displayKey = null) {
   const [qr, setQr] = useState({ code6: '', qrPayload: '', displayKey: '' });
   useEffect(() => {
+    if (!outletId) {
+      setQr({ code6: '', qrPayload: '', displayKey: '' });
+      return undefined;
+    }
     let active = true;
     const load = async () => {
       const { data } = await supabase.rpc('get_outlet_qr', { p_outlet: String(outletId), p_key: displayKey });

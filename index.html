@@ -5,7 +5,7 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=c2" />
     <link rel="icon" type="image/png" href="/notification-icon.png?v=c2" />
     <link rel="shortcut icon" href="/favicon.svg?v=c2" />
-    <link rel="manifest" href="/manifest.json" />
+    <link rel="manifest" href="/manifest.json" id="app-manifest-link" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <meta name="color-scheme" content="light" />
     <meta name="theme-color" content="#f4f4f2" />
@@ -16,7 +16,22 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Churmuri Task" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" id="app-apple-icon" />
+
+    <script>
+      if (/^\/qr(\/|$)/.test(window.location.pathname)) {
+        var m = document.getElementById('app-manifest-link');
+        if (m) m.setAttribute('href', '/qr-manifest.json');
+        var a = document.getElementById('app-apple-icon');
+        if (a) a.setAttribute('href', '/qr-apple-touch-icon.png');
+        var t = document.querySelector('meta[name="apple-mobile-web-app-title"]');
+        if (t) t.setAttribute('content', 'Attend QR');
+        var tc = document.querySelector('meta[name="theme-color"]');
+        if (tc) tc.setAttribute('content', '#0f1c18');
+        var fi = document.querySelector('link[rel="icon"][type="image/svg+xml"]');
+        if (fi) fi.setAttribute('href', '/qr-icon.svg');
+      }
+    </script>
 
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />

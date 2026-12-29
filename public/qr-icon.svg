@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" rx="108" fill="#0f1c18" />
+  <!-- Top-left finder -->
+  <rect x="116" y="116" width="116" height="116" rx="22" fill="none" stroke="#ffffff" stroke-width="24" />
+  <rect x="150" y="150" width="48" height="48" rx="10" fill="#ffffff" />
+  <!-- Top-right finder -->
+  <rect x="280" y="116" width="116" height="116" rx="22" fill="none" stroke="#ffffff" stroke-width="24" />
+  <rect x="314" y="150" width="48" height="48" rx="10" fill="#ffffff" />
+  <!-- Bottom-left finder -->
+  <rect x="116" y="280" width="116" height="116" rx="22" fill="none" stroke="#ffffff" stroke-width="24" />
+  <rect x="150" y="314" width="48" height="48" rx="10" fill="#ffffff" />
+  <!-- Bottom-right emerald check/QR accent -->
+  <rect x="276" y="276" width="52" height="52" rx="12" fill="#34d399" />
+  <rect x="348" y="276" width="48" height="48" rx="12" fill="#ffffff" />
+  <rect x="276" y="348" width="48" height="48" rx="12" fill="#ffffff" />
+  <rect x="344" y="344" width="52" height="52" rx="12" fill="#34d399" />
+</svg>
